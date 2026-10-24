@@ -1,0 +1,100 @@
+# Phạm vi và luật nghiệp vụ BlueMoon
+
+Bản 0.2, ngày 2026-10-24. Đây là baseline nghiệp vụ để bàn giao; chưa phải physical ERD, DDL hoặc bảng giá đã triển khai. Quy ước trạng thái ở [README](../README.md#4-cách-đọc-quyết-định).
+
+## 1. Quyết định của bản viết mới
+
+| ID | Quyết định | Trạng thái |
+|---|---|---|
+| C-01 | Repo chỉ chứa backend Spring Boot REST API | CONFIRMED |
+| C-02 | Viết mới từ khung hiện tại, không chuyển code/lịch sử Git cũ | CONFIRMED |
+| C-03 | Đợt chuẩn bị tạo tài liệu và khung package; chưa giao triển khai nghiệp vụ | CONFIRMED |
+| C-04 | Làm Agile theo sprint; cadence/ngày/nhân sự chốt tại Planning | CONFIRMED |
+| C-05 | Rules ngắn, service mapping DTO, controller trả `ResponseEntity<DTO>` | CONFIRMED |
+| C-06 | Thay đổi schema/dữ liệu danh mục bắt buộc có SQL migration cùng PR với code | CONFIRMED |
+
+C-03 mô tả phạm vi đợt chuẩn bị, không cấm các nhiệm vụ code được giao sau này. Stack và hiện trạng thực thi chỉ cập nhật tại [README](../README.md#2-hiện-trạng-có-thể-kiểm-tra).
+
+## 2. Nguồn kế thừa và thứ tự ưu tiên
+
+Theo yêu cầu đối chiếu BlueMoon cũ, dùng **vòng chốt mới nhất ngày 2026-10-23**, mục 8 của `docs/02_APPROVED_BUSINESS_RULES.md` (`BR-R04..BR-R14`), cùng các luật cũ còn hiệu lực được mục này giữ lại. Đã đối chiếu thêm `docs/review-v1/IDENTITY.md` và `PAYMENTS.md`.
+
+Nguồn được đọc tại project cũ `D:\SE\BlueMoon`; phần cần dùng đã được tóm tắt dưới đây để repo mới tự đủ ngữ cảnh. Các luật **INHERITED** là baseline kế thừa để refine, không phải phê duyệt số bảng, schema mẫu hoặc kết quả triển khai cũ. Yêu cầu trực tiếp mới hơn của chủ dự án có ưu tiên.
+
+Không dùng `01_SOURCE_SCOPE.md`, `03_ARCHITECTURE_MODULES.md` hoặc đề xuất `27_SIMPLIFIED_V1_DESIGN_PROPOSAL.md` để ghi đè vòng chốt mới hơn: chúng còn mô tả tổ chức, grants hoặc lịch sử diện tích đã được thay thế. Đề xuất bỏ bảng verification/audit chưa phải quyết định chốt schema.
+
+## 3. Product Goal
+
+Ban quản trị quản lý tài sản/cư trú và thực hiện luồng lập phí -> ghi nhận thu -> xem báo cáo qua API có phân quyền, số liệu truy nguyên được.
+
+Các khái niệm phải tách biệt: **Person** (người thật), **UserAccount** (đăng nhập), **Owner** (sở hữu), **Household/head** (hộ/chủ hộ), **Occupancy** (cư trú), **billed person** (người chịu phí trên hóa đơn), **payer** (người thực nộp). Một người có thể giữ nhiều quan hệ; không tạo hồ sơ người trùng theo từng vai trò.
+
+## 4. Luật V1 kế thừa đang dùng để refine
+
+| ID | Luật INHERITED | Nguồn cũ |
+|---|---|---|
+| L-01 | Một chung cư; tài sản gồm APARTMENT/PENTHOUSE/KIOSK. V1 chỉ chủ cá nhân, chưa có chủ tổ chức | BR-S01, BR-C04, BR-R04 |
+| L-02 | Giữ đồng sở hữu và một đại diện chịu phí; không chia phí theo tỷ lệ sở hữu, không bịa tỷ lệ còn thiếu | BR-R04, BR-R10, BR-A02 |
+| L-03 | Căn đã bán: chủ sở hữu chịu phí kể cả cho thuê lại. BUILDING_TENANT chỉ khi thuê trực tiếp từ chung cư; không suy ra từ việc thiếu ownership | BR-R05 |
+| L-04 | Người chịu phí/giá/diện tích được xác định ngày 01 của kỳ tháng, không prorate chuyển nhượng giữa tháng. Diện tích cố định sau ACTIVE, không làm tính năng sửa/lịch sử diện tích ở V1 | BR-A06, BR-R10, BR-R12 |
+| L-05 | Một tài sản cư trú tối đa một hộ chính; một người tối đa một hộ chính cùng thời điểm. Sở hữu và cư trú độc lập; tạm vắng không tự kết thúc tư cách thành viên | BR-C05/C06, INV-07, BR-R02 |
+| L-06 | Account tự đăng ký được lưu pending trong DB; ADMIN đối chiếu và liên kết Person rồi cấp USER. Không tự xác minh bằng ID/role client gửi; có account không tự là cư dân/chủ | BR-R08 |
+| L-07 | USER chỉ xem invoice có `billed_person_id` trùng Person đã xác minh của account ACTIVE; người nộp thay/chủ hộ/đồng sở hữu không tự có quyền. Chủ cũ giữ quyền xem invoice ghi cho mình; không dùng grants xem phí ở V1 | BR-A08, BR-R06 |
+| L-08 | Hóa đơn nháp được sửa. Đã phát hành không sửa số tiền; chỉ hủy và lập bản thay thế khi không có khoản thu hợp lệ, giữ bản cũ. Đã có thu hợp lệ thì chặn sửa/hủy invoice | BR-R09 |
+| L-09 | Tiền VND làm tròn nguyên đồng HALF_UP. Thiếu đơn giá/đối tượng/diện tích hợp lệ thì không phát hành; không áp giá nhà ở cho ki-ốt theo suy đoán | BR-A04/A07, BR-R10 |
+| L-10 | Ghi thu tiền mặt/chuyển khoản thủ công, cho thu nhiều lần nhưng không vượt nợ. Một payment có nhiều receipts, mỗi receipt chỉ một dòng phí hoặc một đợt đóng góp + một hộ; tổng receipts bằng thực nhận, không cộng payment và receipt hai lần | BR-S05, BR-C09, INV-09, BR-R10 |
+| L-11 | VOID sửa nhập nhầm, giữ người/thời điểm/lý do; không hard-delete, không đồng nghĩa hoàn tiền. V1 chưa có refund, prepayment hoặc giảm nợ sau thu | BR-R09/R10 |
+| L-12 | Đóng góp theo hộ, tự nguyện; chưa đóng không thành công nợ. Quyền USER xem đóng góp toàn hộ/chủ hộ cần chốt thêm | BR-C08, BR-R10, cuối mục 8 |
+| L-13 | Sprint 1 theo hướng access JWT + refresh token; giữ kiểm tra account/credential/quyền theo policy. Dạng refresh, TTL, cookie, rotation/reuse, logout chưa chốt | BR-R13/R14 |
+| L-14 | Timestamp thao tác theo UTC, ngày hiệu lực dùng LocalDate, múi giờ nghiệp vụ Asia/Ho_Chi_Minh; không lấy timezone máy làm rule | Mục 6 luật cũ |
+| L-15 | Một Person không có account thứ hai khi trở thành nhân viên; thêm quyền vào account đã xác minh. Đổi credential/quyền thực sự phải vô hiệu token cũ và yêu cầu đăng nhập lại; cơ chế cụ thể theo O-02 | BR-A11/A12, BR-R13, Identity review |
+
+Các bất biến cần có test; không coi FK/UNIQUE hoặc một cột `version` là tự giải quyết toàn bộ concurrency. Schema review cũ đề xuất giữ `person.version`, `user_account.version` và version credential; cách áp dụng phải được thiết kế/kiểm chứng, không mặc định có sẵn.
+
+## 5. Role và ranh giới module
+
+Role kế thừa từ BR-R07, **chưa phải ma trận endpoint chi tiết**:
+
+| Role | Phạm vi công việc |
+|---|---|
+| ADMIN | Account/role và duyệt xác minh; không mặc nhiên có mọi quyền nghiệp vụ |
+| MANAGER | Person, tài sản, sở hữu/người chịu phí, cư trú, cấu hình giá; đọc/kiểm tra theo nhiệm vụ |
+| ACCOUNTANT | Lập hóa đơn, ghi thu, theo dõi công nợ |
+| USER | Dữ liệu cá nhân và invoice thuộc phạm vi L-07; quyền chi tiết theo O-01 |
+
+OWNER/HEAD/RESIDENT là quan hệ nghiệp vụ, không role phân quyền độc lập. Cấp/đổi quyền không thay Person của account tùy tiện.
+
+| Module | Dữ liệu/use case chịu trách nhiệm |
+|---|---|
+| `identity` | Person chuẩn, account/role, xác minh, token; Person do MANAGER quản lý, ADMIN đối chiếu khi duyệt |
+| `property` | Tài sản, sở hữu, đại diện chịu phí/BUILDING_TENANT |
+| `residency` | Hộ, thành viên, chủ hộ, nơi ở và biến động |
+| `billing` | Loại/policy phí, kỳ, invoice/dòng phí và nghĩa vụ thu |
+| `collection` | Payment thực nhận, receipt/phân bổ, VOID |
+| `contribution` | Chiến dịch, kiểm tra đối tượng và kết quả đóng góp; ghi tiền do collection điều phối |
+| `reporting` | Đọc/tổng hợp/đối chiếu từ nguồn trên, không sửa số nguồn |
+
+Chọn `identity` làm chủ quản Person là BASELINE tổ chức code để tránh nhân bản hồ sơ; không yêu cầu giữ schema 7 bảng của bản cũ. Từ `collection` là tên module; `payment` là sự kiện tiền thực nhận, không thêm một bảng collection thứ hai cho cùng giao dịch.
+
+## 6. Điểm còn phải refine theo chức năng
+
+| ID | Cần quyết định thêm | Trước công việc |
+|---|---|---|
+| O-01 | Ma trận endpoint/đối tượng chi tiết, giới hạn self/ADMIN; quyền xem hồ sơ hộ/đóng góp | Protected API tương ứng; bốn role nền đã có ở mục 5 |
+| O-02 | TTL/key/claim JWT, refresh format/rotation/reuse, lưu/truyền token, logout và tác động khóa account/đổi password/role | BM-002/BM-003/BM-004 |
+| O-03 | Phạm vi đăng ký/duyệt trong Sprint 1; gộp metadata duyệt vào account hay bảng riêng | BM-005; không tự bỏ yêu cầu xác minh |
+| O-04 | Schema Person tối thiểu, uniqueness/liên kết account, bootstrap người/account hợp lệ | BM-001 và các story hồ sơ người/xác minh |
+| O-05 | Trường/validation của tài sản, quy trình BUILDING_TENANT và chuyển trạng thái | BM-006/BM-007; không mở lại chủ tổ chức |
+| O-06 | Hiệu lực/biên ngày, xử lý hồi tố của sở hữu/người chịu phí và price version | BM-007/BM-011; ngày 01/không prorate đã có ở L-04 |
+| O-07 | Loại biến động cần làm, ngày biên và lịch sử chủ hộ/cư trú | BM-008/BM-009 |
+| O-08 | Đơn giá thực theo loại tài sản, đơn vị/phương pháp tính và thời gian áp dụng | BM-010/BM-011; VND/HALF_UP theo L-09 |
+| O-09 | Đánh số chứng từ, contract ghi thu/VOID và phạm vi phân bổ cần hỗ trợ | BM-013/BM-014; không thêm refund/thu vượt |
+| O-10 | Metadata truy vết tối thiểu, lưu trữ và có/không có bảng audit chung | Story liên quan; VOID luôn giữ người/thời điểm/lý do |
+| O-11 | JSON date/time/amount, pagination và mã lỗi trong contract API | Trước API tương ứng; UTC/zone theo L-14 |
+| O-12 | Vai trò nhóm, capacity, ngày bắt đầu/cadence và deadline | Sprint Planning; không tự điền lịch/ước lượng |
+
+Chốt và cập nhật đáp án tại đây/ADR khi giao story; chỉ dừng phần phụ thuộc trực tiếp. Chưa có đơn giá thật, danh sách căn/người hoặc schema cuối cùng; không tự tạo dữ liệu production.
+
+## 7. Ngoài V1
+
+Frontend/JavaFX/Android trong repo này; chủ sở hữu tổ chức; hợp đồng thuê; grants xem phí; payment gateway/đối soát tự động; refund/prepayment/chi tiền; sửa/lịch sử diện tích sau ACTIVE; multi-tenant/microservices. Parking, điện/nước/internet và notification mở rộng để backlog V2 khi được yêu cầu.
