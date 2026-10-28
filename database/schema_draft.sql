@@ -38,7 +38,7 @@ CREATE TABLE user_account (
     account_id BIGINT NOT NULL AUTO_INCREMENT,
     person_id BIGINT NULL,
     username VARCHAR(64) NOT NULL,
-    password_hash VARCHAR(255) NOT NULL,
+    password VARCHAR(255) NOT NULL,
     status VARCHAR(24) NOT NULL,
     failed_login_count INT NOT NULL DEFAULT 0,
     locked_until DATETIME(6) NULL,
@@ -50,7 +50,7 @@ CREATE TABLE user_account (
     CONSTRAINT uq_account_person UNIQUE (person_id),
     CONSTRAINT fk_account_person FOREIGN KEY (person_id) REFERENCES person (person_id) ON DELETE RESTRICT,
     CONSTRAINT ck_account_username CHECK (CHAR_LENGTH(TRIM(username)) > 0),
-    CONSTRAINT ck_account_password CHECK (CHAR_LENGTH(password_hash) > 0),
+    CONSTRAINT ck_account_password CHECK (CHAR_LENGTH(password) > 0),
     CONSTRAINT ck_account_status CHECK (status IN ('PENDING_VERIFICATION', 'ACTIVE', 'DISABLED')),
     CONSTRAINT ck_account_active_person CHECK (status <> 'ACTIVE' OR person_id IS NOT NULL),
     CONSTRAINT ck_account_versions CHECK (failed_login_count >= 0 AND credentials_version >= 0 AND version >= 0)
