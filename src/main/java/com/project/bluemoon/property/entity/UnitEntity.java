@@ -89,4 +89,5 @@ public class UnitEntity {
     public Instant getActivatedAt() { return activatedAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Long getVersion() { return version; }
+    public Long getCreatedByAccountId() {return createdByAccountId;}
 }
