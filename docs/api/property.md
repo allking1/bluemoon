@@ -10,7 +10,7 @@
 
 **Phương án đang đề xuất:** cả 5 endpoint yêu cầu account `ACTIVE` và authority `ROLE_MANAGER`. Identity/Security tạo principal từ account và role tin cậy; Property lấy account ID từ principal, kiểm tra trạng thái/quyền cho use case unit. Client không gửi account ID hay role để tự cấp quyền. Quyền ADMIN đối với endpoint unit cần xác nhận ở O-01; không mặc định ADMIN có quyền MANAGER.
 
-**Tình trạng tích hợp:** ref Identity đã đọc có `UserPrincipal.getId()/getStatus()` và `ROLE_MANAGER`, nhưng Property actor hiện chưa dùng principal này. Phải tích hợp và test HTTP qua Security filter trước khi tuyên bố quyền đã đạt.
+**Tình trạng tích hợp:** `SecurityPropertyActor` đã được commit trên nhánh BM-006 để lấy account ID và trạng thái từ `UserPrincipal`, đồng thời kiểm tra `ROLE_MANAGER`. Nhánh này hiện chưa có Java code Identity nên phần actor chưa biên dịch độc lập và quyền API chưa được kiểm chứng qua JWT/Security filter. Sau khi ghép Identity, phải chạy test HTTP cho account MANAGER ACTIVE, account không đủ quyền và account không hợp lệ trước khi xác nhận quyền đã đạt.
 
 ## Dữ liệu
 
