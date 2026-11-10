@@ -568,7 +568,7 @@ family vẫn là nhóm đăng nhập phục vụ rotation/thu hồi. Vấn đề
 Đề xuất triển khai cùng origin: access JWT ở bộ nhớ frontend, gửi bằng
 `Authorization: Bearer <access-token>`. Refresh token trong cookie HttpOnly,
 Secure, SameSite=Lax, Path=/, không có Domain; có thể dùng tên
-`__Host-bluemoon_refresh`. Đây là cấu hình HTTPS đề xuất, không tự đổi cờ
+`refresh_token` (hoặc `__Host-refresh_token`). Đây là cấu hình HTTPS đề xuất, không tự đổi cờ
 Secure trong production để chiều môi trường HTTP local. Cookie không phải
 session_id và API nghiệp vụ không được nhận refresh cookie thay Bearer JWT.
 
