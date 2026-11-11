@@ -3,10 +3,14 @@ package com.project.bluemoon.property.controller;
 import com.project.bluemoon.property.dto.request.SaveDraftUnitRequest;
 import com.project.bluemoon.property.dto.response.PageResponse;
 import com.project.bluemoon.property.dto.response.UnitResponse;
+import com.project.bluemoon.property.entity.UnitStatus;
+import com.project.bluemoon.property.entity.UnitType;
+import com.project.bluemoon.property.repository.UnitSearchCriteria;
 import com.project.bluemoon.property.service.UnitService;
 import jakarta.validation.Valid;
 import java.net.URI;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,7 +29,7 @@ public class UnitController {
         this.service = service;
     }
 
-    @PostMapping 
+    @PostMapping
     public ResponseEntity<UnitResponse> create(@Valid @RequestBody SaveDraftUnitRequest request) {
         UnitResponse response = service.create(request);
         return ResponseEntity.created(URI.create("/api/v1/units/" + response.id())).body(response);
@@ -38,20 +42,33 @@ public class UnitController {
 
     @GetMapping
     public ResponseEntity<PageResponse<UnitResponse>> list(
-        @RequestParam(defaultValue = "0") int page,
-        @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(service.list(page, size));
+            @RequestParam(required = false) String unitCode,
+            @RequestParam(required = false) Short floorNumber,
+            @RequestParam(required = false) UnitType unitType,
+            @RequestParam(required = false) UnitStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(service.search(
+                new UnitSearchCriteria(unitCode, floorNumber, unitType, status),
+                page,
+                size));
     }
 
-    @PutMapping("/{id}/draft")
-    public ResponseEntity<UnitResponse> replaceDraft(
-        @PathVariable long id, @Valid @RequestBody SaveDraftUnitRequest request) {
-        return ResponseEntity.ok(service.replaceDraft(id, request));
+    @PutMapping("/{id}")
+    public ResponseEntity<UnitResponse> update(
+            @PathVariable long id,
+            @Valid @RequestBody SaveDraftUnitRequest request) {
+        return ResponseEntity.ok(service.update(id, request));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable long id) {
+        service.deleteDraft(id);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{id}/activate")
     public ResponseEntity<UnitResponse> activate(@PathVariable long id) {
         return ResponseEntity.ok(service.activate(id));
     }
-
 }

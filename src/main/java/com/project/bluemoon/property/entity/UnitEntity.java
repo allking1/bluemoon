@@ -80,6 +80,15 @@ public class UnitEntity {
         this.activatedAt = now;
     }
 
+    public void updateActiveLocation(String normalizedCode, Short floorNumber) {
+        if (status != UnitStatus.ACTIVE) {
+            throw new IllegalStateException(
+                    "Only an active unit has active-location updates");
+        }
+        this.unitCode = normalizedCode;
+        this.floorNumber = floorNumber;
+    }
+    
     public Long getId() { return id; }
     public String getUnitCode() { return unitCode; }
     public Short getFloorNumber() { return floorNumber; }

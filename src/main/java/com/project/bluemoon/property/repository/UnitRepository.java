@@ -8,10 +8,12 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 
 
-public interface UnitRepository extends JpaRepository<UnitEntity, Long> {
+public interface UnitRepository extends JpaRepository<UnitEntity, Long>, JpaSpecificationExecutor<UnitEntity> {
     boolean existsByUnitCode(String unitCode);
+    Optional<UnitEntity> findByUnitCode(String unitCode);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from UnitEntity u where u.id = :id")
