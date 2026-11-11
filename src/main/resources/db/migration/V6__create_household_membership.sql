@@ -1,4 +1,4 @@
--- Migration: V2__create_household_membership.sql
+-- Migration: V6__create_household_membership.sql
 -- Module: Residency (household and effective-dated household membership)
 
 CREATE TABLE household (
