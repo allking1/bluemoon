@@ -13,8 +13,8 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 | BM-003 | Duy trì/kết thúc phiên qua refresh rotation và logout | Story | 1 | Cao | Implemented / Verified |
 | BM-004 | Xem danh tính hiện tại và đổi mật khẩu theo policy | Story | 1 | Cao | Implemented / Verified |
 | BM-005 | Tự đăng ký account và xử lý trạng thái chờ duyệt | Story | 1 | Cao | Implemented / Verified |
-| BM-006 | Tạo/tra cứu/cập nhật tài sản với dữ liệu hợp lệ | Story | 2 | Cao | Draft |
-| BM-007 | Quản lý quan hệ sở hữu và chuyển nhượng theo ngày | Item cần chia nhỏ | 2 | Cao | Draft |
+| BM-006 | Tạo/tra cứu/cập nhật tài sản với dữ liệu hợp lệ | Story | 2 | Cao | In Review (`thanhnguyen4079`) |
+| BM-007 | Quản lý quan hệ sở hữu và chuyển nhượng theo ngày (`BM-007a..007d`) | Story (đã tách 007a..007d) | 2 | Cao | In Review (`thanhnguyen4079`) |
 | BM-008 | Quản lý hộ, người/thành viên và chủ hộ | Item cần chia nhỏ | 3 | Cao | In Progress: tạo hộ với chủ hộ ban đầu |
 | BM-009 | Ghi nhận nơi ở và biến động cư trú có lịch sử | Item cần chia nhỏ | 3 | Cao | Draft |
 | BM-010 | Cấu hình loại phí/policy áp dụng có hiệu lực | Story | 4 | Cao | Draft |
@@ -71,9 +71,18 @@ BM-007/BM-008/BM-009 chưa đủ nhỏ để mặc định đưa nguyên item v�
 
 ## 3. Acceptance draft: Property và Residency
 
-**BM-006:** tài sản có định danh/loại/diện tích theo L-01/L-04; không sửa diện tích sau ACTIVE; validation/constraint, phân trang và quyền đúng. Không tự seed danh sách căn hộ thật.
+**BM-006 (`thanhnguyen4079` - In Review):**
+- Migration `V4__create_property_unit.sql` tạo bảng `unit` với các ràng buộc UNIQUE/CHECK/FK theo L-01/L-04; không seed danh sách căn hộ thật.
+- API `/api/v1/units`: tạo `DRAFT`, xem chi tiết, tìm kiếm/lọc phân trang (`unitCode`, `floorNumber`, `unitType`, `status`), cập nhật (`DRAFT` sửa toàn bộ; `ACTIVE` chỉ sửa `unitCode` và `floorNumber`, giữ bất biến `unitType` và `billableAreaM2`), xóa cứng khi còn `DRAFT`, kích hoạt sang `ACTIVE` khi có diện tích dương.
+- Phân quyền qua `SecurityPropertyActor`: `ROLE_MANAGER` (`ACTIVE`) cho thao tác ghi, `ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT` (`ACTIVE`) cho thao tác đọc; cung cấp `UnitService.findSummary(unitId)` cho module khác.
+- Bằng chứng kiểm chứng: [docs/reviews/BM-006-property-units.md](reviews/BM-006-property-units.md) và [docs/api/property.md](api/property.md).
 
-**BM-007:** xem/ghi nhận/chuyển nhượng theo L-02/L-03 và chi tiết O-05/O-06 được chốt; lịch sử không bị ghi đè; có test ngày biên/concurrency phù hợp. Giữ đồng sở hữu, một đại diện và không chia phí theo tỷ lệ; không thêm chủ tổ chức. BUILDING_TENANT phải có bằng chứng nghiệp vụ, không suy từ thiếu ownership.
+**BM-007 (`thanhnguyen4079` - In Review, đã tách `BM-007a..007d`):**
+- Migration `V5__create_unit_ownership_and_billing_responsibility.sql` tạo bảng `unit_ownership` và `billing_responsibility` theo khoảng hiệu lực nửa mở `[validFrom, validTo)`.
+- **BM-007a:** Ghi nhận và xem chủ sở hữu căn hộ (`POST/GET /api/v1/units/{unitId}/ownerships`), hỗ trợ đồng sở hữu nhiều `Person`, `sharePercentage` có thể `null` theo L-02.
+- **BM-007b:** Gán và xem đại diện chịu phí hoặc `BUILDING_TENANT` (`POST/GET /api/v1/units/{unitId}/billing-responsibilities`); đảm bảo mỗi căn tối đa 01 người chịu phí tại một ngày, `OWNER` khớp khoảng sở hữu, `BUILDING_TENANT` bắt buộc có `evidenceRef` và không chồng lấn với sở hữu (L-03).
+- **BM-007c:** Chuyển nhượng quyền sở hữu theo ngày (`POST /api/v1/units/{unitId}/ownerships/transfer`), đóng kỳ sở hữu/đại diện cũ bằng `validTo = transferDate` (`saveAndFlush` trước khi thêm bản mới) và mở kỳ mới từ `transferDate`, giữ nguyên lịch sử.
+- **BM-007d:** Cung cấp `UnitOwnershipService.findBillingRecipientForMonth(unitId, billingMonth)` / `findBillingRecipientAt(unitId, effectiveDate)` lấy snapshot người chịu phí và diện tích tại ngày `01` của kỳ tháng (L-04) cho `billing`.
 
 **BM-008:** quản lý hộ/thành viên/chủ hộ theo O-04/O-07; không sinh nhiều bản sao người cho các vai trò; không xem chủ hộ là chủ sở hữu. Lát cắt hiện tại là [tạo hộ với chủ hộ ban đầu](api/residency.md); [báo cáo và bằng chứng](reviews/BM-008.md). Thêm/rời thành viên, đổi chủ hộ và nơi ở cần refine riêng.
 
