@@ -75,7 +75,7 @@ BM-007/BM-008/BM-009 chưa đủ nhỏ để mặc định đưa nguyên item v�
 
 **BM-007:** xem/ghi nhận/chuyển nhượng theo L-02/L-03 và chi tiết O-05/O-06 được chốt; lịch sử không bị ghi đè; có test ngày biên/concurrency phù hợp. Giữ đồng sở hữu, một đại diện và không chia phí theo tỷ lệ; không thêm chủ tổ chức. BUILDING_TENANT phải có bằng chứng nghiệp vụ, không suy từ thiếu ownership.
 
-**BM-008:** quản lý hộ/thành viên/chủ hộ theo O-04/O-07; không sinh nhiều bản sao người cho các vai trò; không xem chủ hộ là chủ sở hữu. Lát cắt hiện tại là [tạo hộ với chủ hộ ban đầu](api/residency.md); [bằng chứng và giới hạn kiểm chứng](reviews/BM-008-create-household.md). Thêm/rời thành viên, đổi chủ hộ và nơi ở cần refine riêng.
+**BM-008:** quản lý hộ/thành viên/chủ hộ theo O-04/O-07; không sinh nhiều bản sao người cho các vai trò; không xem chủ hộ là chủ sở hữu. Lát cắt hiện tại là [tạo hộ với chủ hộ ban đầu](api/residency.md); [báo cáo và bằng chứng](reviews/BM-008.md). Thêm/rời thành viên, đổi chủ hộ và nơi ở cần refine riêng.
 
 **BM-009:** ghi nhận/chuyển/rời nơi ở và biến động theo rule đã chốt; tra cứu lịch sử đúng ngày; không sửa sở hữu khi chỉ thay đổi cư trú. Tạm trú/tạm vắng chỉ làm khi chọn rõ phạm vi.
 
