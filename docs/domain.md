@@ -93,6 +93,8 @@ Chọn `identity` làm chủ quản Person là BASELINE tổ chức code để t
 | O-11 | JSON date/time/amount, pagination và mã lỗi trong contract API | Trước API tương ứng; UTC/zone theo L-14 |
 | O-12 | Vai trò nhóm, capacity, ngày bắt đầu/cadence và deadline | Sprint Planning; không tự điền lịch/ước lượng |
 
+**BM-008 (CONFIRMED, 2026-11-11):** Khi tạo hộ với chủ hộ ban đầu, `validFrom` được phép là ngày quá khứ hoặc tương lai. Hệ thống lưu đúng ngày hiệu lực được gửi; quan hệ chủ hộ chỉ có hiệu lực từ ngày đó. O-07 vẫn còn mở cho các biến động khác, ngày biên và lịch sử cư trú.
+
 Chốt và cập nhật đáp án tại đây/ADR khi giao story; chỉ dừng phần phụ thuộc trực tiếp. Chưa có đơn giá thật, danh sách căn/người hoặc schema cuối cùng; không tự tạo dữ liệu production.
 
 ## 7. Ngoài V1

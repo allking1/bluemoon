@@ -14,7 +14,7 @@ PR #1 ban đầu chuẩn bị phần nền cho Residency:
 - Tạo JPA entity tương ứng.
 - Tạo repository để truy cập hai bảng.
 
-Trên nhánh local hiện đã có API tạo hộ với chủ hộ ban đầu. Xem [báo cáo lát cắt API](BM-008-create-household.md); phần này chưa commit hoặc push.
+Trên nhánh local hiện đã có API tạo hộ với chủ hộ ban đầu. Xem [báo cáo lát cắt API](BM-008-create-household.md); phần này đã commit cục bộ, chưa push.
 
 ## Vì sao phần này có thể làm trước?
 

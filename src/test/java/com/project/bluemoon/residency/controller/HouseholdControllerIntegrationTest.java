@@ -107,6 +107,21 @@ class HouseholdControllerIntegrationTest {
     }
 
     @Test
+    void acceptsPastAndFutureHeadStartDates() throws Exception {
+        create("H-PAST", headPersonId, LocalDate.of(2000, 1, 1))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.validFrom", is("2000-01-01")));
+
+        Long futureHeadId = persons.save(new Person("Future head")).getId();
+        create("H-FUTURE", futureHeadId, LocalDate.of(2100, 1, 1))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.validFrom", is("2100-01-01")));
+
+        assertEquals(2, households.count());
+        assertEquals(2, memberships.count());
+    }
+
+    @Test
     void rejectsUnauthorizedAndNonManager() throws Exception {
         mvc.perform(post("/api/v1/households")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -156,15 +171,24 @@ class HouseholdControllerIntegrationTest {
     }
 
     private org.springframework.test.web.servlet.ResultActions create(String code, Long personId) throws Exception {
+        return create(code, personId, LocalDate.of(2026, 11, 11));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions create(
+            String code, Long personId, LocalDate validFrom) throws Exception {
         return mvc.perform(post("/api/v1/households")
                 .header("Authorization", "Bearer " + managerToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(request(code, personId)));
+                .content(request(code, personId, validFrom)));
     }
 
     private String request(String code, Long personId) throws Exception {
+        return request(code, personId, LocalDate.of(2026, 11, 11));
+    }
+
+    private String request(String code, Long personId, LocalDate validFrom) throws Exception {
         return objectMapper.writeValueAsString(
-                new CreateHouseholdRequest(code, personId, LocalDate.of(2026, 11, 11)));
+                new CreateHouseholdRequest(code, personId, validFrom));
     }
 
     private String login(String username) throws Exception {
