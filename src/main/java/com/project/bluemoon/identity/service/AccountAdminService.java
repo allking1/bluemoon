@@ -1,0 +1,156 @@
+package com.project.bluemoon.identity.service;
+
+import com.project.bluemoon.identity.dto.response.UserProfileResponse;
+import com.project.bluemoon.identity.entity.*;
+import com.project.bluemoon.identity.repository.AppRoleRepository;
+import com.project.bluemoon.identity.repository.AuditLogRepository;
+import com.project.bluemoon.identity.repository.RefreshTokenRepository;
+import com.project.bluemoon.identity.repository.UserAccountRepository;
+import com.project.bluemoon.shared.exception.BusinessException;
+import com.project.bluemoon.shared.exception.ConflictException;
+import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+
+@Service
+public class AccountAdminService {
+
+    private final UserAccountRepository accountRepository;
+    private final AppRoleRepository appRoleRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final AuditLogRepository auditLogRepository;
+    private final AuthService authService;
+
+    public AccountAdminService(UserAccountRepository accountRepository,
+                               AppRoleRepository appRoleRepository,
+                               RefreshTokenRepository refreshTokenRepository,
+                               AuditLogRepository auditLogRepository,
+                               AuthService authService) {
+        this.accountRepository = accountRepository;
+        this.appRoleRepository = appRoleRepository;
+        this.refreshTokenRepository = refreshTokenRepository;
+        this.auditLogRepository = auditLogRepository;
+        this.authService = authService;
+    }
+
+    @Transactional
+    public UserProfileResponse assignRole(Long targetAccountId, RoleCode roleCode, Long adminAccountId) {
+        if (targetAccountId.equals(adminAccountId)) {
+            throw new BusinessException("SELF_MODIFICATION_BLOCKED", "Không được phép tự gán/sửa vai trò cho chính mình");
+        }
+
+        UserAccount targetAccount = accountRepository.findWithRolesById(targetAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", targetAccountId));
+
+        UserAccount adminAccount = accountRepository.findById(adminAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản quản trị", "id", adminAccountId));
+
+        if (targetAccount.hasRole(roleCode)) {
+            throw new ConflictException("ROLE_ALREADY_ASSIGNED", "Tài khoản đã có vai trò " + roleCode);
+        }
+
+        AppRole role = appRoleRepository.findByRoleCode(roleCode)
+                .orElseGet(() -> appRoleRepository.save(new AppRole(roleCode, roleCode.name())));
+
+        Instant now = Instant.now();
+        targetAccount.addRole(role, adminAccount);
+        targetAccount.setCredentialsVersion(targetAccount.getCredentialsVersion() + 1);
+        UserAccount saved = accountRepository.save(targetAccount);
+
+        refreshTokenRepository.revokeAllByAccountId(targetAccountId, "ROLE_ASSIGNED", now);
+
+        AuditLog audit = new AuditLog(adminAccount, "ASSIGN_ROLE", "USER_ACCOUNT", targetAccountId,
+                "Gán vai trò " + roleCode.name() + " cho tài khoản " + targetAccount.getUsername(), now);
+        auditLogRepository.save(audit);
+
+        return authService.mapToProfile(saved);
+    }
+
+    @Transactional
+    public UserProfileResponse removeRole(Long targetAccountId, RoleCode roleCode, Long adminAccountId) {
+        if (targetAccountId.equals(adminAccountId)) {
+            throw new BusinessException("SELF_MODIFICATION_BLOCKED", "Không được phép tự thu hồi vai trò của chính mình");
+        }
+
+        UserAccount targetAccount = accountRepository.findWithRolesById(targetAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", targetAccountId));
+
+        UserAccount adminAccount = accountRepository.findById(adminAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản quản trị", "id", adminAccountId));
+
+        if (!targetAccount.hasRole(roleCode)) {
+            throw new BusinessException("ROLE_NOT_FOUND", "Tài khoản không có vai trò " + roleCode);
+        }
+
+        AppRole role = appRoleRepository.findByRoleCode(roleCode)
+                .orElseThrow(() -> new ResourceNotFoundException("Vai trò", "code", roleCode));
+
+        Instant now = Instant.now();
+        targetAccount.removeRole(role);
+        targetAccount.setCredentialsVersion(targetAccount.getCredentialsVersion() + 1);
+        UserAccount saved = accountRepository.save(targetAccount);
+
+        refreshTokenRepository.revokeAllByAccountId(targetAccountId, "ROLE_REMOVED", now);
+
+        AuditLog audit = new AuditLog(adminAccount, "REMOVE_ROLE", "USER_ACCOUNT", targetAccountId,
+                "Thu hồi vai trò " + roleCode.name() + " của tài khoản " + targetAccount.getUsername(), now);
+        auditLogRepository.save(audit);
+
+        return authService.mapToProfile(saved);
+    }
+
+    @Transactional
+    public UserProfileResponse disableAccount(Long targetAccountId, String reason, Long adminAccountId) {
+        if (targetAccountId.equals(adminAccountId)) {
+            throw new BusinessException("SELF_MODIFICATION_BLOCKED", "Không thể tự vô hiệu hóa tài khoản của chính mình");
+        }
+
+        UserAccount targetAccount = accountRepository.findByIdWithLock(targetAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", targetAccountId));
+
+        UserAccount adminAccount = accountRepository.findById(adminAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản quản trị", "id", adminAccountId));
+
+        Instant now = Instant.now();
+        targetAccount.setStatus(AccountStatus.DISABLED);
+        targetAccount.setCredentialsVersion(targetAccount.getCredentialsVersion() + 1);
+        UserAccount saved = accountRepository.save(targetAccount);
+
+        refreshTokenRepository.revokeAllByAccountId(targetAccountId, "ACCOUNT_DISABLED", now);
+
+        AuditLog audit = new AuditLog(adminAccount, "DISABLE_ACCOUNT", "USER_ACCOUNT", targetAccountId,
+                "Vô hiệu hóa tài khoản: " + (reason != null ? reason : "Không nêu lý do"), now);
+        auditLogRepository.save(audit);
+
+        return authService.mapToProfile(saved);
+    }
+
+    @Transactional
+    public UserProfileResponse enableAccount(Long targetAccountId, Long adminAccountId) {
+        UserAccount targetAccount = accountRepository.findByIdWithLock(targetAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", targetAccountId));
+
+        UserAccount adminAccount = accountRepository.findById(adminAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản quản trị", "id", adminAccountId));
+
+        Instant now = Instant.now();
+        // If account has person linked, activate; otherwise return to pending
+        if (targetAccount.getPerson() != null) {
+            targetAccount.setStatus(AccountStatus.ACTIVE);
+        } else {
+            targetAccount.setStatus(AccountStatus.PENDING_VERIFICATION);
+        }
+        targetAccount.setCredentialsVersion(targetAccount.getCredentialsVersion() + 1);
+        targetAccount.setFailedLoginCount(0);
+        targetAccount.setLockedUntil(null);
+        UserAccount saved = accountRepository.save(targetAccount);
+
+        AuditLog audit = new AuditLog(adminAccount, "ENABLE_ACCOUNT", "USER_ACCOUNT", targetAccountId,
+                "Kích hoạt lại tài khoản " + targetAccount.getUsername(), now);
+        auditLogRepository.save(audit);
+
+        return authService.mapToProfile(saved);
+    }
+}

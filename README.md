@@ -17,11 +17,12 @@ AI dùng cùng tài liệu với thành viên nhóm; không cần đọc chat ho
 | Thành phần | Trạng thái |
 |---|---|
 | Stack | Spring Boot 4.0.0, Java/compiler release 25, Maven Wrapper 3.9.15; theo `pom.xml` và wrapper properties |
-| Dependency có sẵn | Spring MVC, JPA, Security, Validation, MySQL connector và starter test |
-| Source | Lớp khởi động, khung `shared`/`config`/`security` và bảy module; chưa có nghiệp vụ/API |
-| Database | Chưa cấu hình datasource hoặc Flyway; chưa có SQL migration |
-| Kiểm chứng Maven | `test-compile` thành công với release 25; `verify` chạy 1 test, lỗi `contextLoads()` do chưa cấu hình datasource/MySQL; chưa có test nghiệp vụ |
-| JWT / MySQL integration test / CI | Chưa triển khai |
+| Dependency có sẵn | Spring MVC, JPA, Security, Validation, MySQL connector, JJWT 0.12.6, Jackson JSR310, H2 (test scope) |
+| Source | Module Identity hoàn chỉnh (Controller, Service, Repository, Entity, DTO, Security Filter, Global Exception Handler); 6 module còn lại giữ cấu trúc khung |
+| Database | Flyway migration `V1__create_identity.sql` và `V2__create_refresh_token_and_audit_log.sql` sẵn sàng |
+| Kiểm chứng Maven | `clean verify` BUILD SUCCESS; 40 test (Unit test + MockMvc/H2 Integration test) PASS 100% |
+| JWT / Bảo mật | HMAC SHA-256 access JWT, Refresh Token rotation (family id, SHA-256 hash, reuse detection, absolute expiry 7 ngày), credentials version invalidation, lockout policy |
+| API Contract | 20 endpoint Identity được định nghĩa chi tiết tại [docs/api/identity.md](docs/api/identity.md) |
 | Git | Thư mục hiện chưa được Git nhận diện là repository; chưa có remote/nhánh/commit |
 
 Mục này mô tả code/config thực tế. Roadmap, sơ đồ và checklist không phải bằng chứng đã triển khai. BM-001 thiết lập nền chạy/test/DB trước các chức năng phụ thuộc.

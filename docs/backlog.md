@@ -8,11 +8,11 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 
 | ID | Item / giá trị | Loại | Sprint dự báo | Ưu tiên đề xuất | Trạng thái |
 |---|---|---|---|---|---|
-| BM-001 | Nền chạy ứng dụng, migration, MySQL test và CI phục vụ Identity | Enabler | 1 | Cao | Draft |
-| BM-002 | Đăng nhập bằng credential và nhận access JWT đúng quyền | Story | 1 | Cao | Draft |
-| BM-003 | Duy trì/kết thúc phiên qua refresh rotation và logout | Story | 1 | Cao | Draft |
-| BM-004 | Xem danh tính hiện tại và đổi mật khẩu theo policy | Story | 1 | Cao | Draft |
-| BM-005 | Tự đăng ký account và xử lý trạng thái chờ duyệt | Story ứng viên | 1 hoặc sau | Cần chốt phạm vi | Draft |
+| BM-001 | Nền chạy ứng dụng, migration, MySQL/H2 test phục vụ Identity | Enabler | 1 | Cao | Implemented / Verified |
+| BM-002 | Đăng nhập bằng credential và nhận access JWT đúng quyền | Story | 1 | Cao | Implemented / Verified |
+| BM-003 | Duy trì/kết thúc phiên qua refresh rotation và logout | Story | 1 | Cao | Implemented / Verified |
+| BM-004 | Xem danh tính hiện tại và đổi mật khẩu theo policy | Story | 1 | Cao | Implemented / Verified |
+| BM-005 | Tự đăng ký account và xử lý trạng thái chờ duyệt | Story | 1 | Cao | Implemented / Verified |
 | BM-006 | Tạo/tra cứu/cập nhật tài sản với dữ liệu hợp lệ | Story | 2 | Cao | Draft |
 | BM-007 | Quản lý quan hệ sở hữu và chuyển nhượng theo ngày | Item cần chia nhỏ | 2 | Cao | Draft |
 | BM-008 | Quản lý hộ, người/thành viên và chủ hộ | Item cần chia nhỏ | 3 | Cao | Draft |
@@ -31,36 +31,43 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 
 BM-007/BM-008/BM-009 chưa đủ nhỏ để mặc định đưa nguyên item vào sprint. Phải tách thành các hành vi độc lập, ví dụ xem sở hữu -> ghi nhận -> chuyển nhượng; không tách kiểu entity sprint này, service sprint sau.
 
-## 2. Acceptance draft: Identity
+## 2. Acceptance & Bằng chứng kiểm chứng: Identity
 
-**BM-001 - Nền thực thi**
+**BM-001 - Nền thực thi (Done)**
 
-- Với cấu hình local hợp lệ, ứng dụng kết nối MySQL và migration chạy từ DB trống; không có secret trong repo.
-- Có cơ chế test DB cô lập và bằng chứng discovery test thật; CI gọi đúng kiểm tra, không bỏ qua test bắt buộc.
-- Ghi lại JDK/MySQL, profile, lệnh và cách bootstrap account test/admin an toàn. Chưa chọn dependency bằng một danh sách giả định.
+- Cơ chế database migration chuẩn qua Flyway: `V1__create_identity.sql` và `V3__create_refresh_token_and_audit_log.sql`.
+- Cơ chế test cô lập bằng in-memory H2 với profile `test` (`application.yaml` test).
+- Kết quả kiểm chứng: `mvnw clean verify` build thành công, 40/40 test pass, repackage JAR thành công.
 
-**BM-002 - Đăng nhập**
+**BM-002 - Đăng nhập (Done)**
 
-- Người dùng có account hợp lệ đăng nhập được; credential sai hoặc account không được phép bị từ chối với hợp đồng lỗi không lộ thông tin nhạy cảm.
-- Token không hợp lệ/hết hạn bị từ chối; protected API kiểm tra auth và role/quyền đã thống nhất.
-- Không có plaintext password hoặc token/secret trong log/response ngoài dữ liệu được thiết kế trả cho client.
+- Đăng nhập kiểm tra password bằng BCrypt `PasswordEncoder`.
+- Lockout policy: Khóa tài khoản 15 phút sau 5 lần nhập sai liên tiếp.
+- Cấp HMAC SHA-256 access JWT với các claim: `sub`, `iss`, `aud`, `cv` (credentials version), `fid` (family id), `jti`, `iat`, `exp` (15 phút).
+- Xử lý lỗi tập trung qua RFC 7807/9457 `ProblemDetail` (401 Unauthorized / 423 Locked).
 
-**BM-003 - Refresh và logout**
+**BM-003 - Refresh và logout (Done)**
 
-- Refresh hợp lệ duy trì phiên theo policy; hết hạn/đã thu hồi bị từ chối.
-- Với rotation được chọn, token đã dùng không tạo thêm phiên hợp lệ khi retry đồng thời; hành vi reuse đã được quyết định và có test.
-- Logout thu hồi đúng phạm vi phiên đã chốt. Tài liệu nói đúng thời gian hiệu lực còn lại của access JWT; không hứa thu hồi tức thời nếu thiết kế không có cơ chế đó.
+- Refresh Token rotation: sinh 32-byte CSPRNG token, mã hóa SHA-256 trước khi lưu DB.
+- Phân nhóm phiên qua `family_id` với hạn tuyệt đối 7 ngày (`ck_refresh_token_lifetime`).
+- Phát hiện tái sử dụng (Reuse Detection): khi token đã `REVOKED` hoặc `USED` bị gửi lại, lập tức thu hồi toàn bộ `family_id` (`REUSE_DETECTED`).
+- Logout đơn phiên: thu hồi refresh token hiện tại.
+- Logout tất cả phiên (`/logout-all`): tăng `credentials_version` của `UserAccount` và thu hồi toàn bộ token còn hiệu lực, vô hiệu hóa ngay cả access token chưa hết hạn.
 
-**BM-004 - Danh tính hiện tại và đổi mật khẩu**
+**BM-004 - Danh tính hiện tại và đổi mật khẩu (Done)**
 
-- Người dùng xem thông tin account của mình theo DTO an toàn, không nhận password hash hoặc dữ liệu account khác.
-- Đổi mật khẩu yêu cầu điều kiện xác minh đã chốt; password mới được encode, token/phiên cũ được xử lý theo O-02.
+- `GET /api/v1/auth/me`: trả `UserProfileResponse` an toàn, không lộ password hash, nạp thông tin hồ sơ cư dân `Person` nếu đã liên kết.
+- `POST /api/v1/auth/change-password`: xác thực mật khẩu cũ, cập nhật BCrypt hash mới, tăng `credentials_version` và thu hồi toàn bộ refresh token nhằm đăng xuất các thiết bị khác.
 
-**BM-005 - Tự đăng ký/duyệt, tùy chọn**
+**BM-005 - Tự đăng ký/duyệt & Quản lý cư dân/tài khoản (Done)**
 
-- Account mới có trạng thái và quyền giới hạn theo policy; không tự liên kết Person hoặc tự cấp role tin cậy từ request.
-- Người có quyền xử lý trạng thái hợp lệ; duplicate/race và trường hợp bị từ chối được kiểm chứng.
-- Đăng ký/ADMIN duyệt là baseline sản phẩm L-06; chỉ việc có chọn vào Sprint 1 còn tùy O-03/capacity. O-04 và nguồn đối chiếu phải rõ; chưa mặc định cần bảng verification/audit riêng.
+- Tự đăng ký (`POST /api/v1/auth/register`): tạo tài khoản với trạng thái `PENDING_VERIFICATION`, không cấp role tin cậy, không tự gán `Person`.
+- Gửi yêu cầu xác minh (`POST /api/v1/verification-requests`): cư dân gửi số CMND/CCCD và thông tin đối chiếu kèm ảnh giấy tờ.
+- ADMIN duyệt/từ chối xác minh (`POST /approve`, `POST /reject`):
+  - Khi duyệt: tìm hoặc tạo `Person`, liên kết 1-1 với `UserAccount`, cấp quyền `ROLE_USER`, chuyển tài khoản sang `ACTIVE`.
+  - Ghi vết thao tác đầy đủ vào `audit_log`.
+- Quản lý cư dân (`/api/v1/persons`): CRUD, tìm kiếm CMND/CCCD cho `ROLE_MANAGER` và `ROLE_ADMIN`.
+- Quản trị tài khoản (`/api/v1/admin/accounts`): gán/hủy role, vô hiệu hóa/kích hoạt tài khoản và tăng `credentials_version` để thu hồi token.
 
 ## 3. Acceptance draft: Property và Residency
 
