@@ -2,19 +2,19 @@
 
 **Branch:** `feat/BM-008-household-membership`
 
-**Trạng thái:** Đang chờ review
+**Trạng thái:** PR #1 đã đóng theo yêu cầu ngày 2026-11-11. Nhánh BM-008 đã merge Identity cục bộ; chưa push bản merge.
 
-**Cập nhật:** 2026-10-29
+**Cập nhật:** 2026-11-11
 
 ## Đọc nhanh
 
-Branch này mới chuẩn bị phần nền cho Residency:
+PR #1 ban đầu chuẩn bị phần nền cho Residency:
 
 - Tạo bảng hộ và thành viên hộ.
 - Tạo JPA entity tương ứng.
 - Tạo repository để truy cập hai bảng.
 
-Branch chưa triển khai API hoặc nghiệp vụ tạo hộ vì Identity/Security chưa có Java service cung cấp Person và account đang đăng nhập.
+Trên nhánh local hiện đã có API tạo hộ với chủ hộ ban đầu. Xem [báo cáo lát cắt API](BM-008-create-household.md); phần này chưa commit hoặc push.
 
 ## Vì sao phần này có thể làm trước?
 
@@ -25,9 +25,9 @@ person
 user_account
 ```
 
-Migration Residency chỉ tạo khóa ngoại tới hai bảng đã có. Phần hiện tại không gọi class hoặc service Java của Identity.
+Migration Residency chỉ tạo khóa ngoại tới hai bảng đã có. Phần nền ban đầu không gọi class hoặc service Java của Identity.
 
-Khi Identity/Security hoàn thành contract Java, Residency mới làm tiếp service và controller.
+Identity/Security hiện đã có contract Java trên nhánh `identity` và đã được merge cục bộ vào BM-008. Service/controller tạo hộ mới dùng contract này.
 
 ## Nội dung đã làm
 
@@ -110,23 +110,18 @@ Lần kiểm tra này xác nhận migration chạy được từ database trốn
 
 Flyway có cảnh báo phiên bản thư viện hiện tại mới xác minh chính thức tới MySQL 8.1, trong khi test dùng MySQL 8.4. Migration vẫn chạy thành công trong lần kiểm tra này.
 
-## Chưa làm
+## Chưa làm trong BM-008
 
-- DTO request/response.
-- Service tạo hộ hoặc quản lý thành viên.
-- Controller và HTTP endpoint.
-- Lấy account hiện tại từ Security.
-- Kiểm tra quyền `MANAGER`.
 - Thêm thành viên, rời hộ và đổi chủ hộ.
 - Đóng hoặc mở lại hộ.
 - Ghi nhận hộ ở căn nào.
 - Chuyển căn, tạm trú và tạm vắng.
 
-## Phụ thuộc cần chờ
+## Trạng thái phụ thuộc
 
 ### Identity/Security
 
-Cần contract Java để:
+Contract Java hiện có để:
 
 - Kiểm tra hoặc đọc Person theo `personId`.
 - Lấy account đang đăng nhập.
@@ -134,7 +129,7 @@ Cần contract Java để:
 
 ### Property
 
-Cần bảng và contract `unit` trước khi làm `household_occupancy` và các chức năng chuyển/rời căn.
+Nhánh BM-006 đã có bảng và contract `unit`, nhưng chưa merge vào `main`. Cần tích hợp và chốt phần này trước khi làm `household_occupancy` hoặc chuyển/rời căn.
 
 ## Reviewer cần xác nhận
 

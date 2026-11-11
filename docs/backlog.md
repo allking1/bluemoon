@@ -1,6 +1,6 @@
 # Product Backlog BlueMoon
 
-**Nguồn trạng thái công việc duy nhất trong bộ tài liệu v0.2.** Tất cả item đang Draft; chưa có story backend nào được triển khai hoặc đạt DoD. Sprint bên dưới là dự báo, không phải phạm vi đã cam kết.
+**Nguồn trạng thái công việc duy nhất trong bộ tài liệu v0.2.** Trạng thái từng item được ghi trong bảng dưới đây. Sprint bên dưới là dự báo, không phải phạm vi đã cam kết.
 
 Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing.md). Developers chia nhỏ/ước lượng sau khi refine; chưa có story point, velocity hoặc owner được tự gán.
 
@@ -15,7 +15,7 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 | BM-005 | Tự đăng ký account và xử lý trạng thái chờ duyệt | Story | 1 | Cao | Implemented / Verified |
 | BM-006 | Tạo/tra cứu/cập nhật tài sản với dữ liệu hợp lệ | Story | 2 | Cao | Draft |
 | BM-007 | Quản lý quan hệ sở hữu và chuyển nhượng theo ngày | Item cần chia nhỏ | 2 | Cao | Draft |
-| BM-008 | Quản lý hộ, người/thành viên và chủ hộ | Item cần chia nhỏ | 3 | Cao | Draft |
+| BM-008 | Quản lý hộ, người/thành viên và chủ hộ | Item cần chia nhỏ | 3 | Cao | In Progress: tạo hộ với chủ hộ ban đầu |
 | BM-009 | Ghi nhận nơi ở và biến động cư trú có lịch sử | Item cần chia nhỏ | 3 | Cao | Draft |
 | BM-010 | Cấu hình loại phí/policy áp dụng có hiệu lực | Story | 4 | Cao | Draft |
 | BM-011 | Lập hóa đơn theo kỳ từ dữ liệu hợp lệ | Story | 4 | Cao | Draft |
@@ -75,7 +75,7 @@ BM-007/BM-008/BM-009 chưa đủ nhỏ để mặc định đưa nguyên item v�
 
 **BM-007:** xem/ghi nhận/chuyển nhượng theo L-02/L-03 và chi tiết O-05/O-06 được chốt; lịch sử không bị ghi đè; có test ngày biên/concurrency phù hợp. Giữ đồng sở hữu, một đại diện và không chia phí theo tỷ lệ; không thêm chủ tổ chức. BUILDING_TENANT phải có bằng chứng nghiệp vụ, không suy từ thiếu ownership.
 
-**BM-008:** quản lý hộ/thành viên/chủ hộ theo O-04/O-07; không sinh nhiều bản sao người cho các vai trò; không xem chủ hộ là chủ sở hữu. Sau refine cần tách phạm vi nhỏ hơn.
+**BM-008:** quản lý hộ/thành viên/chủ hộ theo O-04/O-07; không sinh nhiều bản sao người cho các vai trò; không xem chủ hộ là chủ sở hữu. Lát cắt hiện tại là [tạo hộ với chủ hộ ban đầu](api/residency.md); [bằng chứng và giới hạn kiểm chứng](reviews/BM-008-create-household.md). Thêm/rời thành viên, đổi chủ hộ và nơi ở cần refine riêng.
 
 **BM-009:** ghi nhận/chuyển/rời nơi ở và biến động theo rule đã chốt; tra cứu lịch sử đúng ngày; không sửa sở hữu khi chỉ thay đổi cư trú. Tạm trú/tạm vắng chỉ làm khi chọn rõ phạm vi.
 
