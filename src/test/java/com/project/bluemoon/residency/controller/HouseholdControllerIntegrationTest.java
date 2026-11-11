@@ -14,6 +14,7 @@ import com.project.bluemoon.identity.repository.PersonRepository;
 import com.project.bluemoon.identity.repository.RefreshTokenRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
 import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
+import com.project.bluemoon.residency.dto.request.AddHouseholdMemberRequest;
 import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
 import jakarta.servlet.Filter;
@@ -34,6 +35,7 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -168,6 +170,145 @@ class HouseholdControllerIntegrationTest {
                                 + ",\"validFrom\":\"wrong-date\"}"))
                 .andExpect(status().isBadRequest());
         assertEquals(0, households.count());
+    }
+
+    @Test
+    void managerReadsHouseholdAndPagedMembershipHistory() throws Exception {
+        long householdId = createdHouseholdId(
+                "H-READ", headPersonId, LocalDate.of(1990, 1, 1));
+        Long pastMemberId = persons.save(new Person("Past member")).getId();
+        Long futureMemberId = persons.save(new Person("Future member")).getId();
+        addMember(householdId, pastMemberId, LocalDate.of(2000, 1, 1), managerToken)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role", is("MEMBER")))
+                .andExpect(jsonPath("$.validFrom", is("2000-01-01")));
+        addMember(householdId, futureMemberId, LocalDate.of(2100, 1, 1), managerToken)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.validFrom", is("2100-01-01")));
+
+        mvc.perform(get("/api/v1/households/{id}", householdId)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.householdCode", is("H-READ")))
+                .andExpect(jsonPath("$.headPersonId", is(headPersonId.intValue())));
+        mvc.perform(get("/api/v1/households/{id}/memberships", householdId)
+                        .param("page", "0").param("size", "2")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].personId", is(headPersonId.intValue())))
+                .andExpect(jsonPath("$.items[1].personId", is(pastMemberId.intValue())))
+                .andExpect(jsonPath("$.totalElements", is(3)))
+                .andExpect(jsonPath("$.totalPages", is(2)));
+        mvc.perform(get("/api/v1/households/{id}/memberships", householdId)
+                        .param("page", "1").param("size", "2")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].personId", is(futureMemberId.intValue())));
+    }
+
+    @Test
+    void rejectsAnonymousNonManagerAndDisabledManager() throws Exception {
+        long householdId = createdHouseholdId("H-AUTH", headPersonId);
+        Long memberId = persons.save(new Person("Member")).getId();
+        mvc.perform(get("/api/v1/households/{id}", householdId))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/households/{id}/memberships", householdId)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+        addMember(householdId, memberId, LocalDate.of(2026, 11, 11), userToken)
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/households/{id}/memberships", householdId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AddHouseholdMemberRequest(
+                                memberId, LocalDate.of(2026, 11, 11)))))
+                .andExpect(status().isUnauthorized());
+        UserAccount manager = accounts.findWithRolesByUsername("residency_manager")
+                .orElseThrow();
+        manager.setStatus(AccountStatus.DISABLED);
+        accounts.saveAndFlush(manager);
+        mvc.perform(get("/api/v1/households/{id}", householdId)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isUnauthorized());
+        assertEquals(1, memberships.count());
+    }
+
+    @Test
+    void missingResourcesAndOverlappingMemberReturnErrorsWithoutWriting() throws Exception {
+        long householdId = createdHouseholdId("H-FIRST", headPersonId);
+        Long secondHeadId = persons.save(new Person("Second head")).getId();
+        long secondHouseholdId = createdHouseholdId("H-SECOND", secondHeadId);
+        Long memberId = persons.save(new Person("Shared member")).getId();
+
+        mvc.perform(get("/api/v1/households/{id}", Long.MAX_VALUE)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/households/{id}/memberships", Long.MAX_VALUE)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isNotFound());
+        addMember(Long.MAX_VALUE, memberId, LocalDate.of(2026, 11, 11), managerToken)
+                .andExpect(status().isNotFound());
+        addMember(householdId, Long.MAX_VALUE, LocalDate.of(2026, 11, 11), managerToken)
+                .andExpect(status().isNotFound());
+        addMember(householdId, headPersonId, LocalDate.of(2026, 11, 11), managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("PERSON_MEMBERSHIP_OVERLAP")));
+
+        addMember(householdId, memberId, LocalDate.of(2026, 11, 11), managerToken)
+                .andExpect(status().isCreated());
+        addMember(secondHouseholdId, memberId, LocalDate.of(2100, 1, 1), managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("PERSON_MEMBERSHIP_OVERLAP")));
+        assertEquals(3, memberships.count());
+    }
+
+    @Test
+    void validatesMembershipBodyAndPageBounds() throws Exception {
+        long householdId = createdHouseholdId("H-VALIDATION", headPersonId);
+        Long memberId = persons.save(new Person("Boundary member")).getId();
+        mvc.perform(get("/api/v1/households/{id}/memberships", householdId)
+                        .param("page", "-1")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errorCode", is("INVALID_PAGE")));
+        mvc.perform(get("/api/v1/households/{id}/memberships", householdId)
+                        .param("size", "101")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isUnprocessableEntity());
+        addMember(householdId, -1L, LocalDate.of(2026, 11, 11), managerToken)
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/households/{id}/memberships", householdId)
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"personId\":1,\"validFrom\":\"wrong-date\"}"))
+                .andExpect(status().isBadRequest());
+        addMember(householdId, memberId, LocalDate.of(2026, 11, 10), managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("MEMBER_BEFORE_HEAD")));
+        addMember(householdId, memberId, LocalDate.of(2026, 11, 11), managerToken)
+                .andExpect(status().isCreated());
+        assertEquals(2, memberships.count());
+    }
+
+    private long createdHouseholdId(String code, Long personId) throws Exception {
+        return createdHouseholdId(code, personId, LocalDate.of(2026, 11, 11));
+    }
+
+    private long createdHouseholdId(String code, Long personId, LocalDate validFrom)
+            throws Exception {
+        MvcResult result = create(code, personId, validFrom)
+                .andExpect(status().isCreated()).andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("householdId").asLong();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions addMember(
+            long householdId, Long personId, LocalDate validFrom, String accessToken)
+            throws Exception {
+        return mvc.perform(post("/api/v1/households/{id}/memberships", householdId)
+                .header("Authorization", "Bearer " + accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        new AddHouseholdMemberRequest(personId, validFrom))));
     }
 
     private org.springframework.test.web.servlet.ResultActions create(String code, Long personId) throws Exception {

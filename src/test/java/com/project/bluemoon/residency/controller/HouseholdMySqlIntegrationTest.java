@@ -3,6 +3,7 @@ package com.project.bluemoon.residency.controller;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,6 +18,7 @@ import com.project.bluemoon.identity.repository.PersonRepository;
 import com.project.bluemoon.identity.repository.RefreshTokenRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
 import com.project.bluemoon.identity.service.AuthService;
+import com.project.bluemoon.residency.dto.request.AddHouseholdMemberRequest;
 import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
 import com.project.bluemoon.residency.entity.HouseholdMembership;
 import com.project.bluemoon.residency.entity.MemberRole;
@@ -161,6 +163,37 @@ class HouseholdMySqlIntegrationTest {
     }
 
     @Test
+    void addsMemberOnMySqlAndRejectsSecondOpenHouseholdMembership() throws Exception {
+        long firstHouseholdId = householdId(create(code("MEMBERS-A"), headPersonId));
+        Long secondHeadId = newPerson("BM-008 second head");
+        long secondHouseholdId = householdId(create(code("MEMBERS-B"), secondHeadId));
+        Long memberId = newPerson("BM-008 member");
+
+        MvcResult added = addMember(firstHouseholdId, memberId, LocalDate.of(2100, 1, 1));
+        assertEquals(201, added.getResponse().getStatus());
+        long membershipId = mapper.readTree(added.getResponse().getContentAsString())
+                .path("membershipId").asLong();
+        var stored = memberships.findById(membershipId).orElseThrow();
+        assertEquals(MemberRole.MEMBER, stored.getRole());
+        assertEquals(memberId, stored.getPersonId());
+        assertEquals(LocalDate.of(2100, 1, 1), stored.getValidFrom());
+        MvcResult history = mvc.perform(get("/api/v1/households/{id}/memberships", firstHouseholdId)
+                        .param("page", "0").param("size", "10")
+                        .header("Authorization", "Bearer " + token))
+                .andReturn();
+        assertEquals(200, history.getResponse().getStatus());
+        assertEquals(2, mapper.readTree(history.getResponse().getContentAsString())
+                .path("totalElements").asInt());
+
+        MvcResult overlapping = addMember(secondHouseholdId, memberId, START_DATE);
+        assertEquals(409, overlapping.getResponse().getStatus());
+        assertEquals("PERSON_MEMBERSHIP_OVERLAP", errorCode(overlapping));
+        assertEquals(1, memberships.findAll().stream()
+                .filter(membership -> memberId.equals(membership.getPersonId()))
+                .count());
+    }
+
+    @Test
     void concurrentCreatesForSameHeadKeepOnlyOneHousehold() throws Exception {
         String firstCode = code("RACE-A");
         String secondCode = code("RACE-B");
@@ -204,6 +237,22 @@ class HouseholdMySqlIntegrationTest {
                         .content(mapper.writeValueAsString(new CreateHouseholdRequest(
                                 householdCode, personId, START_DATE))))
                 .andReturn();
+    }
+
+    private MvcResult addMember(long householdId, Long personId, LocalDate validFrom)
+            throws Exception {
+        return mvc.perform(post("/api/v1/households/{id}/memberships", householdId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new AddHouseholdMemberRequest(
+                                personId, validFrom))))
+                .andReturn();
+    }
+
+    private long householdId(MvcResult result) throws Exception {
+        assertEquals(201, result.getResponse().getStatus());
+        return mapper.readTree(result.getResponse().getContentAsString())
+                .path("householdId").asLong();
     }
 
     private Long newPerson(String name) {

@@ -15,7 +15,7 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 | BM-005 | Tự đăng ký account và xử lý trạng thái chờ duyệt | Story | 1 | Cao | Implemented / Verified |
 | BM-006 | Tạo/tra cứu/cập nhật tài sản với dữ liệu hợp lệ | Story | 2 | Cao | In Review (`thanhnguyen4079`) |
 | BM-007 | Quản lý quan hệ sở hữu và chuyển nhượng theo ngày (`BM-007a..007d`) | Story (đã tách 007a..007d) | 2 | Cao | In Review (`thanhnguyen4079`) |
-| BM-008 | Quản lý hộ, người/thành viên và chủ hộ | Item cần chia nhỏ | 3 | Cao | In Progress: tạo hộ với chủ hộ ban đầu |
+| BM-008 | Quản lý hộ, người/thành viên và chủ hộ | Item cần chia nhỏ | 3 | Cao | In Progress: tạo/xem hộ và thêm thành viên |
 | BM-009 | Ghi nhận nơi ở và biến động cư trú có lịch sử | Item cần chia nhỏ | 3 | Cao | Draft |
 | BM-010 | Cấu hình loại phí/policy áp dụng có hiệu lực | Story | 4 | Cao | Draft |
 | BM-011 | Lập hóa đơn theo kỳ từ dữ liệu hợp lệ | Story | 4 | Cao | Draft |
@@ -84,7 +84,7 @@ BM-007/BM-008/BM-009 chưa đủ nhỏ để mặc định đưa nguyên item v�
 - **BM-007c:** Chuyển nhượng quyền sở hữu theo ngày (`POST /api/v1/units/{unitId}/ownerships/transfer`), đóng kỳ sở hữu/đại diện cũ bằng `validTo = transferDate` (`saveAndFlush` trước khi thêm bản mới) và mở kỳ mới từ `transferDate`, giữ nguyên lịch sử.
 - **BM-007d:** Cung cấp `UnitOwnershipService.findBillingRecipientForMonth(unitId, billingMonth)` / `findBillingRecipientAt(unitId, effectiveDate)` lấy snapshot người chịu phí và diện tích tại ngày `01` của kỳ tháng (L-04) cho `billing`.
 
-**BM-008:** quản lý hộ/thành viên/chủ hộ theo O-04/O-07; không sinh nhiều bản sao người cho các vai trò; không xem chủ hộ là chủ sở hữu. Lát cắt hiện tại là [tạo hộ với chủ hộ ban đầu](api/residency.md); [báo cáo và bằng chứng](reviews/BM-008.md). Thêm/rời thành viên, đổi chủ hộ và nơi ở cần refine riêng.
+**BM-008:** quản lý hộ/thành viên/chủ hộ theo O-04/O-07; không sinh nhiều bản sao người cho các vai trò; không xem chủ hộ là chủ sở hữu. Đã có [tạo hộ với chủ hộ ban đầu](api/residency.md); lát cắt tiếp theo là xem hộ/thành viên và thêm thành viên theo cùng contract. [Báo cáo và bằng chứng](reviews/BM-008.md). Rời thành viên, đổi chủ hộ và nơi ở cần refine riêng.
 
 **BM-009:** ghi nhận/chuyển/rời nơi ở và biến động theo rule đã chốt; tra cứu lịch sử đúng ngày; không sửa sở hữu khi chỉ thay đổi cư trú. Tạm trú/tạm vắng chỉ làm khi chọn rõ phạm vi.
 

@@ -86,6 +86,22 @@ public class HouseholdMembership {
                 recordedAt);
     }
 
+    public static HouseholdMembership createMember(
+            Household household,
+            Long personId,
+            LocalDate validFrom,
+            Long recordedByAccountId,
+            Instant recordedAt) {
+        return new HouseholdMembership(
+                household,
+                personId,
+                MemberRole.MEMBER,
+                null,
+                validFrom,
+                recordedByAccountId,
+                recordedAt);
+    }
+
     public Long getId() {
         return id;
     }
