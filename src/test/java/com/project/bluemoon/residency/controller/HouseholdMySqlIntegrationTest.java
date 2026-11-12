@@ -26,9 +26,11 @@ import com.project.bluemoon.residency.dto.request.TransferHouseholdHeadRequest;
 import com.project.bluemoon.residency.entity.HouseholdMembership;
 import com.project.bluemoon.residency.entity.MemberRole;
 import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
+import com.project.bluemoon.residency.repository.HouseholdChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -73,6 +75,7 @@ class HouseholdMySqlIntegrationTest {
     @Autowired private RefreshTokenRepository refreshTokens;
     @Autowired private HouseholdRepository households;
     @Autowired private HouseholdMembershipRepository memberships;
+    @Autowired private HouseholdChangeRepository changes;
     @Autowired private AuthService authService;
     @Autowired private PasswordEncoder passwordEncoder;
 
@@ -107,6 +110,8 @@ class HouseholdMySqlIntegrationTest {
                 .map(HouseholdMembership::getId)
                 .toList();
         memberships.deleteAllByIdInBatch(membershipIds);
+        changes.deleteAllByIdInBatch(changes.findAllByHousehold_CodeIn(householdCodes).stream()
+                .map(change -> change.getId()).toList());
         households.deleteAllByIdInBatch(households.findAll().stream()
                 .filter(household -> householdCodes.contains(household.getCode()))
                 .map(household -> household.getId())
@@ -275,6 +280,159 @@ class HouseholdMySqlIntegrationTest {
         assertNotNull(household.getClosedAt());
         assertFalse(memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId)
                 .stream().anyMatch(m -> m.getValidTo() == null));
+    }
+
+    @Test
+    void cancelsFutureLeaveAndTransferOnMySqlWithoutLosingAudit() throws Exception {
+        LocalDate start = LocalDate.of(2020, 1, 1);
+        long householdId = householdId(create(code("CANCEL"), headPersonId, start));
+        Long nextHeadId = newPerson("BM-008 cancellable head");
+        long memberId = mapper.readTree(addMember(householdId, nextHeadId,
+                start.plusDays(1)).getResponse().getContentAsString())
+                .path("membershipId").asLong();
+        MvcResult leave = mvc.perform(post("/api/v1/households/{id}/memberships/{mid}/leave",
+                        householdId, memberId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new LeaveHouseholdMemberRequest(
+                                LocalDate.of(2100, 1, 1)))))
+                .andReturn();
+        assertEquals(200, leave.getResponse().getStatus());
+        MvcResult cancelLeave = mvc.perform(post(
+                        "/api/v1/households/{id}/memberships/{mid}/leave/cancel",
+                        householdId, memberId)
+                        .header("Authorization", "Bearer " + token))
+                .andReturn();
+        assertEquals(200, cancelLeave.getResponse().getStatus());
+        assertEquals(managerAccountId, mapper.readTree(cancelLeave.getResponse().getContentAsString())
+                .path("cancelledByAccountId").asLong());
+        assertEquals(null, memberships.findById(memberId).orElseThrow().getValidTo());
+
+        MvcResult transfer = mvc.perform(post("/api/v1/households/{id}/head-transfers", householdId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new TransferHouseholdHeadRequest(
+                                memberId, LocalDate.of(2100, 1, 1)))))
+                .andReturn();
+        assertEquals(200, transfer.getResponse().getStatus());
+        long promotedId = memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId)
+                .stream().filter(m -> m.getRole() == MemberRole.HEAD
+                        && m.getValidFrom().equals(LocalDate.of(2100, 1, 1)))
+                .findFirst().orElseThrow().getId();
+        MvcResult cancelTransfer = mvc.perform(post(
+                        "/api/v1/households/{id}/head-transfers/{mid}/cancel",
+                        householdId, promotedId)
+                        .header("Authorization", "Bearer " + token))
+                .andReturn();
+        assertEquals(200, cancelTransfer.getResponse().getStatus());
+        assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
+        assertEquals(2, changes.findAllByHousehold_CodeIn(
+                List.of(households.findById(householdId).orElseThrow().getCode())).size());
+        MvcResult close = mvc.perform(post("/api/v1/households/{id}/close", householdId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new CloseHouseholdRequest(
+                                LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"))))))
+                .andReturn();
+        assertEquals(200, close.getResponse().getStatus());
+    }
+
+    @Test
+    void cancelsLegacyV7SchedulesWhenOriginalAuditMetadataExists() throws Exception {
+        LocalDate start = LocalDate.of(2020, 1, 1);
+        long householdId = householdId(create(code("LEGACY"), headPersonId, start));
+        Long memberPersonId = newPerson("BM-008 legacy scheduled member");
+        long memberId = mapper.readTree(addMember(householdId, memberPersonId,
+                start.plusDays(1)).getResponse().getContentAsString())
+                .path("membershipId").asLong();
+        var member = memberships.findById(memberId).orElseThrow();
+        member.end(LocalDate.of(2100, 1, 1), managerAccountId, Instant.now());
+        memberships.saveAndFlush(member);
+        MvcResult cancelLeave = mvc.perform(post(
+                        "/api/v1/households/{id}/memberships/{mid}/leave/cancel",
+                        householdId, memberId)
+                        .header("Authorization", "Bearer " + token))
+                .andReturn();
+        assertEquals(200, cancelLeave.getResponse().getStatus());
+        assertEquals(null, memberships.findById(memberId).orElseThrow().getValidTo());
+
+        var oldHead = memberships.findByHousehold_IdAndRoleAndValidToIsNull(
+                householdId, MemberRole.HEAD).orElseThrow();
+        member = memberships.findById(memberId).orElseThrow();
+        LocalDate on = LocalDate.of(2100, 1, 1);
+        Instant recordedAt = Instant.now();
+        oldHead.end(on, managerAccountId, recordedAt);
+        member.end(on, managerAccountId, recordedAt);
+        memberships.saveAndFlush(oldHead);
+        memberships.saveAndFlush(member);
+        var household = households.findById(householdId).orElseThrow();
+        long promotedId = memberships.saveAndFlush(HouseholdMembership.createHead(
+                household, memberPersonId, on, managerAccountId, recordedAt)).getId();
+        memberships.saveAndFlush(HouseholdMembership.createMember(
+                household, headPersonId, on, managerAccountId, recordedAt));
+
+        MvcResult cancelTransfer = mvc.perform(post(
+                        "/api/v1/households/{id}/head-transfers/{mid}/cancel",
+                        householdId, promotedId)
+                        .header("Authorization", "Bearer " + token))
+                .andReturn();
+        assertEquals(200, cancelTransfer.getResponse().getStatus());
+        assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
+        assertEquals(2, changes.findAllByHousehold_CodeIn(List.of(household.getCode())).size());
+    }
+
+    @Test
+    void concurrentCancellationAndOtherHouseholdJoinCannotOverlapPerson() throws Exception {
+        LocalDate start = LocalDate.of(2020, 1, 1);
+        long firstHouseholdId = householdId(create(code("RACE-CANCEL-A"), headPersonId, start));
+        Long secondHead = newPerson("BM-008 race other head");
+        long secondHouseholdId = householdId(create(code("RACE-CANCEL-B"), secondHead, start));
+        Long memberPerson = newPerson("BM-008 race member");
+        long membershipId = mapper.readTree(addMember(firstHouseholdId, memberPerson,
+                start.plusDays(1)).getResponse().getContentAsString())
+                .path("membershipId").asLong();
+        MvcResult leave = mvc.perform(post("/api/v1/households/{id}/memberships/{mid}/leave",
+                        firstHouseholdId, membershipId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new LeaveHouseholdMemberRequest(
+                                LocalDate.of(2100, 1, 1)))))
+                .andReturn();
+        assertEquals(200, leave.getResponse().getStatus());
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch startBoth = new CountDownLatch(1);
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            Future<MvcResult> cancel = workers.submit(() -> {
+                ready.countDown();
+                if (!startBoth.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Cancellation did not start");
+                }
+                return mvc.perform(post(
+                                "/api/v1/households/{id}/memberships/{mid}/leave/cancel",
+                                firstHouseholdId, membershipId)
+                                .header("Authorization", "Bearer " + token))
+                        .andReturn();
+            });
+            Future<MvcResult> join = workers.submit(() -> {
+                ready.countDown();
+                if (!startBoth.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Join did not start");
+                }
+                return addMember(secondHouseholdId, memberPerson, LocalDate.of(2101, 1, 1));
+            });
+            if (!ready.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Requests did not become ready");
+            }
+            startBoth.countDown();
+            List<Integer> statuses = List.of(
+                    cancel.get(30, TimeUnit.SECONDS).getResponse().getStatus(),
+                    join.get(30, TimeUnit.SECONDS).getResponse().getStatus());
+            assertEquals(1, statuses.stream().filter(status -> status == 409).count());
+            assertEquals(1, statuses.stream().filter(status -> status == 200 || status == 201).count());
+        }
+        var personMemberships = memberships.findAll().stream()
+                .filter(m -> memberPerson.equals(m.getPersonId())).toList();
+        assertEquals(1, personMemberships.stream().filter(m -> m.getValidTo() == null).count());
     }
 
     private MvcResult createTogether(String code, CountDownLatch ready, CountDownLatch start)

@@ -99,6 +99,8 @@ Chọn `identity` làm chủ quản Person là BASELINE tổ chức code để t
 
 **BM-008c (CONFIRMED, 2026-11-12):** BM-008 gồm rời MEMBER, đổi HEAD và đóng hộ; gắn hộ với căn thuộc BM-009. Ngày rời MEMBER (`validTo`, ngày đầu không còn là thành viên) có thể ở quá khứ hoặc tương lai, nhưng phải sau `validFrom`. Đổi HEAD chỉ chọn một MEMBER đang mở của cùng hộ; HEAD cũ ở lại với vai trò MEMBER và các khoảng vai trò cũ được giữ. `transferDate` có thể ở quá khứ hoặc tương lai, phải sau ngày bắt đầu của cả hai membership để không tạo khoảng rỗng. Đóng hộ tại `closedOn` là hôm nay hoặc quá khứ theo `Asia/Ho_Chi_Minh`, kết thúc mọi membership còn mở trong một transaction và đặt trạng thái `CLOSED` ngay; không mở lại hộ trong BM-008. Nếu ngày đóng cắt qua một khoảng lịch sử hoặc đứng trước/bằng ngày bắt đầu một membership, thao tác bị chặn để tránh ghi đè lịch sử. Quyền các thao tác này là account `ACTIVE` có role `MANAGER` như các API hộ trước.
 
+**BM-008d (CONFIRMED, 2026-11-12):** Có thể hủy lịch rời MEMBER hoặc đổi HEAD trước ngày hiệu lực; ghi lại người/thời điểm đặt và hủy. Không tự sửa ngày hiệu lực hoặc hủy sau khi biến động đã có hiệu lực. Hủy một lần đổi HEAD chỉ khi đó là lần đổi cuối cùng còn lịch và các biến động dựa trên vai trò mới đã được hủy trước. Hủy lịch rời không được tạo khoảng membership Person chồng lấn với hộ khác. Các vai trò mới chưa từng có hiệu lực được gỡ khi hủy; sự kiện đặt/hủy vẫn được lưu để tra cứu. Khi lịch tương lai gây xung đột với ngày đóng hộ, người quản lý hủy lịch trước rồi đóng hộ.
+
 Chốt và cập nhật đáp án tại đây/ADR khi giao story; chỉ dừng phần phụ thuộc trực tiếp. Chưa có đơn giá thật, danh sách căn/người hoặc schema cuối cùng; không tự tạo dữ liệu production.
 
 ## 7. Ngoài V1

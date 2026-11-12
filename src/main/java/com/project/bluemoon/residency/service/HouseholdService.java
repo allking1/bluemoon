@@ -10,11 +10,16 @@ import com.project.bluemoon.residency.dto.request.TransferHouseholdHeadRequest;
 import com.project.bluemoon.residency.dto.response.HouseholdMembershipPageResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdMembershipResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdResponse;
+import com.project.bluemoon.residency.dto.response.HouseholdChangePageResponse;
+import com.project.bluemoon.residency.dto.response.HouseholdChangeResponse;
 import com.project.bluemoon.residency.entity.Household;
+import com.project.bluemoon.residency.entity.HouseholdChange;
+import com.project.bluemoon.residency.entity.HouseholdChangeType;
 import com.project.bluemoon.residency.entity.HouseholdMembership;
 import com.project.bluemoon.residency.entity.HouseholdStatus;
 import com.project.bluemoon.residency.entity.MemberRole;
 import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
+import com.project.bluemoon.residency.repository.HouseholdChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
 import com.project.bluemoon.security.SecurityUtils;
 import com.project.bluemoon.security.UserPrincipal;
@@ -42,15 +47,18 @@ public class HouseholdService {
 
     private final HouseholdRepository households;
     private final HouseholdMembershipRepository memberships;
+    private final HouseholdChangeRepository changes;
     private final PersonService persons;
     private final Clock clock;
 
     public HouseholdService(HouseholdRepository households,
                             HouseholdMembershipRepository memberships,
+                            HouseholdChangeRepository changes,
                             PersonService persons,
                             Clock clock) {
         this.households = households;
         this.memberships = memberships;
+        this.changes = changes;
         this.persons = persons;
         this.clock = clock;
     }
@@ -61,7 +69,7 @@ public class HouseholdService {
         String code = request.householdCode().trim();
 
         // Identity owns Person; Residency only checks the public service contract.
-        persons.getPerson(request.headPersonId());
+        persons.lockForHouseholdMembership(request.headPersonId());
 
         if (households.existsByCodeIgnoreCase(code)) {
             throw new ConflictException("HOUSEHOLD_CODE_EXISTS", "Mã hộ đã tồn tại");
@@ -110,11 +118,26 @@ public class HouseholdService {
                 result.getTotalPages());
     }
 
+    @Transactional(readOnly = true)
+    public HouseholdChangePageResponse listChanges(long householdId, int page, int size) {
+        requireManagerAccountId();
+        if (page < 0 || size < 1 || size > 100) {
+            throw new BusinessException("INVALID_PAGE", "Page hoặc size không hợp lệ");
+        }
+        findHousehold(householdId);
+        Page<HouseholdChange> result = changes.findByHousehold_Id(
+                householdId, PageRequest.of(page, size,
+                        Sort.by("recordedAt").ascending().and(Sort.by("id").ascending())));
+        return new HouseholdChangePageResponse(result.getContent().stream()
+                .map(this::toChangeResponse).toList(), result.getNumber(), result.getSize(),
+                result.getTotalElements(), result.getTotalPages());
+    }
+
     @Transactional
     public HouseholdMembershipResponse addMember(long householdId, AddHouseholdMemberRequest request) {
         long actorAccountId = requireManagerAccountId();
         Household household = findActiveHouseholdForUpdate(householdId);
-        persons.getPerson(request.personId());
+        persons.lockForHouseholdMembership(request.personId());
         HouseholdMembership head = memberships
                 .findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(householdId, MemberRole.HEAD)
                 .stream().findFirst()
@@ -145,9 +168,10 @@ public class HouseholdService {
     public HouseholdMembershipResponse leaveMember(
             long householdId, long membershipId, LeaveHouseholdMemberRequest request) {
         long actorAccountId = requireManagerAccountId();
-        findActiveHouseholdForUpdate(householdId);
-        HouseholdMembership member = memberships.findByIdAndHousehold_Id(membershipId, householdId)
+        Household household = findActiveHouseholdForUpdate(householdId);
+        HouseholdMembership member = memberships.findByIdAndHouseholdIdForUpdate(membershipId, householdId)
                 .orElseThrow(() -> new ResourceNotFoundException("Thành viên hộ", "id", membershipId));
+        persons.lockForHouseholdMembership(member.getPersonId());
         if (member.getRole() != MemberRole.MEMBER) {
             throw new ConflictException("MEMBERSHIP_NOT_MEMBER", "Cần đổi chủ hộ trước khi chủ hộ rời hộ");
         }
@@ -157,9 +181,47 @@ public class HouseholdService {
         if (!request.validTo().isAfter(member.getValidFrom())) {
             throw new ConflictException("INVALID_MEMBERSHIP_END", "Ngày rời phải sau ngày bắt đầu");
         }
-        member.end(request.validTo(), actorAccountId, clock.instant());
+        Instant recordedAt = clock.instant();
+        changes.save(HouseholdChange.leave(
+                household, member, request.validTo(), actorAccountId, recordedAt));
+        member.end(request.validTo(), actorAccountId, recordedAt);
         memberships.flush();
         return toMembershipResponse(member, householdId);
+    }
+
+    @Transactional
+    public HouseholdChangeResponse cancelLeave(long householdId, long membershipId) {
+        long actorAccountId = requireManagerAccountId();
+        Household household = findActiveHouseholdForUpdate(householdId);
+        HouseholdMembership member = memberships.findByIdAndHouseholdIdForUpdate(membershipId, householdId)
+                .orElseThrow(() -> new ResourceNotFoundException("Thành viên hộ", "id", membershipId));
+        persons.lockForHouseholdMembership(member.getPersonId());
+        if (member.getRole() != MemberRole.MEMBER || member.getValidTo() == null) {
+            throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "Không có lịch rời để hủy");
+        }
+        requireFutureCancellationDate(member.getValidTo());
+        HouseholdChange change = changes
+                .findByHousehold_IdAndTypeAndSourceMembershipIdAndCancelledAtIsNull(
+                        householdId, HouseholdChangeType.LEAVE, membershipId)
+                .orElseGet(() -> legacyLeaveChange(household, member));
+        if (!change.getEffectiveOn().equals(member.getValidTo())) {
+            throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "Lịch rời không khớp dữ liệu hiện tại");
+        }
+        if (memberships.hasOtherMembershipOverlappingOpenEndedPeriod(
+                member.getPersonId(), member.getId(), member.getValidFrom())) {
+            throw new ConflictException("CANCELLATION_CONFLICTS_MEMBERSHIP",
+                    "Người này đã có quan hệ hộ khác giao với lịch được khôi phục");
+        }
+        member.reopen();
+        change.cancel(actorAccountId, clock.instant());
+        try {
+            memberships.flush();
+            changes.flush();
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException("CANCELLATION_CONFLICTS_MEMBERSHIP",
+                    "Người này đã có quan hệ hộ khác giao với lịch được khôi phục");
+        }
+        return toChangeResponse(change);
     }
 
     @Transactional
@@ -183,19 +245,135 @@ public class HouseholdService {
                     "Ngày đổi chủ hộ phải sau ngày bắt đầu của cả hai người");
         }
         Instant recordedAt = clock.instant();
+        HouseholdChange change = changes.saveAndFlush(HouseholdChange.transfer(
+                household, oldHead, newHead, on, actorAccountId, recordedAt));
         oldHead.end(on, actorAccountId, recordedAt);
         newHead.end(on, actorAccountId, recordedAt);
         memberships.flush();
         try {
-            memberships.save(HouseholdMembership.createHead(
-                    household, newHead.getPersonId(), on, actorAccountId, recordedAt));
-            memberships.save(HouseholdMembership.createMember(
-                    household, oldHead.getPersonId(), on, actorAccountId, recordedAt));
+            HouseholdMembership promoted = HouseholdMembership.createHead(
+                    household, newHead.getPersonId(), on, actorAccountId, recordedAt);
+            HouseholdMembership demoted = HouseholdMembership.createMember(
+                    household, oldHead.getPersonId(), on, actorAccountId, recordedAt);
+            promoted.setOriginChangeId(change.getId());
+            demoted.setOriginChangeId(change.getId());
+            memberships.save(promoted);
+            memberships.save(demoted);
             memberships.flush();
         } catch (DataIntegrityViolationException ex) {
             throw new ConflictException("HOUSEHOLD_CONSTRAINT", "Dữ liệu hộ xung đột với ràng buộc hiện có");
         }
         return toHouseholdResponse(household);
+    }
+
+    @Transactional
+    public HouseholdChangeResponse cancelHeadTransfer(long householdId, long newHeadMembershipId) {
+        long actorAccountId = requireManagerAccountId();
+        Household household = findActiveHouseholdForUpdate(householdId);
+        HouseholdMembership promoted = memberships
+                .findByIdAndHousehold_Id(newHeadMembershipId, householdId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Chủ hộ được lên lịch", "id", newHeadMembershipId));
+        if (promoted.getRole() != MemberRole.HEAD) {
+            throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "Không có lịch đổi chủ hộ để hủy");
+        }
+        requireFutureCancellationDate(promoted.getValidFrom());
+        HouseholdChange change = promoted.getOriginChangeId() != null
+                ? changes.findById(promoted.getOriginChangeId()).orElseThrow(() ->
+                        new ConflictException("CANCELLATION_NOT_SCHEDULED", "Không tìm thấy lịch đổi chủ hộ"))
+                : legacyTransferChange(household, promoted);
+        if (change.getType() != HouseholdChangeType.HEAD_TRANSFER
+                || !change.getHousehold().getId().equals(householdId)
+                || !change.getEffectiveOn().equals(promoted.getValidFrom())
+                || change.getCancelledAt() != null) {
+            throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "Lịch đổi chủ hộ không hợp lệ");
+        }
+        List<HouseholdMembership> created = promoted.getOriginChangeId() != null
+                ? memberships.findByOriginChangeId(change.getId())
+                : legacyTransferCreatedRows(householdId, promoted);
+        HouseholdMembership demoted = created.stream()
+                .filter(m -> m.getRole() == MemberRole.MEMBER).findFirst()
+                .orElseThrow(() -> new ConflictException(
+                        "CANCELLATION_NOT_SCHEDULED", "Thiếu vai trò được lên lịch"));
+        if (created.size() != 2 || created.stream().noneMatch(m -> m.getId().equals(promoted.getId()))) {
+            throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "Lịch đổi chủ hộ không đầy đủ");
+        }
+        if (promoted.getValidTo() != null || demoted.getValidTo() != null) {
+            throw new ConflictException("CANCELLATION_DEPENDENCY",
+                    "Cần hủy các thay đổi phụ thuộc vào lần đổi chủ hộ này trước");
+        }
+        HouseholdMembership oldHead = memberships.findByIdAndHousehold_Id(
+                change.getSourceMembershipId(), householdId).orElseThrow(() ->
+                new ConflictException("CANCELLATION_DEPENDENCY", "Thiếu vai trò chủ hộ gốc"));
+        HouseholdMembership oldMember = memberships.findByIdAndHousehold_Id(
+                change.getTargetMembershipId(), householdId).orElseThrow(() ->
+                new ConflictException("CANCELLATION_DEPENDENCY", "Thiếu vai trò thành viên gốc"));
+        if (!change.getEffectiveOn().equals(oldHead.getValidTo())
+                || !change.getEffectiveOn().equals(oldMember.getValidTo())) {
+            throw new ConflictException("CANCELLATION_DEPENDENCY",
+                    "Lịch vai trò đã thay đổi sau lần đổi chủ hộ này");
+        }
+        memberships.deleteAll(created);
+        memberships.flush();
+        oldHead.reopen();
+        oldMember.reopen();
+        change.cancel(actorAccountId, clock.instant());
+        memberships.flush();
+        changes.flush();
+        return toChangeResponse(change);
+    }
+
+    private HouseholdChange legacyLeaveChange(Household household, HouseholdMembership member) {
+        if (member.getEndedAt() == null || member.getEndedByAccountId() == null) {
+            throw new ConflictException("CANCELLATION_NOT_SCHEDULED",
+                    "Lịch cũ không có đủ thông tin để hủy");
+        }
+        return changes.save(HouseholdChange.leave(household, member, member.getValidTo(),
+                member.getEndedByAccountId(), member.getEndedAt()));
+    }
+
+    private HouseholdChange legacyTransferChange(Household household, HouseholdMembership promoted) {
+        List<HouseholdMembership> created = legacyTransferCreatedRows(household.getId(), promoted);
+        HouseholdMembership demoted = created.stream()
+                .filter(m -> m.getRole() == MemberRole.MEMBER).findFirst().orElseThrow();
+        List<HouseholdMembership> history =
+                memberships.findByHousehold_IdOrderByValidFromAscIdAsc(household.getId());
+        List<HouseholdMembership> oldHeads = history.stream().filter(m -> m.getRole() == MemberRole.HEAD
+                && m.getPersonId().equals(demoted.getPersonId())
+                && promoted.getValidFrom().equals(m.getValidTo())
+                && promoted.getRecordedAt().equals(m.getEndedAt())).toList();
+        List<HouseholdMembership> oldMembers = history.stream().filter(m -> m.getRole() == MemberRole.MEMBER
+                && m.getPersonId().equals(promoted.getPersonId())
+                && promoted.getValidFrom().equals(m.getValidTo())
+                && promoted.getRecordedAt().equals(m.getEndedAt())).toList();
+        if (oldHeads.size() != 1 || oldMembers.size() != 1) {
+            throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "Không ghép được lịch đổi chủ hộ cũ");
+        }
+        return changes.save(HouseholdChange.transfer(household, oldHeads.getFirst(),
+                oldMembers.getFirst(), promoted.getValidFrom(),
+                promoted.getRecordedByAccountId(), promoted.getRecordedAt()));
+    }
+
+    private List<HouseholdMembership> legacyTransferCreatedRows(
+            long householdId, HouseholdMembership promoted) {
+        List<HouseholdMembership> created = memberships
+                .findByHousehold_IdOrderByValidFromAscIdAsc(householdId).stream()
+                .filter(m -> m.getValidFrom().equals(promoted.getValidFrom())
+                        && m.getRecordedAt().equals(promoted.getRecordedAt())
+                        && m.getRecordedByAccountId().equals(promoted.getRecordedByAccountId())
+                        && (m.getRole() == MemberRole.HEAD || m.getRole() == MemberRole.MEMBER))
+                .toList();
+        if (created.size() != 2 || created.stream().noneMatch(m -> m.getId().equals(promoted.getId()))) {
+            throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "Không ghép được vai trò đã lên lịch");
+        }
+        return created;
+    }
+
+    private void requireFutureCancellationDate(LocalDate on) {
+        if (!on.isAfter(LocalDate.now(clock.withZone(BUSINESS_ZONE)))) {
+            throw new ConflictException("CANCELLATION_ALREADY_EFFECTIVE",
+                    "Chỉ hủy lịch trước ngày hiệu lực");
+        }
     }
 
     @Transactional
@@ -266,6 +444,14 @@ public class HouseholdService {
                 membership.getId(), householdId, membership.getPersonId(),
                 membership.getRole(), membership.getValidFrom(), membership.getValidTo(),
                 membership.getRecordedAt());
+    }
+
+    private HouseholdChangeResponse toChangeResponse(HouseholdChange change) {
+        return new HouseholdChangeResponse(change.getId(), change.getHousehold().getId(),
+                change.getType(), change.getEffectiveOn(), change.getSourceMembershipId(),
+                change.getTargetMembershipId(), change.getSourcePersonId(),
+                change.getTargetPersonId(), change.getRecordedByAccountId(),
+                change.getRecordedAt(), change.getCancelledByAccountId(), change.getCancelledAt());
     }
 
     private long requireManagerAccountId() {

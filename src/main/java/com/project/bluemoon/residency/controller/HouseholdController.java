@@ -8,6 +8,8 @@ import com.project.bluemoon.residency.dto.request.TransferHouseholdHeadRequest;
 import com.project.bluemoon.residency.dto.response.HouseholdMembershipPageResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdMembershipResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdResponse;
+import com.project.bluemoon.residency.dto.response.HouseholdChangePageResponse;
+import com.project.bluemoon.residency.dto.response.HouseholdChangeResponse;
 import com.project.bluemoon.residency.service.HouseholdService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -48,6 +50,14 @@ public class HouseholdController {
         return ResponseEntity.ok(householdService.listMemberships(householdId, page, size));
     }
 
+    @GetMapping("/{householdId}/changes")
+    public ResponseEntity<HouseholdChangePageResponse> listChanges(
+            @PathVariable long householdId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(householdService.listChanges(householdId, page, size));
+    }
+
     @PostMapping("/{householdId}/memberships")
     public ResponseEntity<HouseholdMembershipResponse> addMember(
             @PathVariable long householdId,
@@ -64,11 +74,23 @@ public class HouseholdController {
         return ResponseEntity.ok(householdService.leaveMember(householdId, membershipId, request));
     }
 
+    @PostMapping("/{householdId}/memberships/{membershipId}/leave/cancel")
+    public ResponseEntity<HouseholdChangeResponse> cancelLeave(
+            @PathVariable long householdId, @PathVariable long membershipId) {
+        return ResponseEntity.ok(householdService.cancelLeave(householdId, membershipId));
+    }
+
     @PostMapping("/{householdId}/head-transfers")
     public ResponseEntity<HouseholdResponse> transferHead(
             @PathVariable long householdId,
             @Valid @RequestBody TransferHouseholdHeadRequest request) {
         return ResponseEntity.ok(householdService.transferHead(householdId, request));
+    }
+
+    @PostMapping("/{householdId}/head-transfers/{newHeadMembershipId}/cancel")
+    public ResponseEntity<HouseholdChangeResponse> cancelHeadTransfer(
+            @PathVariable long householdId, @PathVariable long newHeadMembershipId) {
+        return ResponseEntity.ok(householdService.cancelHeadTransfer(householdId, newHeadMembershipId));
     }
 
     @PostMapping("/{householdId}/close")

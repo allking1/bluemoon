@@ -105,3 +105,15 @@ Danh sách chỉ trả ID Person, không nhân bản hồ sơ Identity. Hộ kh�
 - **Lỗi:** `400` body sai; `401/403` quyền; `404` hộ không tồn tại; `409 HOUSEHOLD_CLOSED`, `INVALID_CLOSE_DATE`, `CLOSE_CONFLICTS_HISTORY` hoặc `HOUSEHOLD_CONSTRAINT`.
 
 Các API Residency của BM-008 chưa gắn hộ với căn; phần nơi ở thuộc BM-009.
+
+## Hủy lịch chưa đến ngày hiệu lực
+
+Chỉ account `ACTIVE` có role `MANAGER` được hủy. Ngày hiệu lực đã ghi phải **sau hôm nay** theo `Asia/Ho_Chi_Minh`; sự kiện đã có hiệu lực hoặc đã hủy không được hủy lần nữa. Hủy giữ dấu vết người/thời điểm đặt lịch và người/thời điểm hủy trong lịch sử thay đổi. Các bản ghi vai trò được lên lịch nhưng chưa từng có hiệu lực sẽ được gỡ khỏi lịch sử membership sau khi hủy; sự kiện hủy vẫn được giữ.
+
+- **`POST /api/v1/households/{householdId}/memberships/{membershipId}/leave/cancel`:** không có body; hủy lịch rời của MEMBER được chỉ định và khôi phục membership đang mở. Nếu Person đã có một khoảng membership khác giao với khoảng được khôi phục, trả `409 CANCELLATION_CONFLICTS_MEMBERSHIP`.
+- **`POST /api/v1/households/{householdId}/head-transfers/{newHeadMembershipId}/cancel`:** không có body; hủy lịch đổi chủ hộ được nhận diện bằng membership `HEAD` mới trong lịch sử. Chỉ hủy lần đổi **cuối cùng** nếu có nhiều lần đổi đã đặt; các thay đổi phụ thuộc (ví dụ lịch rời của chủ cũ sau ngày đổi) phải được hủy trước. Hệ thống khôi phục hai membership gốc trong một transaction.
+- **`GET /api/v1/households/{householdId}/changes?page=0&size=20`:** lịch sử đặt/hủy lịch, sắp theo `recordedAt`, `changeId` tăng dần; `page` từ 0, `size` từ 1 đến 100. Response `200` là trang `items` cùng `page`, `size`, `totalElements`, `totalPages`. Mỗi item gồm `changeId`, `householdId`, `type` (`LEAVE`/`HEAD_TRANSFER`), `effectiveOn`, `sourceMembershipId`, `targetMembershipId`, `sourcePersonId`, `targetPersonId` (hai trường target là `null` cho LEAVE), `recordedByAccountId`, `recordedAt`, `cancelledByAccountId`, `cancelledAt` (hai trường cuối `null` nếu chưa hủy). Hộ không tồn tại trả `404`; `page`/`size` ngoài giới hạn trả `422 INVALID_PAGE`; chưa xác thực/không đủ quyền trả `401/403`.
+
+Hai API hủy trả `200` với item lịch sử vừa hủy. `400` nếu request sai định dạng; `401/403` theo quyền; `404` nếu hộ hoặc membership không thuộc hộ; `409 HOUSEHOLD_CLOSED`, `CANCELLATION_NOT_SCHEDULED`, `CANCELLATION_ALREADY_EFFECTIVE`, `CANCELLATION_DEPENDENCY`, `CANCELLATION_CONFLICTS_MEMBERSHIP` hoặc `HOUSEHOLD_CONSTRAINT` theo tình huống. Chỉ hủy lịch được tạo qua API BM-008 có đủ metadata; dữ liệu cũ thiếu metadata không được tự suy diễn người/thời điểm đặt lịch.
+
+Các lịch V7 có đủ metadata vẫn hủy được; khi hủy, hệ thống tạo sự kiện lịch sử từ metadata gốc rồi ghi thêm người/thời điểm hủy. Trước khi hủy, lịch V7 cũ chưa có trong `GET /changes` vì V7 chưa lưu sự kiện riêng; lịch vai trò vẫn xem tại `GET /memberships`.

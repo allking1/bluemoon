@@ -56,6 +56,9 @@ public class HouseholdMembership {
     @Column(name = "ended_at")
     private Instant endedAt;
 
+    @Column(name = "origin_change_id")
+    private Long originChangeId;
+
     protected HouseholdMembership() {
     }
 
@@ -114,6 +117,16 @@ public class HouseholdMembership {
         this.endedAt = at;
     }
 
+    public void reopen() {
+        this.validTo = null;
+        this.endedByAccountId = null;
+        this.endedAt = null;
+    }
+
+    public void setOriginChangeId(Long originChangeId) {
+        this.originChangeId = originChangeId;
+    }
+
     public Long getId() {
         return id;
     }
@@ -156,5 +169,9 @@ public class HouseholdMembership {
 
     public Instant getEndedAt() {
         return endedAt;
+    }
+
+    public Long getOriginChangeId() {
+        return originChangeId;
     }
 }

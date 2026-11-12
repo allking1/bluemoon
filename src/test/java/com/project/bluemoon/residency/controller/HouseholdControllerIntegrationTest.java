@@ -19,6 +19,7 @@ import com.project.bluemoon.residency.dto.request.CloseHouseholdRequest;
 import com.project.bluemoon.residency.dto.request.LeaveHouseholdMemberRequest;
 import com.project.bluemoon.residency.dto.request.TransferHouseholdHeadRequest;
 import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
+import com.project.bluemoon.residency.repository.HouseholdChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +52,7 @@ class HouseholdControllerIntegrationTest {
     @Autowired private Filter springSecurityFilterChain;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private HouseholdMembershipRepository memberships;
+    @Autowired private HouseholdChangeRepository changes;
     @Autowired private HouseholdRepository households;
     @Autowired private AuditLogRepository auditLogs;
     @Autowired private RefreshTokenRepository refreshTokens;
@@ -69,6 +71,7 @@ class HouseholdControllerIntegrationTest {
     void setUp() throws Exception {
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilter(springSecurityFilterChain).build();
         memberships.deleteAll();
+        changes.deleteAll();
         households.deleteAll();
         auditLogs.deleteAll();
         refreshTokens.deleteAll();
@@ -401,6 +404,174 @@ class HouseholdControllerIntegrationTest {
                 .andExpect(status().isUnauthorized());
         transfer(householdId, Long.MAX_VALUE, LocalDate.of(2027, 1, 1), managerToken)
                 .andExpect(status().isNotFound());
+        cancelLeave(householdId, headMembershipId, userToken)
+                .andExpect(status().isForbidden());
+        cancelTransfer(householdId, headMembershipId, userToken)
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/households/{id}/changes", householdId)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/households/{id}/memberships/{mid}/leave/cancel",
+                        householdId, headMembershipId))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void cancelsFutureLeaveAndKeepsWhoScheduledAndCancelledIt() throws Exception {
+        long householdId = createdHouseholdId("H-CANCEL-LEAVE", headPersonId,
+                LocalDate.of(2020, 1, 1));
+        Long personId = persons.save(new Person("Scheduled leaver")).getId();
+        MvcResult added = addMember(householdId, personId,
+                LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
+        long memberId = objectMapper.readTree(added.getResponse().getContentAsString())
+                .path("membershipId").asLong();
+        leave(householdId, memberId, LocalDate.of(2100, 1, 1), managerToken)
+                .andExpect(status().isOk());
+
+        cancelLeave(householdId, memberId, managerToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type", is("LEAVE")))
+                .andExpect(jsonPath("$.effectiveOn", is("2100-01-01")))
+                .andExpect(jsonPath("$.recordedByAccountId", notNullValue()))
+                .andExpect(jsonPath("$.cancelledByAccountId", notNullValue()))
+                .andExpect(jsonPath("$.cancelledAt", notNullValue()));
+        var reopened = memberships.findById(memberId).orElseThrow();
+        assertEquals(null, reopened.getValidTo());
+        assertEquals(null, reopened.getEndedAt());
+        mvc.perform(get("/api/v1/households/{id}/changes", householdId)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.items[0].cancelledAt", notNullValue()));
+        cancelLeave(householdId, memberId, managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("CANCELLATION_NOT_SCHEDULED")));
+        close(householdId, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), managerToken)
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void cancelsFutureTransferOnlyAfterDependentLeaveIsCancelled() throws Exception {
+        long householdId = createdHouseholdId("H-CANCEL-TRANSFER", headPersonId,
+                LocalDate.of(2020, 1, 1));
+        Long nextHead = persons.save(new Person("Scheduled head")).getId();
+        MvcResult added = addMember(householdId, nextHead,
+                LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
+        long memberId = objectMapper.readTree(added.getResponse().getContentAsString())
+                .path("membershipId").asLong();
+        transfer(householdId, memberId, LocalDate.of(2100, 1, 1), managerToken)
+                .andExpect(status().isOk());
+        var scheduled = memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId);
+        long promotedId = scheduled.stream().filter(m -> m.getRole()
+                == com.project.bluemoon.residency.entity.MemberRole.HEAD
+                && m.getValidFrom().equals(LocalDate.of(2100, 1, 1)))
+                .findFirst().orElseThrow().getId();
+        long demotedId = scheduled.stream().filter(m -> m.getRole()
+                == com.project.bluemoon.residency.entity.MemberRole.MEMBER
+                && m.getPersonId().equals(headPersonId))
+                .findFirst().orElseThrow().getId();
+        leave(householdId, demotedId, LocalDate.of(2101, 1, 1), managerToken)
+                .andExpect(status().isOk());
+        cancelTransfer(householdId, promotedId, managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("CANCELLATION_DEPENDENCY")));
+        cancelLeave(householdId, demotedId, managerToken).andExpect(status().isOk());
+        cancelTransfer(householdId, promotedId, managerToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type", is("HEAD_TRANSFER")))
+                .andExpect(jsonPath("$.cancelledAt", notNullValue()));
+        assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
+        assertEquals(null, memberships.findById(promotedId).orElse(null));
+        mvc.perform(get("/api/v1/households/{id}", householdId)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.headPersonId", is(headPersonId.intValue())));
+        mvc.perform(get("/api/v1/households/{id}/changes", householdId)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(2)));
+    }
+
+    @Test
+    void rejectsCancellationAfterEffectiveDateOrWhenAnotherMembershipDependsOnLeave()
+            throws Exception {
+        long first = createdHouseholdId("H-CANCEL-BOUND-A", headPersonId,
+                LocalDate.of(2020, 1, 1));
+        Long leaver = persons.save(new Person("Past leaver")).getId();
+        MvcResult added = addMember(first, leaver,
+                LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
+        long memberId = objectMapper.readTree(added.getResponse().getContentAsString())
+                .path("membershipId").asLong();
+        leave(first, memberId, LocalDate.of(2022, 1, 1), managerToken).andExpect(status().isOk());
+        cancelLeave(first, memberId, managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("CANCELLATION_ALREADY_EFFECTIVE")));
+
+        Long secondHead = persons.save(new Person("Other head")).getId();
+        long second = createdHouseholdId("H-CANCEL-BOUND-B", secondHead,
+                LocalDate.of(2020, 1, 1));
+        Long futureLeaver = persons.save(new Person("Future leaver")).getId();
+        MvcResult futureAdded = addMember(first, futureLeaver,
+                LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
+        long futureMemberId = objectMapper.readTree(futureAdded.getResponse().getContentAsString())
+                .path("membershipId").asLong();
+        leave(first, futureMemberId, LocalDate.of(2100, 1, 1), managerToken).andExpect(status().isOk());
+        addMember(second, futureLeaver, LocalDate.of(2101, 1, 1), managerToken)
+                .andExpect(status().isCreated());
+        cancelLeave(first, futureMemberId, managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("CANCELLATION_CONFLICTS_MEMBERSHIP")));
+    }
+
+    @Test
+    void chainedFutureHeadTransfersMustBeCancelledInReverseOrder() throws Exception {
+        long householdId = createdHouseholdId("H-CHAIN", headPersonId,
+                LocalDate.of(2020, 1, 1));
+        Long nextHead = persons.save(new Person("Chain next head")).getId();
+        MvcResult added = addMember(householdId, nextHead,
+                LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
+        long nextHeadMemberId = objectMapper.readTree(added.getResponse().getContentAsString())
+                .path("membershipId").asLong();
+        transfer(householdId, nextHeadMemberId, LocalDate.of(2100, 1, 1), managerToken)
+                .andExpect(status().isOk());
+        var firstSchedule = memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId);
+        long firstPromotedId = firstSchedule.stream().filter(m -> m.getRole()
+                == com.project.bluemoon.residency.entity.MemberRole.HEAD
+                && m.getValidFrom().equals(LocalDate.of(2100, 1, 1)))
+                .findFirst().orElseThrow().getId();
+        long firstDemotedId = firstSchedule.stream().filter(m -> m.getRole()
+                == com.project.bluemoon.residency.entity.MemberRole.MEMBER
+                && m.getPersonId().equals(headPersonId))
+                .findFirst().orElseThrow().getId();
+        transfer(householdId, firstDemotedId, LocalDate.of(2101, 1, 1), managerToken)
+                .andExpect(status().isOk());
+        long secondPromotedId = memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId)
+                .stream().filter(m -> m.getRole()
+                        == com.project.bluemoon.residency.entity.MemberRole.HEAD
+                        && m.getValidFrom().equals(LocalDate.of(2101, 1, 1)))
+                .findFirst().orElseThrow().getId();
+        cancelTransfer(householdId, firstPromotedId, managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("CANCELLATION_DEPENDENCY")));
+        cancelTransfer(householdId, secondPromotedId, managerToken)
+                .andExpect(status().isOk());
+        cancelTransfer(householdId, firstPromotedId, managerToken)
+                .andExpect(status().isOk());
+        assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions cancelLeave(
+            long householdId, long membershipId, String accessToken) throws Exception {
+        return mvc.perform(post("/api/v1/households/{id}/memberships/{mid}/leave/cancel",
+                        householdId, membershipId)
+                .header("Authorization", "Bearer " + accessToken));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions cancelTransfer(
+            long householdId, long headMembershipId, String accessToken) throws Exception {
+        return mvc.perform(post("/api/v1/households/{id}/head-transfers/{mid}/cancel",
+                        householdId, headMembershipId)
+                .header("Authorization", "Bearer " + accessToken));
     }
 
     private org.springframework.test.web.servlet.ResultActions leave(
