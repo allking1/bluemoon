@@ -117,3 +117,49 @@ Chỉ account `ACTIVE` có role `MANAGER` được hủy. Ngày hiệu lực đ�
 Hai API hủy trả `200` với item lịch sử vừa hủy. `400` nếu request sai định dạng; `401/403` theo quyền; `404` nếu hộ hoặc membership không thuộc hộ; `409 HOUSEHOLD_CLOSED`, `CANCELLATION_NOT_SCHEDULED`, `CANCELLATION_ALREADY_EFFECTIVE`, `CANCELLATION_DEPENDENCY`, `CANCELLATION_CONFLICTS_MEMBERSHIP` hoặc `HOUSEHOLD_CONSTRAINT` theo tình huống. Chỉ hủy lịch được tạo qua API BM-008 có đủ metadata; dữ liệu cũ thiếu metadata không được tự suy diễn người/thời điểm đặt lịch.
 
 Các lịch V7 có đủ metadata vẫn hủy được; khi hủy, hệ thống tạo sự kiện lịch sử từ metadata gốc rồi ghi thêm người/thời điểm hủy. Trước khi hủy, lịch V7 cũ chưa có trong `GET /changes` vì V7 chưa lưu sự kiện riêng; lịch vai trò vẫn xem tại `GET /memberships`.
+
+## BM-009 — Căn ở chính của hộ
+
+Các API dưới đây chỉ dành cho account `ACTIVE` có role `MANAGER`. Actor lấy từ token. Cư trú là quan hệ giữa **hộ** và **căn**, không suy ra từ sở hữu hay từng account. Chỉ căn `APARTMENT`/`PENTHOUSE` đang `ACTIVE` được nhận hộ; `KIOSK` bị từ chối. Một hộ tối đa một căn ở chính và một căn tối đa một hộ chính tại mỗi ngày. Khoảng ngày là `[validFrom, validTo)`, `validTo = null` nghĩa là chưa có ngày rời. Ngày hiệu lực có thể ở quá khứ hoặc tương lai. Mọi thay đổi phải sau ngày bắt đầu chủ hộ đầu tiên; hộ `CLOSED` không nhận thay đổi mới.
+
+### Nhận căn, chuyển căn, rời căn
+
+| Method/path | Request | Thành công | Điều kiện chính |
+|---|---|---|---|
+| `POST /api/v1/households/{householdId}/occupancies` | `{ "unitId": 7, "validFrom": "2026-12-01" }` | `201`, `OccupancyResponse` | Ghi nhận căn đầu tiên hoặc nhận lại căn sau lần rời trước; không được chồng lấn lịch hộ hoặc căn từ ngày bắt đầu. |
+| `POST /api/v1/households/{householdId}/occupancies/transfer` | `{ "unitId": 8, "transferDate": "2027-01-01" }` | `200`, `OccupancyResponse` của căn mới | Chuyển từ quan hệ đang mở, sang căn khác. `transferDate` phải sau `validFrom` của căn cũ. Đóng khoảng cũ tại ngày chuyển, mở khoảng mới cùng ngày trong một transaction. |
+| `POST /api/v1/households/{householdId}/occupancies/{occupancyId}/leave` | `{ "validTo": "2027-02-01" }` | `200`, `OccupancyResponse` đã kết thúc | Chỉ kết thúc quan hệ đang mở của đúng hộ; `validTo` phải sau `validFrom`. |
+
+`OccupancyResponse` gồm `occupancyId`, `householdId`, `unitId`, `validFrom`, `validTo`, `recordedByAccountId`, `recordedAt`. Tra mã căn hiện tại qua Property API bằng `unitId`. Chẳng hạn:
+
+```json
+{
+  "occupancyId": 15,
+  "householdId": 3,
+  "unitId": 7,
+  "validFrom": "2026-12-01",
+  "validTo": null,
+  "recordedByAccountId": 2,
+  "recordedAt": "2026-11-12T08:00:00Z"
+}
+```
+
+Mỗi lệnh nhận căn tạo một khoảng đang mở. Vì vậy, muốn nhập một chuỗi biến động cũ phải nhập theo thứ tự ngày; lệnh chuyển/rời tiếp theo đóng khoảng trước. Không ghi đè khoảng đã kết thúc. Nếu có lịch tương lai sai, dùng API hủy dưới đây trước khi đặt lịch thay thế. Căn ở chính không đổi owner hay đại diện chịu phí.
+
+### Tra cứu lịch sử
+
+- `GET /api/v1/households/{householdId}/occupancies?effectiveOn=YYYY-MM-DD&page=0&size=20`: trả trang `items`, `page`, `size`, `totalElements`, `totalPages`, sắp theo `validFrom`, `occupancyId` tăng dần. Không truyền `effectiveOn` thì trả toàn lịch sử; có ngày thì chỉ khoảng có hiệu lực ngày đó (0 hoặc 1 phần tử).
+- `GET /api/v1/units/{unitId}/occupancies?effectiveOn=YYYY-MM-DD&page=0&size=20`: cùng response và thứ tự cho lịch sử hộ ở căn. Xem lịch sử của căn `DRAFT` cũng được, thường trả rỗng.
+- `GET /api/v1/households/{householdId}/occupancy-changes?page=0&size=20`: trả trang sự kiện nhận/chuyển/rời theo `recordedAt`, `changeId`. Mỗi item có `changeId`, `householdId`, `type` (`MOVE_IN`, `TRANSFER`, `LEAVE`), `effectiveOn`, `sourceOccupancyId`, `targetOccupancyId`, `recordedByAccountId`, `recordedAt`, `cancelledByAccountId`, `cancelledAt`. ID của khoảng bị hủy có thể không còn trong danh sách cư trú, nhưng sự kiện vẫn lưu.
+
+Mọi trang mặc định `page=0`, `size=20`; `page >= 0`, `1 <= size <= 100`. Mã `422 INVALID_PAGE` nếu ngoài giới hạn. Hộ/căn không tồn tại trả `404`; tài khoản không đủ quyền trả `401/403`.
+
+### Hủy lịch chưa hiệu lực
+
+- `POST /api/v1/households/{householdId}/occupancy-changes/{changeId}/cancel`, không có body; trả `200` với sự kiện sau khi hủy.
+- Chỉ hủy nếu `effectiveOn` **sau hôm nay** tại `Asia/Ho_Chi_Minh`, hộ còn `ACTIVE`, sự kiện chưa bị hủy và chưa có biến động phụ thuộc. Hủy `MOVE_IN` xóa khoảng chưa từng hiệu lực; hủy `TRANSFER` xóa khoảng căn mới và khôi phục khoảng căn cũ; hủy `LEAVE` khôi phục khoảng căn cũ. Giữ `recordedByAccountId`/`recordedAt`, thêm người/thời điểm hủy. Kiểm tra lại xung đột hộ/căn khi khôi phục.
+- Nếu lịch đã hiệu lực, đã hủy, hoặc có thay đổi phụ thuộc, trả `409 CANCELLATION_ALREADY_EFFECTIVE`, `CANCELLATION_NOT_SCHEDULED`, hoặc `CANCELLATION_DEPENDENCY`; xung đột khi khôi phục trả `409 OCCUPANCY_OVERLAP`.
+
+### Lỗi thao tác ghi
+
+Body sai định dạng/validation: `400`; thiếu auth: `401`; sai quyền: `403`; hộ/căn/khoảng/sự kiện không tồn tại hoặc không thuộc hộ: `404`. Xung đột nghiệp vụ trả `409` với mã `HOUSEHOLD_CLOSED`, `UNIT_NOT_RESIDENTIAL_ACTIVE`, `OCCUPANCY_BEFORE_HEAD`, `HOUSEHOLD_OCCUPANCY_OVERLAP`, `UNIT_OCCUPANCY_OVERLAP`, `OCCUPANCY_NOT_OPEN`, `INVALID_OCCUPANCY_DATE`, `SAME_UNIT`, hoặc `OCCUPANCY_CONSTRAINT` theo tình huống. Đóng hộ khi còn bất kỳ khoảng cư trú kéo dài qua ngày đóng trả `409 HOUSEHOLD_STILL_OCCUPIED`; cần rời căn trước. Các thao tác ghi được khóa và commit nguyên tử, không tạo lịch sử nửa chừng.

@@ -16,7 +16,7 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 | BM-006 | Tạo/tra cứu/cập nhật tài sản với dữ liệu hợp lệ | Story | 2 | Cao | In Review (`thanhnguyen4079`) |
 | BM-007 | Quản lý quan hệ sở hữu và chuyển nhượng theo ngày (`BM-007a..007d`) | Story (đã tách 007a..007d) | 2 | Cao | In Review (`thanhnguyen4079`) |
 | BM-008 | Quản lý hộ, người/thành viên và chủ hộ | Item cần chia nhỏ | 3 | Cao | In Review: đang tạo PR; chưa merge |
-| BM-009 | Ghi nhận nơi ở và biến động cư trú có lịch sử | Item cần chia nhỏ | 3 | Cao | Draft |
+| BM-009 | Ghi nhận nơi ở và biến động cư trú có lịch sử (`BM-009a..009d`) | Story (đã tách 009a..009d) | 3 | Cao | In Progress |
 | BM-010 | Cấu hình loại phí/policy áp dụng có hiệu lực | Story | 4 | Cao | Draft |
 | BM-011 | Lập hóa đơn theo kỳ từ dữ liệu hợp lệ | Story | 4 | Cao | Draft |
 | BM-012 | Xem chi tiết nghĩa vụ và số còn phải thu đúng quyền | Story | 4 | Cao | Draft |
@@ -86,7 +86,12 @@ BM-007/BM-008/BM-009 chưa đủ nhỏ để mặc định đưa nguyên item v�
 
 **BM-008:** quản lý hộ/thành viên/chủ hộ theo O-04/O-07; không sinh nhiều bản sao người cho các vai trò; không xem chủ hộ là chủ sở hữu. Phạm vi đã chốt gồm tạo/xem hộ, xem lịch sử, thêm/rời MEMBER, đổi HEAD trong cùng hộ, đóng hộ và hủy lịch rời/đổi HEAD chưa có hiệu lực theo [contract](api/residency.md). [Báo cáo và bằng chứng](reviews/BM-008.md). Nơi ở và gắn căn thuộc BM-009.
 
-**BM-009:** ghi nhận/chuyển/rời nơi ở và biến động theo rule đã chốt; tra cứu lịch sử đúng ngày; không sửa sở hữu khi chỉ thay đổi cư trú. Tạm trú/tạm vắng chỉ làm khi chọn rõ phạm vi.
+**BM-009:** ghi nhận/chuyển/rời căn ở chính cho hộ, hủy lịch chưa hiệu lực có dấu vết và tra cứu lịch sử đúng ngày; mỗi hộ và mỗi căn tối đa một quan hệ ở chính tại cùng thời điểm. Chỉ áp dụng cho `APARTMENT`/`PENTHOUSE` đang `ACTIVE`; ngày hiệu lực có thể ở quá khứ hoặc tương lai nếu không chồng lấn. Phải rời căn trước khi đóng hộ. Không sửa sở hữu khi chỉ thay đổi cư trú. Tạm trú/tạm vắng chưa thuộc phạm vi đã chốt.
+
+- **BM-009a:** Nhận căn ở chính cho hộ với `validFrom`, kiểm tra loại/trạng thái căn, ngày bắt đầu hộ và lịch hộ/căn chồng lấn.
+- **BM-009b:** Chuyển căn và rời căn theo `[validFrom, validTo)` trong một transaction; giữ khoảng cũ và không đụng đến sở hữu.
+- **BM-009c:** Tra cứu lịch sử theo hộ/căn, lọc ngày hiệu lực và phân trang; đóng hộ chỉ khi không còn khoảng cư trú qua ngày đóng.
+- **BM-009d:** Hủy lịch nhận/chuyển/rời chưa hiệu lực theo thứ tự ngược của chuỗi thay đổi, giữ dấu vết đặt/hủy. [Contract](api/residency.md#bm-009--căn-ở-chính-của-hộ); [bằng chứng](reviews/BM-009.md).
 
 ## 4. Acceptance draft: Billing và Collection
 

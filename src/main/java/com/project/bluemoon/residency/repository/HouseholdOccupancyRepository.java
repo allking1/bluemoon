@@ -1,0 +1,74 @@
+package com.project.bluemoon.residency.repository;
+
+import com.project.bluemoon.residency.entity.HouseholdOccupancy;
+import java.time.LocalDate;
+import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface HouseholdOccupancyRepository extends JpaRepository<HouseholdOccupancy, Long> {
+    Optional<HouseholdOccupancy> findByHousehold_IdAndValidToIsNull(Long householdId);
+    Optional<HouseholdOccupancy> findByIdAndHousehold_Id(Long id, Long householdId);
+
+    @Query("""
+            select o from HouseholdOccupancy o
+            where o.household.id = :householdId
+              and (:on is null or (o.validFrom <= :on and (o.validTo is null or o.validTo > :on)))
+            """)
+    Page<HouseholdOccupancy> pageForHousehold(@Param("householdId") long householdId,
+                                               @Param("on") LocalDate on, Pageable pageable);
+
+    @Query("""
+            select o from HouseholdOccupancy o
+            where o.unitId = :unitId
+              and (:on is null or (o.validFrom <= :on and (o.validTo is null or o.validTo > :on)))
+            """)
+    Page<HouseholdOccupancy> pageForUnit(@Param("unitId") long unitId,
+                                          @Param("on") LocalDate on, Pageable pageable);
+
+    @Query("""
+            select (count(o) > 0) from HouseholdOccupancy o
+            where o.household.id = :householdId
+              and (o.validTo is null or o.validTo > :fromDate)
+            """)
+    boolean householdOverlapsOpenEnd(@Param("householdId") long householdId,
+                                      @Param("fromDate") LocalDate fromDate);
+
+    @Query("""
+            select (count(o) > 0) from HouseholdOccupancy o
+            where o.unitId = :unitId
+              and o.id <> :excludedId
+              and (o.validTo is null or o.validTo > :fromDate)
+            """)
+    boolean unitOverlapsOpenEndExcept(@Param("unitId") long unitId,
+                                       @Param("excludedId") long excludedId,
+                                       @Param("fromDate") LocalDate fromDate);
+
+    @Query("""
+            select (count(o) > 0) from HouseholdOccupancy o
+            where o.unitId = :unitId
+              and (o.validTo is null or o.validTo > :fromDate)
+            """)
+    boolean unitOverlapsOpenEnd(@Param("unitId") long unitId,
+                                 @Param("fromDate") LocalDate fromDate);
+
+    @Query("""
+            select (count(o) > 0) from HouseholdOccupancy o
+            where o.household.id = :householdId and o.id <> :excludedId
+              and (o.validTo is null or o.validTo > :fromDate)
+            """)
+    boolean householdOverlapsOpenEndExcept(@Param("householdId") long householdId,
+                                            @Param("excludedId") long excludedId,
+                                            @Param("fromDate") LocalDate fromDate);
+
+    @Query("""
+            select (count(o) > 0) from HouseholdOccupancy o
+            where o.household.id = :householdId
+              and (o.validTo is null or o.validTo > :closedOn)
+            """)
+    boolean hasOccupancyAfter(@Param("householdId") long householdId,
+                               @Param("closedOn") LocalDate closedOn);
+}

@@ -19,6 +19,7 @@ import com.project.bluemoon.residency.entity.HouseholdMembership;
 import com.project.bluemoon.residency.entity.HouseholdStatus;
 import com.project.bluemoon.residency.entity.MemberRole;
 import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
+import com.project.bluemoon.residency.repository.HouseholdOccupancyRepository;
 import com.project.bluemoon.residency.repository.HouseholdChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
 import com.project.bluemoon.security.SecurityUtils;
@@ -48,17 +49,20 @@ public class HouseholdService {
     private final HouseholdRepository households;
     private final HouseholdMembershipRepository memberships;
     private final HouseholdChangeRepository changes;
+    private final HouseholdOccupancyRepository occupancies;
     private final PersonService persons;
     private final Clock clock;
 
     public HouseholdService(HouseholdRepository households,
                             HouseholdMembershipRepository memberships,
                             HouseholdChangeRepository changes,
+                            HouseholdOccupancyRepository occupancies,
                             PersonService persons,
                             Clock clock) {
         this.households = households;
         this.memberships = memberships;
         this.changes = changes;
+        this.occupancies = occupancies;
         this.persons = persons;
         this.clock = clock;
     }
@@ -390,6 +394,10 @@ public class HouseholdService {
                 || (m.getValidTo() != null && m.getValidTo().isAfter(on)))) {
             throw new ConflictException("CLOSE_CONFLICTS_HISTORY",
                     "Ngày đóng hộ xung đột với lịch sử thành viên");
+        }
+        if (occupancies.hasOccupancyAfter(householdId, on)) {
+            throw new ConflictException("HOUSEHOLD_STILL_OCCUPIED",
+                    "Cần rời căn trước khi đóng hộ");
         }
         Instant recordedAt = clock.instant();
         for (HouseholdMembership membership : history) {
