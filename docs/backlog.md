@@ -15,7 +15,7 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 | BM-005 | Tự đăng ký account và xử lý trạng thái chờ duyệt | Story | 1 | Cao | Implemented / Verified |
 | BM-006 | Tạo/tra cứu/cập nhật tài sản với dữ liệu hợp lệ | Story | 2 | Cao | In Review (`thanhnguyen4079`) |
 | BM-007 | Quản lý quan hệ sở hữu và chuyển nhượng theo ngày (`BM-007a..007d`) | Story (đã tách 007a..007d) | 2 | Cao | In Review (`thanhnguyen4079`) |
-| BM-008 | Quản lý hộ, người/thành viên và chủ hộ | Item cần chia nhỏ | 3 | Cao | In Progress: vòng đời hộ và hủy lịch tương lai trên nhánh BM-008 |
+| BM-008 | Quản lý hộ, người/thành viên và chủ hộ | Item cần chia nhỏ | 3 | Cao | Implemented / Verified: chờ review; chưa PR/merge |
 | BM-009 | Ghi nhận nơi ở và biến động cư trú có lịch sử | Item cần chia nhỏ | 3 | Cao | Draft |
 | BM-010 | Cấu hình loại phí/policy áp dụng có hiệu lực | Story | 4 | Cao | Draft |
 | BM-011 | Lập hóa đơn theo kỳ từ dữ liệu hợp lệ | Story | 4 | Cao | Draft |
