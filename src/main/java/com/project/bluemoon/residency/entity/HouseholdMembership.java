@@ -50,6 +50,12 @@ public class HouseholdMembership {
     @Column(name = "recorded_at", nullable = false)
     private Instant recordedAt;
 
+    @Column(name = "ended_by_account_id")
+    private Long endedByAccountId;
+
+    @Column(name = "ended_at")
+    private Instant endedAt;
+
     protected HouseholdMembership() {
     }
 
@@ -102,6 +108,12 @@ public class HouseholdMembership {
                 recordedAt);
     }
 
+    public void end(LocalDate validTo, Long actorAccountId, Instant at) {
+        this.validTo = validTo;
+        this.endedByAccountId = actorAccountId;
+        this.endedAt = at;
+    }
+
     public Long getId() {
         return id;
     }
@@ -136,5 +148,13 @@ public class HouseholdMembership {
 
     public Instant getRecordedAt() {
         return recordedAt;
+    }
+
+    public Long getEndedByAccountId() {
+        return endedByAccountId;
+    }
+
+    public Instant getEndedAt() {
+        return endedAt;
     }
 }

@@ -26,6 +26,7 @@
   "headMembershipId": 12,
   "headPersonId": 15,
   "validFrom": "2026-11-11",
+  "closedOn": null,
   "createdAt": "2026-11-11T08:00:00Z"
 }
 ```
@@ -36,7 +37,7 @@
 ## Xem hộ và thành viên
 
 - **Quyền:** account `ACTIVE` có role `MANAGER` cho cả hai API; quyền lấy từ access token.
-- **`GET /api/v1/households/{householdId}`:** trả `200` với cấu trúc `HouseholdResponse` như khi tạo hộ. Các trường `headMembershipId`, `headPersonId`, `validFrom` mô tả membership `HEAD` đang mở (`validTo = null`); ngày bắt đầu có thể ở tương lai. `404` nếu không có hộ.
+- **`GET /api/v1/households/{householdId}`:** trả `200` với cấu trúc `HouseholdResponse` như khi tạo hộ. Các trường `headMembershipId`, `headPersonId`, `validFrom` mô tả HEAD có hiệu lực hôm nay theo `Asia/Ho_Chi_Minh`; nếu hộ chưa bắt đầu, trả HEAD sắp có hiệu lực đầu tiên. `closedOn` là `null` khi ACTIVE; hộ CLOSED từ dữ liệu V6 cũ có thể chưa biết ngày đóng nên cũng là `null`. `404` nếu không có hộ.
 - **`GET /api/v1/households/{householdId}/memberships?page=0&size=20`:** trả lịch sử membership của hộ, sắp theo `validFrom` rồi `membershipId` tăng dần. `page` từ 0, `size` từ 1 đến 100; mặc định 20. Response `200`:
 
 ```json
@@ -79,4 +80,28 @@ Danh sách chỉ trả ID Person, không nhân bản hồ sơ Identity. Hộ kh�
 - **Response `201 Created`:** một `MembershipResponse` như phần tử trong danh sách phía trên, với `role = MEMBER`.
 - **Lỗi:** `400` khi body sai định dạng/validation; `401/403` theo quyền; `404` khi hộ hoặc Person không tồn tại; `409 HOUSEHOLD_CLOSED` khi hộ đã đóng; `409 HOUSEHOLD_HEAD_MISSING` khi hộ không có chủ hộ đang mở; `409 MEMBER_BEFORE_HEAD` khi ngày bắt đầu thành viên trước ngày chủ hộ; `409 PERSON_MEMBERSHIP_OVERLAP` khi Person đã có quan hệ hộ chính chồng lấn; `409 HOUSEHOLD_CONSTRAINT` khi DB phát hiện xung đột đồng thời.
 
-Các API này chưa gắn hộ với căn, cho rời hộ hoặc đổi chủ hộ; các hành vi đó cần contract riêng theo O-07/BM-009.
+## Rời thành viên
+
+- **Method/path:** `POST /api/v1/households/{householdId}/memberships/{membershipId}/leave`
+- **Quyền:** account `ACTIVE` có role `MANAGER`; người ghi nhận lấy từ token.
+- **Request:** `{ "validTo": "2026-12-01" }`. `validTo` là ngày đầu tiên Person không còn là MEMBER; cho phép ngày quá khứ hoặc tương lai, nhưng phải sau `validFrom` của membership.
+- **Response `200`:** `HouseholdMembershipResponse` của bản ghi đã kết thúc, gồm `validTo` mới.
+- **Lỗi:** `400` body thiếu/sai ngày; `401/403` quyền; `404` hộ hoặc membership không thuộc hộ; `409 HOUSEHOLD_CLOSED`, `MEMBERSHIP_NOT_MEMBER`, `MEMBERSHIP_ALREADY_ENDED` hoặc `INVALID_MEMBERSHIP_END` theo trạng thái/ngày. HEAD phải đổi chủ hộ trước khi rời.
+
+## Đổi chủ hộ
+
+- **Method/path:** `POST /api/v1/households/{householdId}/head-transfers`
+- **Quyền:** account `ACTIVE` có role `MANAGER`.
+- **Request:** `{ "newHeadMembershipId": 20, "transferDate": "2026-12-01" }`. Chỉ chọn MEMBER đang mở của cùng hộ. `transferDate` được phép ở quá khứ hoặc tương lai, phải sau `validFrom` của HEAD hiện tại và MEMBER được chọn.
+- **Response `200`:** `HouseholdResponse` sau khi đổi. Giao dịch kết thúc hai membership cũ tại `transferDate`, tạo HEAD mới và MEMBER mới cho chủ cũ từ cùng ngày; lịch sử vai trò được giữ nguyên. `GET` hộ cho biết chủ hộ có hiệu lực **hôm nay** theo `Asia/Ho_Chi_Minh`; nếu hộ chưa đến ngày bắt đầu thì trả chủ hộ sắp có hiệu lực đầu tiên. Các thay đổi đã lên lịch nằm trong lịch sử membership.
+- **Lỗi:** `400` body sai; `401/403` quyền; `404` hộ hoặc membership mới không thuộc hộ; `409 HOUSEHOLD_CLOSED`, `HOUSEHOLD_HEAD_MISSING`, `NEW_HEAD_NOT_MEMBER`, `INVALID_TRANSFER_DATE`, hoặc `HOUSEHOLD_CONSTRAINT` khi ràng buộc DB xung đột.
+
+## Đóng hộ
+
+- **Method/path:** `POST /api/v1/households/{householdId}/close`
+- **Quyền:** account `ACTIVE` có role `MANAGER`.
+- **Request:** `{ "closedOn": "2026-12-01" }`. `closedOn` là ngày đầu tiên hộ không còn hiệu lực; chỉ hôm nay hoặc quá khứ theo `Asia/Ho_Chi_Minh`. Phải sau ngày bắt đầu mọi membership đang mở; không được cắt qua khoảng membership đã kết thúc hoặc một lần đổi chủ hộ đã lên lịch. Trường hợp này trả xung đột để người quản lý xử lý lịch sử trước.
+- **Response `200`:** `HouseholdResponse` với `status = CLOSED`, `closedOn` bằng ngày đóng và các trường chủ hộ hiện tại bằng `null`. Tất cả membership đang mở kết thúc tại `closedOn` trong cùng transaction; không mở lại hộ qua BM-008.
+- **Lỗi:** `400` body sai; `401/403` quyền; `404` hộ không tồn tại; `409 HOUSEHOLD_CLOSED`, `INVALID_CLOSE_DATE`, `CLOSE_CONFLICTS_HISTORY` hoặc `HOUSEHOLD_CONSTRAINT`.
+
+Các API Residency của BM-008 chưa gắn hộ với căn; phần nơi ở thuộc BM-009.

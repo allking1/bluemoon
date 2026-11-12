@@ -4,6 +4,9 @@ import com.project.bluemoon.identity.entity.AccountStatus;
 import com.project.bluemoon.identity.service.PersonService;
 import com.project.bluemoon.residency.dto.request.AddHouseholdMemberRequest;
 import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
+import com.project.bluemoon.residency.dto.request.CloseHouseholdRequest;
+import com.project.bluemoon.residency.dto.request.LeaveHouseholdMemberRequest;
+import com.project.bluemoon.residency.dto.request.TransferHouseholdHeadRequest;
 import com.project.bluemoon.residency.dto.response.HouseholdMembershipPageResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdMembershipResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdResponse;
@@ -20,6 +23,9 @@ import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -31,6 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class HouseholdService {
+
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final HouseholdRepository households;
     private final HouseholdMembershipRepository memberships;
@@ -68,7 +76,8 @@ public class HouseholdService {
             HouseholdMembership head = memberships.saveAndFlush(HouseholdMembership.createHead(
                     household, request.headPersonId(), request.validFrom(), actorAccountId, recordedAt));
             return new HouseholdResponse(household.getId(), household.getCode(), household.getStatus(),
-                    head.getId(), head.getPersonId(), head.getValidFrom(), household.getCreatedAt());
+                    head.getId(), head.getPersonId(), head.getValidFrom(), null,
+                    household.getCreatedAt());
         } catch (DataIntegrityViolationException ex) {
             // Unique constraints also guard concurrent requests that passed the prechecks.
             throw new ConflictException("HOUSEHOLD_CONSTRAINT", "Dữ liệu hộ xung đột với ràng buộc hiện có");
@@ -79,14 +88,7 @@ public class HouseholdService {
     public HouseholdResponse get(long householdId) {
         requireManagerAccountId();
         Household household = findHousehold(householdId);
-        HouseholdMembership head = memberships
-                .findByHousehold_IdAndRoleAndValidToIsNull(householdId, MemberRole.HEAD)
-                .orElse(null);
-        return new HouseholdResponse(household.getId(), household.getCode(), household.getStatus(),
-                head != null ? head.getId() : null,
-                head != null ? head.getPersonId() : null,
-                head != null ? head.getValidFrom() : null,
-                household.getCreatedAt());
+        return toHouseholdResponse(household);
     }
 
     @Transactional(readOnly = true)
@@ -111,13 +113,11 @@ public class HouseholdService {
     @Transactional
     public HouseholdMembershipResponse addMember(long householdId, AddHouseholdMemberRequest request) {
         long actorAccountId = requireManagerAccountId();
-        Household household = findHousehold(householdId);
-        if (household.getStatus() != HouseholdStatus.ACTIVE) {
-            throw new ConflictException("HOUSEHOLD_CLOSED", "Hộ đã đóng");
-        }
+        Household household = findActiveHouseholdForUpdate(householdId);
         persons.getPerson(request.personId());
         HouseholdMembership head = memberships
-                .findByHousehold_IdAndRoleAndValidToIsNull(householdId, MemberRole.HEAD)
+                .findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(householdId, MemberRole.HEAD)
+                .stream().findFirst()
                 .orElseThrow(() -> new ConflictException(
                         "HOUSEHOLD_HEAD_MISSING", "Hộ chưa có chủ hộ đang mở"));
         if (request.validFrom().isBefore(head.getValidFrom())) {
@@ -141,9 +141,123 @@ public class HouseholdService {
         }
     }
 
+    @Transactional
+    public HouseholdMembershipResponse leaveMember(
+            long householdId, long membershipId, LeaveHouseholdMemberRequest request) {
+        long actorAccountId = requireManagerAccountId();
+        findActiveHouseholdForUpdate(householdId);
+        HouseholdMembership member = memberships.findByIdAndHousehold_Id(membershipId, householdId)
+                .orElseThrow(() -> new ResourceNotFoundException("Thành viên hộ", "id", membershipId));
+        if (member.getRole() != MemberRole.MEMBER) {
+            throw new ConflictException("MEMBERSHIP_NOT_MEMBER", "Cần đổi chủ hộ trước khi chủ hộ rời hộ");
+        }
+        if (member.getValidTo() != null) {
+            throw new ConflictException("MEMBERSHIP_ALREADY_ENDED", "Membership đã kết thúc");
+        }
+        if (!request.validTo().isAfter(member.getValidFrom())) {
+            throw new ConflictException("INVALID_MEMBERSHIP_END", "Ngày rời phải sau ngày bắt đầu");
+        }
+        member.end(request.validTo(), actorAccountId, clock.instant());
+        memberships.flush();
+        return toMembershipResponse(member, householdId);
+    }
+
+    @Transactional
+    public HouseholdResponse transferHead(long householdId, TransferHouseholdHeadRequest request) {
+        long actorAccountId = requireManagerAccountId();
+        Household household = findActiveHouseholdForUpdate(householdId);
+        HouseholdMembership oldHead = memberships
+                .findByHousehold_IdAndRoleAndValidToIsNull(householdId, MemberRole.HEAD)
+                .orElseThrow(() -> new ConflictException(
+                        "HOUSEHOLD_HEAD_MISSING", "Hộ chưa có chủ hộ đang mở"));
+        HouseholdMembership newHead = memberships
+                .findByIdAndHousehold_Id(request.newHeadMembershipId(), householdId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Thành viên hộ", "id", request.newHeadMembershipId()));
+        if (newHead.getRole() != MemberRole.MEMBER || newHead.getValidTo() != null) {
+            throw new ConflictException("NEW_HEAD_NOT_MEMBER", "Chủ hộ mới phải là MEMBER đang mở");
+        }
+        LocalDate on = request.transferDate();
+        if (!on.isAfter(oldHead.getValidFrom()) || !on.isAfter(newHead.getValidFrom())) {
+            throw new ConflictException("INVALID_TRANSFER_DATE",
+                    "Ngày đổi chủ hộ phải sau ngày bắt đầu của cả hai người");
+        }
+        Instant recordedAt = clock.instant();
+        oldHead.end(on, actorAccountId, recordedAt);
+        newHead.end(on, actorAccountId, recordedAt);
+        memberships.flush();
+        try {
+            memberships.save(HouseholdMembership.createHead(
+                    household, newHead.getPersonId(), on, actorAccountId, recordedAt));
+            memberships.save(HouseholdMembership.createMember(
+                    household, oldHead.getPersonId(), on, actorAccountId, recordedAt));
+            memberships.flush();
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException("HOUSEHOLD_CONSTRAINT", "Dữ liệu hộ xung đột với ràng buộc hiện có");
+        }
+        return toHouseholdResponse(household);
+    }
+
+    @Transactional
+    public HouseholdResponse close(long householdId, CloseHouseholdRequest request) {
+        long actorAccountId = requireManagerAccountId();
+        Household household = findActiveHouseholdForUpdate(householdId);
+        LocalDate on = request.closedOn();
+        if (on.isAfter(LocalDate.now(clock.withZone(BUSINESS_ZONE)))) {
+            throw new ConflictException("INVALID_CLOSE_DATE", "Không thể đóng hộ vào tương lai");
+        }
+        List<HouseholdMembership> history =
+                memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId);
+        if (history.stream().anyMatch(m -> !on.isAfter(m.getValidFrom())
+                || (m.getValidTo() != null && m.getValidTo().isAfter(on)))) {
+            throw new ConflictException("CLOSE_CONFLICTS_HISTORY",
+                    "Ngày đóng hộ xung đột với lịch sử thành viên");
+        }
+        Instant recordedAt = clock.instant();
+        for (HouseholdMembership membership : history) {
+            if (membership.getValidTo() == null) {
+                membership.end(on, actorAccountId, recordedAt);
+            }
+        }
+        household.close(on, actorAccountId, recordedAt);
+        memberships.flush();
+        households.flush();
+        return toHouseholdResponse(household);
+    }
+
+    private Household findActiveHouseholdForUpdate(long householdId) {
+        Household household = households.findByIdForUpdate(householdId)
+                .orElseThrow(() -> new ResourceNotFoundException("Hộ", "id", householdId));
+        if (household.getStatus() != HouseholdStatus.ACTIVE) {
+            throw new ConflictException("HOUSEHOLD_CLOSED", "Hộ đã đóng");
+        }
+        return household;
+    }
+
     private Household findHousehold(long householdId) {
         return households.findById(householdId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hộ", "id", householdId));
+    }
+
+    private HouseholdResponse toHouseholdResponse(Household household) {
+        HouseholdMembership head = null;
+        if (household.getStatus() == HouseholdStatus.ACTIVE) {
+            LocalDate today = LocalDate.now(clock.withZone(BUSINESS_ZONE));
+            List<HouseholdMembership> heads = memberships
+                    .findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(household.getId(), MemberRole.HEAD);
+            head = heads.stream()
+                    .filter(m -> !m.getValidFrom().isAfter(today)
+                            && (m.getValidTo() == null || m.getValidTo().isAfter(today)))
+                    .findFirst()
+                    .orElseGet(() -> heads.stream().filter(m -> m.getValidFrom().isAfter(today))
+                            .findFirst().orElse(null));
+        }
+        return new HouseholdResponse(household.getId(), household.getCode(), household.getStatus(),
+                head != null ? head.getId() : null,
+                head != null ? head.getPersonId() : null,
+                head != null ? head.getValidFrom() : null,
+                household.getClosedOn(),
+                household.getCreatedAt());
     }
 
     private HouseholdMembershipResponse toMembershipResponse(

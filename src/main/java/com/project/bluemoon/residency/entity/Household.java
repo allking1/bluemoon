@@ -11,6 +11,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
 import java.time.Instant;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "household")
@@ -38,6 +39,15 @@ public class Household {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "closed_on")
+    private LocalDate closedOn;
+
+    @Column(name = "closed_by_account_id")
+    private Long closedByAccountId;
+
+    @Column(name = "closed_at")
+    private Instant closedAt;
+
     protected Household() {
     }
 
@@ -51,6 +61,13 @@ public class Household {
 
     public static Household create(String code, Long createdByAccountId, Instant createdAt) {
         return new Household(code, createdByAccountId, createdAt);
+    }
+
+    public void close(LocalDate on, Long actorAccountId, Instant at) {
+        this.status = HouseholdStatus.CLOSED;
+        this.closedOn = on;
+        this.closedByAccountId = actorAccountId;
+        this.closedAt = at;
     }
 
     public Long getId() {
@@ -75,5 +92,17 @@ public class Household {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public LocalDate getClosedOn() {
+        return closedOn;
+    }
+
+    public Long getClosedByAccountId() {
+        return closedByAccountId;
+    }
+
+    public Instant getClosedAt() {
+        return closedAt;
     }
 }

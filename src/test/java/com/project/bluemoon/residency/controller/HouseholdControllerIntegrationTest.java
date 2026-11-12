@@ -15,6 +15,9 @@ import com.project.bluemoon.identity.repository.RefreshTokenRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
 import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
 import com.project.bluemoon.residency.dto.request.AddHouseholdMemberRequest;
+import com.project.bluemoon.residency.dto.request.CloseHouseholdRequest;
+import com.project.bluemoon.residency.dto.request.LeaveHouseholdMemberRequest;
+import com.project.bluemoon.residency.dto.request.TransferHouseholdHeadRequest;
 import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
 import jakarta.servlet.Filter;
@@ -30,10 +33,12 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -287,6 +292,141 @@ class HouseholdControllerIntegrationTest {
         addMember(householdId, memberId, LocalDate.of(2026, 11, 11), managerToken)
                 .andExpect(status().isCreated());
         assertEquals(2, memberships.count());
+    }
+
+    @Test
+    void memberCanLeaveOnPastOrFutureDateAndHistoryIsPreserved() throws Exception {
+        long householdId = createdHouseholdId("H-LEAVE", headPersonId, LocalDate.of(2020, 1, 1));
+        Long memberPersonId = persons.save(new Person("Leaving member")).getId();
+        MvcResult added = addMember(householdId, memberPersonId,
+                LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
+        long membershipId = objectMapper.readTree(added.getResponse().getContentAsString())
+                .path("membershipId").asLong();
+
+        leave(householdId, membershipId, LocalDate.of(2021, 1, 1), managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("INVALID_MEMBERSHIP_END")));
+        leave(householdId, membershipId, LocalDate.of(2100, 1, 1), managerToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.validTo", is("2100-01-01")));
+        leave(householdId, membershipId, LocalDate.of(2022, 1, 1), managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("MEMBERSHIP_ALREADY_ENDED")));
+        assertEquals(2, memberships.count());
+        assertEquals(LocalDate.of(2100, 1, 1), memberships.findById(membershipId).orElseThrow().getValidTo());
+        assertNotNull(memberships.findById(membershipId).orElseThrow().getEndedByAccountId());
+
+        Long anotherPersonId = persons.save(new Person("Past leaver")).getId();
+        MvcResult another = addMember(householdId, anotherPersonId,
+                LocalDate.of(2021, 2, 1), managerToken).andExpect(status().isCreated()).andReturn();
+        long anotherMembershipId = objectMapper.readTree(another.getResponse().getContentAsString())
+                .path("membershipId").asLong();
+        leave(householdId, anotherMembershipId, LocalDate.of(2022, 1, 1), managerToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.validTo", is("2022-01-01")));
+    }
+
+    @Test
+    void headTransferKeepsBothRoleHistoriesAndFutureTransferKeepsCurrentHead() throws Exception {
+        long householdId = createdHouseholdId("H-TRANSFER", headPersonId, LocalDate.of(2020, 1, 1));
+        Long nextHeadId = persons.save(new Person("Next head")).getId();
+        MvcResult added = addMember(householdId, nextHeadId,
+                LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
+        long memberMembershipId = objectMapper.readTree(added.getResponse().getContentAsString())
+                .path("membershipId").asLong();
+
+        transfer(householdId, memberMembershipId, LocalDate.of(2021, 1, 1), managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("INVALID_TRANSFER_DATE")));
+        transfer(householdId, memberMembershipId, LocalDate.of(2100, 1, 1), managerToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.headPersonId", is(headPersonId.intValue())));
+        assertEquals(4, memberships.count());
+        assertEquals(2, memberships.findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(
+                householdId, com.project.bluemoon.residency.entity.MemberRole.HEAD).size());
+        assertEquals(LocalDate.of(2100, 1, 1),
+                memberships.findById(memberMembershipId).orElseThrow().getValidTo());
+        Long laterMemberId = persons.save(new Person("Member before scheduled transfer")).getId();
+        addMember(householdId, laterMemberId, LocalDate.of(2022, 1, 1), managerToken)
+                .andExpect(status().isCreated());
+        close(householdId, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("CLOSE_CONFLICTS_HISTORY")));
+        mvc.perform(get("/api/v1/households/{id}/memberships", householdId)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(5)));
+    }
+
+    @Test
+    void closesHouseholdAtomicallyAndRejectsHistoryConflicts() throws Exception {
+        long householdId = createdHouseholdId("H-CLOSE", headPersonId, LocalDate.of(2020, 1, 1));
+        Long memberPersonId = persons.save(new Person("Member to close")).getId();
+        addMember(householdId, memberPersonId, LocalDate.of(2021, 1, 1), managerToken)
+                .andExpect(status().isCreated());
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        close(householdId, today.plusDays(1), managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("INVALID_CLOSE_DATE")));
+        close(householdId, LocalDate.of(2020, 1, 1), managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("CLOSE_CONFLICTS_HISTORY")));
+        close(householdId, today, managerToken)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("CLOSED")))
+                .andExpect(jsonPath("$.closedOn", is(today.toString())))
+                .andExpect(jsonPath("$.headPersonId").doesNotExist());
+        assertEquals(0, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId)
+                .stream().filter(m -> m.getValidTo() == null).count());
+        close(householdId, today, managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("HOUSEHOLD_CLOSED")));
+    }
+
+    @Test
+    void newMutationsEnforceHouseholdAndManagerBoundaries() throws Exception {
+        long householdId = createdHouseholdId("H-BOUNDARY", headPersonId);
+        long headMembershipId = memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId)
+                .getFirst().getId();
+        leave(householdId, headMembershipId, LocalDate.of(2027, 1, 1), managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("MEMBERSHIP_NOT_MEMBER")));
+        leave(householdId, Long.MAX_VALUE, LocalDate.of(2027, 1, 1), managerToken)
+                .andExpect(status().isNotFound());
+        close(householdId, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), userToken)
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/households/{id}/close", householdId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"closedOn\":\"2026-11-12\"}"))
+                .andExpect(status().isUnauthorized());
+        transfer(householdId, Long.MAX_VALUE, LocalDate.of(2027, 1, 1), managerToken)
+                .andExpect(status().isNotFound());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions leave(
+            long householdId, long membershipId, LocalDate on, String accessToken) throws Exception {
+        return mvc.perform(post("/api/v1/households/{id}/memberships/{mid}/leave",
+                        householdId, membershipId)
+                .header("Authorization", "Bearer " + accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new LeaveHouseholdMemberRequest(on))));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions transfer(
+            long householdId, long membershipId, LocalDate on, String accessToken) throws Exception {
+        return mvc.perform(post("/api/v1/households/{id}/head-transfers", householdId)
+                .header("Authorization", "Bearer " + accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(
+                        new TransferHouseholdHeadRequest(membershipId, on))));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions close(
+            long householdId, LocalDate on, String accessToken) throws Exception {
+        return mvc.perform(post("/api/v1/households/{id}/close", householdId)
+                .header("Authorization", "Bearer " + accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new CloseHouseholdRequest(on))));
     }
 
     private long createdHouseholdId(String code, Long personId) throws Exception {

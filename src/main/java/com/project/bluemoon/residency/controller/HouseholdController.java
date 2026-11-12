@@ -2,6 +2,9 @@ package com.project.bluemoon.residency.controller;
 
 import com.project.bluemoon.residency.dto.request.AddHouseholdMemberRequest;
 import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
+import com.project.bluemoon.residency.dto.request.CloseHouseholdRequest;
+import com.project.bluemoon.residency.dto.request.LeaveHouseholdMemberRequest;
+import com.project.bluemoon.residency.dto.request.TransferHouseholdHeadRequest;
 import com.project.bluemoon.residency.dto.response.HouseholdMembershipPageResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdMembershipResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdResponse;
@@ -51,5 +54,27 @@ public class HouseholdController {
             @Valid @RequestBody AddHouseholdMemberRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(householdService.addMember(householdId, request));
+    }
+
+    @PostMapping("/{householdId}/memberships/{membershipId}/leave")
+    public ResponseEntity<HouseholdMembershipResponse> leaveMember(
+            @PathVariable long householdId,
+            @PathVariable long membershipId,
+            @Valid @RequestBody LeaveHouseholdMemberRequest request) {
+        return ResponseEntity.ok(householdService.leaveMember(householdId, membershipId, request));
+    }
+
+    @PostMapping("/{householdId}/head-transfers")
+    public ResponseEntity<HouseholdResponse> transferHead(
+            @PathVariable long householdId,
+            @Valid @RequestBody TransferHouseholdHeadRequest request) {
+        return ResponseEntity.ok(householdService.transferHead(householdId, request));
+    }
+
+    @PostMapping("/{householdId}/close")
+    public ResponseEntity<HouseholdResponse> close(
+            @PathVariable long householdId,
+            @Valid @RequestBody CloseHouseholdRequest request) {
+        return ResponseEntity.ok(householdService.close(householdId, request));
     }
 }

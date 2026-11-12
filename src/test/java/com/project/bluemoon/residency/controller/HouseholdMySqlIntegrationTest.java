@@ -20,11 +20,15 @@ import com.project.bluemoon.identity.repository.UserAccountRepository;
 import com.project.bluemoon.identity.service.AuthService;
 import com.project.bluemoon.residency.dto.request.AddHouseholdMemberRequest;
 import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
+import com.project.bluemoon.residency.dto.request.CloseHouseholdRequest;
+import com.project.bluemoon.residency.dto.request.LeaveHouseholdMemberRequest;
+import com.project.bluemoon.residency.dto.request.TransferHouseholdHeadRequest;
 import com.project.bluemoon.residency.entity.HouseholdMembership;
 import com.project.bluemoon.residency.entity.MemberRole;
 import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -221,6 +225,58 @@ class HouseholdMySqlIntegrationTest {
                 .count());
     }
 
+    @Test
+    void transfersHeadAndClosesHouseholdWithAuditOnMySql() throws Exception {
+        LocalDate startDate = LocalDate.of(2020, 1, 1);
+        long householdId = householdId(create(code("LIFECYCLE"), headPersonId, startDate));
+        Long nextHeadId = newPerson("BM-008 next head");
+        long nextHeadMembershipId = mapper.readTree(addMember(
+                householdId, nextHeadId, startDate.plusDays(1))
+                .getResponse().getContentAsString()).path("membershipId").asLong();
+        LocalDate transferDate = startDate.plusDays(2);
+        MvcResult transfer = mvc.perform(post("/api/v1/households/{id}/head-transfers", householdId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new TransferHouseholdHeadRequest(
+                                nextHeadMembershipId, transferDate))))
+                .andReturn();
+        assertEquals(200, transfer.getResponse().getStatus());
+        assertEquals(nextHeadId, mapper.readTree(transfer.getResponse().getContentAsString())
+                .path("headPersonId").asLong());
+        assertEquals(4, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
+        var ended = memberships.findById(nextHeadMembershipId).orElseThrow();
+        assertEquals(managerAccountId, ended.getEndedByAccountId());
+        assertNotNull(ended.getEndedAt());
+
+        long oldHeadAsMemberId = memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId)
+                .stream().filter(m -> headPersonId.equals(m.getPersonId())
+                        && m.getRole() == MemberRole.MEMBER).findFirst().orElseThrow().getId();
+        MvcResult leave = mvc.perform(post("/api/v1/households/{id}/memberships/{mid}/leave",
+                        householdId, oldHeadAsMemberId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new LeaveHouseholdMemberRequest(
+                                transferDate.plusDays(1)))))
+                .andReturn();
+        assertEquals(200, leave.getResponse().getStatus());
+        assertEquals(transferDate.plusDays(1),
+                memberships.findById(oldHeadAsMemberId).orElseThrow().getValidTo());
+
+        LocalDate closedOn = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        MvcResult close = mvc.perform(post("/api/v1/households/{id}/close", householdId)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new CloseHouseholdRequest(closedOn))))
+                .andReturn();
+        assertEquals(200, close.getResponse().getStatus());
+        var household = households.findById(householdId).orElseThrow();
+        assertEquals(closedOn, household.getClosedOn());
+        assertEquals(managerAccountId, household.getClosedByAccountId());
+        assertNotNull(household.getClosedAt());
+        assertFalse(memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId)
+                .stream().anyMatch(m -> m.getValidTo() == null));
+    }
+
     private MvcResult createTogether(String code, CountDownLatch ready, CountDownLatch start)
             throws Exception {
         ready.countDown();
@@ -231,11 +287,15 @@ class HouseholdMySqlIntegrationTest {
     }
 
     private MvcResult create(String householdCode, Long personId) throws Exception {
+        return create(householdCode, personId, START_DATE);
+    }
+
+    private MvcResult create(String householdCode, Long personId, LocalDate validFrom) throws Exception {
         return mvc.perform(post("/api/v1/households")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(new CreateHouseholdRequest(
-                                householdCode, personId, START_DATE))))
+                                householdCode, personId, validFrom))))
                 .andReturn();
     }
 
