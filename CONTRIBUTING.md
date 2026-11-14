@@ -2,6 +2,8 @@
 
 **Một chức năng -> một người phụ trách -> một nhánh -> một Pull Request.** Ví dụ xuyên suốt: `BM-002 - Đăng nhập JWT`. Chức năng lớn phải chia nhỏ trước khi nhận; quy trình Git dưới đây áp dụng khi repo đã có `origin` và `main`.
 
+> **Giai đoạn tích hợp (từ 14/11/2026 đến khi nhánh `residency` merge vào `main`):** tạo nhánh từ `origin/residency` thay vì `main`, mở PR vào `residency`, theo [docs/conventions.md mục 10](docs/conventions.md#10-giai-đoạn-tích-hợp-trên-nhánh-residency). Ranh giới file mỗi người được sửa: [docs/conventions.md mục 8–9](docs/conventions.md).
+
 ## 1. Nhận việc
 
 Chọn item đã đủ rõ trong [backlog](docs/backlog.md) của sprint hiện tại và xác định người phụ trách. Đọc [AGENTS.md](AGENTS.md), đối chiếu luật và điểm mở trong `domain.md`, làm rõ input/output, quyền, acceptance criteria và phạm vi API/DB trước khi code. Repo chưa có Git/remote thì thiết lập bằng nhiệm vụ riêng, không chạy các lệnh bên dưới như thể đã có sẵn.
