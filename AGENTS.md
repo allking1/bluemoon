@@ -53,3 +53,37 @@ Luồng: **Controller -> Service -> Repository -> Database**. Package theo nghi�
 - Test theo hành vi/rủi ro; không tắt/xóa test để làm xanh. Báo lệnh, kết quả thật và phần chưa kiểm chứng; kiểm tra bắt buộc bị chặn thì chưa Done.
 - Theo [CONTRIBUTING.md](CONTRIBUTING.md); giữ việc người khác. Không phá working tree/viết lại lịch sử dùng chung; commit/push/merge/deploy chỉ trong quyền đã giao.
 - Cập nhật đúng nguồn: nghiệp vụ ở `domain.md`, kỹ thuật ở `architecture.md`, trạng thái ở `backlog.md`. Bàn giao ngắn: thay đổi, bằng chứng kiểm chứng, phần còn mở; không nhận đã triển khai vì tài liệu mô tả nó.
+
+## 7. Ranh giới module và file dùng chung
+
+Chi tiết và lý do: [architecture.md mục 3.1](docs/architecture.md#31-ranh-giới-module-tầng-package-api-và-shared), [conventions.md mục 8–9](docs/conventions.md).
+
+- Tầng từ thấp đến cao: `shared` → `identity` + `security` → `property` → `residency` → `billing` → `contribution` → `collection` → `reporting`. Chỉ import module ở tầng thấp hơn, không import ngang tầng hay lên trên. `config` chỉ chứa cấu hình kỹ thuật, module nghiệp vụ không import nó.
+- Module khác chỉ được dùng: `shared`, `security.CurrentAccount` và package `<module>.api`. **Cấm** import `entity`, `repository`, `dto` hoặc `service` nội bộ của module khác.
+- Cần hàm mới của module khác: người sở hữu thêm vào `<module>.api` trước. Không tự thêm hàm vào package của module khác.
+- Không thêm handler vào `GlobalExceptionHandler`, không thêm quyền vào `SecurityConfig`, không tạo `PageResponse`, exception hoặc hàm kiểm tra quyền riêng trong module. Dùng bản dùng chung; chưa có thì báo người sở hữu `shared`.
+- `shared`/`security` chỉ được thêm, không đổi hay xóa chữ ký đang dùng.
+
+## 8. Khi AI làm việc trong repo này
+
+Áp dụng cho mọi AI agent (Claude, Codex, Copilot, Gemini, Cursor…).
+
+- **Trước khi sửa file:** xác định người dùng phụ trách module nào (bảng ở `docs/conventions.md` mục 8). Nếu chưa rõ, hỏi một lần trước khi sửa code.
+- Chỉ sửa file thuộc phần người dùng phụ trách và các file "ai cần thì sửa" trong bảng. Với file không thuộc phần đó, gồm cả file dùng chung (`shared/`, `security/`, `config/`, `src/test/resources/application.yaml`, `pom.xml`, file luật như file này): **không tự sửa**. Dừng lại và viết đề xuất (file, chữ ký hàm, lý do) để người dùng gửi người sở hữu. Chỉ sửa khi người dùng xác nhận người sở hữu đã đồng ý.
+- Không reformat, đổi khoảng trắng, sắp lại import hoặc đổi tên ở file không thuộc nhiệm vụ.
+- Migration mới: đọc danh sách file trong `src/main/resources/db/migration/` trên nhánh hiện tại, lấy số lớn nhất cộng 1. Không sửa migration đã merge vào `main` hoặc đã áp dụng DB dùng chung (mục 4). Migration chưa merge chỉ sửa khi người sở hữu module đó yêu cầu; nhắc người dùng báo nhóm tạo lại `bluemoon_test` vì checksum đổi.
+- Git: không commit, push, merge, rebase, stash hoặc đổi nhánh nếu người dùng chưa yêu cầu. Khi được yêu cầu commit: một commit chỉ đụng một module, message `<type>(<module>): ...`, không `git add -A`. Theo quy trình nhánh ở `docs/conventions.md` mục 10.
+- Không ghi đã test thành công nếu chưa chạy test thật và đọc kết quả.
+
+**Tài liệu: chỉ đọc khi việc đang làm cần tới.**
+
+| Cần biết | Đọc |
+|---|---|
+| Quy ước nhóm: test, lỗi API, migration, ngày giờ, quyền, ai sửa file nào, nhánh tích hợp | `docs/conventions.md` |
+| Tầng, ranh giới module, `shared` | `docs/architecture.md` mục 3.1 |
+| Luật nghiệp vụ L-x, điểm mở O-x, role | `docs/domain.md` |
+| Item và acceptance từng BM | `docs/backlog.md` (chỉ mục BM liên quan) |
+| Test, Definition of Done | `docs/testing.md` |
+| Contract API từng module | `docs/api/<module>.md` |
+| Schema tham khảo (chưa duyệt) | `database/schema_draft.sql` |
+| Lệnh chạy | Windows `.\mvnw.cmd verify`, Linux/macOS `./mvnw verify`; cần JDK 25 và MySQL test (`TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD`) |
