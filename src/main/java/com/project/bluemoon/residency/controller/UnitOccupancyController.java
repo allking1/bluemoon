@@ -1,6 +1,7 @@
 package com.project.bluemoon.residency.controller;
 
-import com.project.bluemoon.residency.dto.response.OccupancyPageResponse;
+import com.project.bluemoon.property.dto.response.PageResponse;
+import com.project.bluemoon.residency.dto.response.OccupancyResponse;
 import com.project.bluemoon.residency.service.HouseholdOccupancyService;
 import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -21,7 +22,7 @@ public class UnitOccupancyController {
     }
 
     @GetMapping
-    public ResponseEntity<OccupancyPageResponse> list(@PathVariable long unitId,
+    public ResponseEntity<PageResponse<OccupancyResponse>> list(@PathVariable long unitId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate effectiveOn,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(service.listForUnit(unitId, effectiveOn, page, size));

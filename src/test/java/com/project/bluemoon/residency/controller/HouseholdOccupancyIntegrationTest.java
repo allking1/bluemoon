@@ -69,6 +69,7 @@ class HouseholdOccupancyIntegrationTest {
 
     private MockMvc mvc;
     private String managerToken;
+    private String accountantToken;
     private String userToken;
     private long managerId;
 
@@ -77,18 +78,25 @@ class HouseholdOccupancyIntegrationTest {
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilter(springSecurityFilterChain).build();
         clean();
         AppRole managerRole = roles.save(new AppRole(RoleCode.MANAGER, "Manager"));
+        AppRole accountantRole = roles.save(new AppRole(RoleCode.ACCOUNTANT, "Accountant"));
         AppRole userRole = roles.save(new AppRole(RoleCode.USER, "User"));
         UserAccount manager = new UserAccount("occupancy_manager", passwordEncoder.encode("password"),
                 AccountStatus.ACTIVE);
         manager.setPerson(persons.save(new Person("Manager")));
         manager.addRole(managerRole, null);
         managerId = accounts.save(manager).getId();
+        UserAccount accountant = new UserAccount("occupancy_accountant", passwordEncoder.encode("password"),
+                AccountStatus.ACTIVE);
+        accountant.setPerson(persons.save(new Person("Accountant")));
+        accountant.addRole(accountantRole, null);
+        accounts.save(accountant);
         UserAccount user = new UserAccount("occupancy_user", passwordEncoder.encode("password"),
                 AccountStatus.ACTIVE);
         user.setPerson(persons.save(new Person("User")));
         user.addRole(userRole, null);
         accounts.save(user);
         managerToken = login("occupancy_manager");
+        accountantToken = login("occupancy_accountant");
         userToken = login("occupancy_user");
     }
 
@@ -209,6 +217,28 @@ class HouseholdOccupancyIntegrationTest {
         moveIn(household, apartment, "2022-01-01")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode", is("HOUSEHOLD_OCCUPANCY_OVERLAP")));
+
+        mvc.perform(get("/api/v1/households/{id}/occupancies", household)
+                        .header("Authorization", "Bearer " + accountantToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)));
+        mvc.perform(get("/api/v1/units/{id}/occupancies", apartment)
+                        .header("Authorization", "Bearer " + accountantToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)));
+        mvc.perform(get("/api/v1/households/{id}/occupancy-changes", household)
+                        .header("Authorization", "Bearer " + accountantToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)));
+
+        mvc.perform(post("/api/v1/households/{id}/occupancies", household)
+                        .header("Authorization", "Bearer " + accountantToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new MoveInRequest(apartment, LocalDate.of(2022, 1, 1)))))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/households/{id}/occupancies", household)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
     }
 
     private long createHousehold(String code, LocalDate from) throws Exception {

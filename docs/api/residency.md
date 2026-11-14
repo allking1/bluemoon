@@ -36,8 +36,9 @@
 
 ## Xem hộ và thành viên
 
-- **Quyền:** account `ACTIVE` có role `MANAGER` cho cả hai API; quyền lấy từ access token.
-- **`GET /api/v1/households/{householdId}`:** trả `200` với cấu trúc `HouseholdResponse` như khi tạo hộ. Các trường `headMembershipId`, `headPersonId`, `validFrom` mô tả HEAD có hiệu lực hôm nay theo `Asia/Ho_Chi_Minh`; nếu hộ chưa bắt đầu, trả HEAD sắp có hiệu lực đầu tiên. `closedOn` là `null` khi ACTIVE; hộ CLOSED từ dữ liệu V6 cũ có thể chưa biết ngày đóng nên cũng là `null`. `404` nếu không có hộ.
+- **Quyền:** account `ACTIVE` có role `MANAGER` hoặc `ACCOUNTANT` cho các API đọc (`GET`); quyền lấy từ access token.
+- **`GET /api/v1/households?householdCode=&status=&page=0&size=20`:** tìm kiếm/liệt kê danh sách hộ theo mã hộ (không phân biệt hoa thường, chứa chuỗi, bỏ khoảng trắng đầu/cuối) và trạng thái (`ACTIVE`/`CLOSED`), sắp theo `householdId` tăng dần. `page` từ 0, `size` từ 1 đến 100; mặc định 20. Response `200` là trang `items` (`HouseholdResponse`) cùng `page`, `size`, `totalElements`, `totalPages`. `page`/`size` ngoài giới hạn trả `422 INVALID_PAGE`; chưa xác thực trả `401`; không phải `MANAGER`/`ACCOUNTANT` trả `403`.
+- **`GET /api/v1/households/{householdId}`:** trả `200` với cấu trúc `HouseholdResponse` như khi tạo hộ. Các trường `headMembershipId`, `headPersonId`, `validFrom` mô tả HEAD có hiệu lực hôm nay theo `Asia/Ho_Chi_Minh`; nếu hộ chưa bắt đầu, trả HEAD sắp có hiệu lực đầu tiên. `closedOn` là `null` khi ACTIVE; hộ CLOSED có ngày đóng cụ thể. `404` nếu không có hộ.
 - **`GET /api/v1/households/{householdId}/memberships?page=0&size=20`:** trả lịch sử membership của hộ, sắp theo `validFrom` rồi `membershipId` tăng dần. `page` từ 0, `size` từ 1 đến 100; mặc định 20. Response `200`:
 
 ```json
@@ -48,6 +49,7 @@
       "householdId": 7,
       "personId": 15,
       "role": "HEAD",
+      "relationshipToHead": null,
       "validFrom": "2026-11-11",
       "validTo": null,
       "recordedAt": "2026-11-11T08:00:00Z"
@@ -60,7 +62,7 @@
 }
 ```
 
-Danh sách chỉ trả ID Person, không nhân bản hồ sơ Identity. Hộ không tồn tại trả `404`; `page`/`size` ngoài giới hạn trả `422 INVALID_PAGE`. Cả hai API trả `401` khi chưa xác thực và `403` khi account không ACTIVE hoặc thiếu `MANAGER`.
+Danh sách chỉ trả ID Person, không nhân bản hồ sơ Identity. Hộ không tồn tại trả `404`; `page`/`size` ngoài giới hạn trả `422 INVALID_PAGE`. Tất cả các API đọc trả `401` khi chưa xác thực và `403` khi account không ACTIVE hoặc không có role `MANAGER`/`ACCOUNTANT`.
 
 ## Thêm thành viên vào hộ
 
@@ -71,14 +73,15 @@ Danh sách chỉ trả ID Person, không nhân bản hồ sơ Identity. Hộ kh�
 ```json
 {
   "personId": 18,
-  "validFrom": "2026-12-01"
+  "validFrom": "2026-12-01",
+  "relationshipToHead": "Vợ"
 }
 ```
 
-`personId` phải dương và tham chiếu Person hiện có. `validFrom` được phép là ngày quá khứ hoặc tương lai, nhưng không được trước `validFrom` của chủ hộ đầu tiên; bằng ngày chủ hộ được phép. API tạo membership `MEMBER` đang mở (`validTo = null`). Hộ phải ở trạng thái `ACTIVE` và có chủ hộ đang mở. Một Person không được có khoảng membership hộ chính chồng lấn; không thể thêm lại chính chủ hộ như một thành viên. Trường quan hệ với chủ hộ chưa được đưa vào API trong lát cắt này.
+`personId` phải dương và tham chiếu Person hiện có. `validFrom` được phép là ngày quá khứ hoặc tương lai, nhưng không được trước `validFrom` của chủ hộ đầu tiên; bằng ngày chủ hộ được phép. `relationshipToHead` là tùy chọn, tối đa 100 ký tự; chuỗi rỗng/khoảng trắng được chuẩn hóa thành `null`. API tạo membership `MEMBER` đang mở (`validTo = null`). Hộ phải ở trạng thái `ACTIVE` và có chủ hộ đang mở. Một Person không được có khoảng membership hộ chính chồng lấn; không thể thêm lại chính chủ hộ như một thành viên.
 
-- **Response `201 Created`:** một `MembershipResponse` như phần tử trong danh sách phía trên, với `role = MEMBER`.
-- **Lỗi:** `400` khi body sai định dạng/validation; `401/403` theo quyền; `404` khi hộ hoặc Person không tồn tại; `409 HOUSEHOLD_CLOSED` khi hộ đã đóng; `409 HOUSEHOLD_HEAD_MISSING` khi hộ không có chủ hộ đang mở; `409 MEMBER_BEFORE_HEAD` khi ngày bắt đầu thành viên trước ngày chủ hộ; `409 PERSON_MEMBERSHIP_OVERLAP` khi Person đã có quan hệ hộ chính chồng lấn; `409 HOUSEHOLD_CONSTRAINT` khi DB phát hiện xung đột đồng thời.
+- **Response `201 Created`:** một `HouseholdMembershipResponse` như phần tử trong danh sách phía trên, với `role = MEMBER` và `relationshipToHead` đã chuẩn hóa.
+- **Lỗi:** `400` khi body sai định dạng/validation; `401/403` theo quyền; `404` khi hộ hoặc Person không tồn tại; `409 HOUSEHOLD_CLOSED` khi hộ đã đóng; `409 HOUSEHOLD_HEAD_MISSING` khi hộ không có chủ hộ đang mở; `409 MEMBER_BEFORE_HEAD` khi ngày bắt đầu thành viên trước ngày chủ hộ; `409 PERSON_MEMBERSHIP_OVERLAP` khi Person đã có quan hệ hộ chính chồng lấn; `409 HOUSEHOLD_CONSTRAINT` khi DB phát hiện xung đột đồng thời. Thông báo lỗi nghiệp vụ (`detail`) trả về bằng tiếng Anh; frontend dịch theo mã lỗi.
 
 ## Rời thành viên
 
@@ -108,19 +111,17 @@ Các API Residency của BM-008 chưa gắn hộ với căn; phần nơi ở thu
 
 ## Hủy lịch chưa đến ngày hiệu lực
 
-Chỉ account `ACTIVE` có role `MANAGER` được hủy. Ngày hiệu lực đã ghi phải **sau hôm nay** theo `Asia/Ho_Chi_Minh`; sự kiện đã có hiệu lực hoặc đã hủy không được hủy lần nữa. Hủy giữ dấu vết người/thời điểm đặt lịch và người/thời điểm hủy trong lịch sử thay đổi. Các bản ghi vai trò được lên lịch nhưng chưa từng có hiệu lực sẽ được gỡ khỏi lịch sử membership sau khi hủy; sự kiện hủy vẫn được giữ.
+Chỉ account `ACTIVE` có role `MANAGER` được hủy; `GET /changes` cho phép account `ACTIVE` có role `MANAGER` hoặc `ACCOUNTANT`. Ngày hiệu lực đã ghi phải **sau hôm nay** theo `Asia/Ho_Chi_Minh`; sự kiện đã có hiệu lực hoặc đã hủy không được hủy lần nữa. Hủy giữ dấu vết người/thời điểm đặt lịch và người/thời điểm hủy trong lịch sử thay đổi. Các bản ghi vai trò được lên lịch nhưng chưa từng có hiệu lực sẽ được gỡ khỏi lịch sử membership sau khi hủy; sự kiện hủy vẫn được giữ.
 
 - **`POST /api/v1/households/{householdId}/memberships/{membershipId}/leave/cancel`:** không có body; hủy lịch rời của MEMBER được chỉ định và khôi phục membership đang mở. Nếu Person đã có một khoảng membership khác giao với khoảng được khôi phục, trả `409 CANCELLATION_CONFLICTS_MEMBERSHIP`.
 - **`POST /api/v1/households/{householdId}/head-transfers/{newHeadMembershipId}/cancel`:** không có body; hủy lịch đổi chủ hộ được nhận diện bằng membership `HEAD` mới trong lịch sử. Chỉ hủy lần đổi **cuối cùng** nếu có nhiều lần đổi đã đặt; các thay đổi phụ thuộc (ví dụ lịch rời của chủ cũ sau ngày đổi) phải được hủy trước. Hệ thống khôi phục hai membership gốc trong một transaction.
 - **`GET /api/v1/households/{householdId}/changes?page=0&size=20`:** lịch sử đặt/hủy lịch, sắp theo `recordedAt`, `changeId` tăng dần; `page` từ 0, `size` từ 1 đến 100. Response `200` là trang `items` cùng `page`, `size`, `totalElements`, `totalPages`. Mỗi item gồm `changeId`, `householdId`, `type` (`LEAVE`/`HEAD_TRANSFER`), `effectiveOn`, `sourceMembershipId`, `targetMembershipId`, `sourcePersonId`, `targetPersonId` (hai trường target là `null` cho LEAVE), `recordedByAccountId`, `recordedAt`, `cancelledByAccountId`, `cancelledAt` (hai trường cuối `null` nếu chưa hủy). Hộ không tồn tại trả `404`; `page`/`size` ngoài giới hạn trả `422 INVALID_PAGE`; chưa xác thực/không đủ quyền trả `401/403`.
 
-Hai API hủy trả `200` với item lịch sử vừa hủy. `400` nếu request sai định dạng; `401/403` theo quyền; `404` nếu hộ hoặc membership không thuộc hộ; `409 HOUSEHOLD_CLOSED`, `CANCELLATION_NOT_SCHEDULED`, `CANCELLATION_ALREADY_EFFECTIVE`, `CANCELLATION_DEPENDENCY`, `CANCELLATION_CONFLICTS_MEMBERSHIP` hoặc `HOUSEHOLD_CONSTRAINT` theo tình huống. Chỉ hủy lịch được tạo qua API BM-008 có đủ metadata; dữ liệu cũ thiếu metadata không được tự suy diễn người/thời điểm đặt lịch.
-
-Các lịch V7 có đủ metadata vẫn hủy được; khi hủy, hệ thống tạo sự kiện lịch sử từ metadata gốc rồi ghi thêm người/thời điểm hủy. Trước khi hủy, lịch V7 cũ chưa có trong `GET /changes` vì V7 chưa lưu sự kiện riêng; lịch vai trò vẫn xem tại `GET /memberships`.
+Hai API hủy trả `200` với item lịch sử vừa hủy. `400` nếu request sai định dạng; `401/403` theo quyền; `404` nếu hộ hoặc membership không thuộc hộ; `409 HOUSEHOLD_CLOSED`, `CANCELLATION_NOT_SCHEDULED`, `CANCELLATION_ALREADY_EFFECTIVE`, `CANCELLATION_DEPENDENCY`, `CANCELLATION_CONFLICTS_MEMBERSHIP` hoặc `HOUSEHOLD_CONSTRAINT` theo tình huống. Chỉ hủy lịch được tạo qua API BM-008 có đủ sự kiện lịch sử trong `household_change`.
 
 ## BM-009 — Căn ở chính của hộ
 
-Các API dưới đây chỉ dành cho account `ACTIVE` có role `MANAGER`. Actor lấy từ token. Cư trú là quan hệ giữa **hộ** và **căn**, không suy ra từ sở hữu hay từng account. Chỉ căn `APARTMENT`/`PENTHOUSE` đang `ACTIVE` được nhận hộ; `KIOSK` bị từ chối. Một hộ tối đa một căn ở chính và một căn tối đa một hộ chính tại mỗi ngày. Khoảng ngày là `[validFrom, validTo)`, `validTo = null` nghĩa là chưa có ngày rời. Ngày hiệu lực có thể ở quá khứ hoặc tương lai. Mọi thay đổi phải sau ngày bắt đầu chủ hộ đầu tiên; hộ `CLOSED` không nhận thay đổi mới.
+Các API ghi (`POST`) dưới đây chỉ dành cho account `ACTIVE` có role `MANAGER`; các API đọc (`GET`) cho phép account `ACTIVE` có role `MANAGER` hoặc `ACCOUNTANT`. Actor lấy từ token. Cư trú là quan hệ giữa **hộ** và **căn**, không suy ra từ sở hữu hay từng account. Chỉ căn `APARTMENT`/`PENTHOUSE` đang `ACTIVE` được nhận hộ; `KIOSK` bị từ chối. Một hộ tối đa một căn ở chính và một căn tối đa một hộ chính tại mỗi ngày. Khoảng ngày là `[validFrom, validTo)`, `validTo = null` nghĩa là chưa có ngày rời. Ngày hiệu lực có thể ở quá khứ hoặc tương lai. Mọi thay đổi phải sau ngày bắt đầu chủ hộ đầu tiên; hộ `CLOSED` không nhận thay đổi mới.
 
 ### Nhận căn, chuyển căn, rời căn
 

@@ -55,7 +55,6 @@ public class Household {
         this.code = code;
         this.status = HouseholdStatus.ACTIVE;
         this.createdByAccountId = createdByAccountId;
-        this.version = 0L;
         this.createdAt = createdAt;
     }
 

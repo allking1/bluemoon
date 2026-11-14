@@ -101,11 +101,21 @@ public class HouseholdMembership {
             LocalDate validFrom,
             Long recordedByAccountId,
             Instant recordedAt) {
+        return createMember(household, personId, null, validFrom, recordedByAccountId, recordedAt);
+    }
+
+    public static HouseholdMembership createMember(
+            Household household,
+            Long personId,
+            String relationshipToHead,
+            LocalDate validFrom,
+            Long recordedByAccountId,
+            Instant recordedAt) {
         return new HouseholdMembership(
                 household,
                 personId,
                 MemberRole.MEMBER,
-                null,
+                relationshipToHead,
                 validFrom,
                 recordedByAccountId,
                 recordedAt);

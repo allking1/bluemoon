@@ -1,3 +1,8 @@
+-- Migration: V7__create_household_occupancy.sql
+-- Module: residency (BM-009)
+-- Nội dung: tạo bảng household_occupancy, household_occupancy_change
+-- Phụ thuộc: V1 (user_account), V4 (unit), V6 (household)
+
 CREATE TABLE household_occupancy (
     occupancy_id BIGINT NOT NULL AUTO_INCREMENT,
     household_id BIGINT NOT NULL,

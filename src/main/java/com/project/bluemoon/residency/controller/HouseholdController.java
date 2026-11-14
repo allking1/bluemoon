@@ -1,15 +1,15 @@
 package com.project.bluemoon.residency.controller;
 
+import com.project.bluemoon.property.dto.response.PageResponse;
 import com.project.bluemoon.residency.dto.request.AddHouseholdMemberRequest;
 import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
 import com.project.bluemoon.residency.dto.request.CloseHouseholdRequest;
 import com.project.bluemoon.residency.dto.request.LeaveHouseholdMemberRequest;
 import com.project.bluemoon.residency.dto.request.TransferHouseholdHeadRequest;
-import com.project.bluemoon.residency.dto.response.HouseholdMembershipPageResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdMembershipResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdResponse;
-import com.project.bluemoon.residency.dto.response.HouseholdChangePageResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdChangeResponse;
+import com.project.bluemoon.residency.entity.HouseholdStatus;
 import com.project.bluemoon.residency.service.HouseholdService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -37,13 +37,22 @@ public class HouseholdController {
         return ResponseEntity.status(HttpStatus.CREATED).body(householdService.create(request));
     }
 
+    @GetMapping
+    public ResponseEntity<PageResponse<HouseholdResponse>> list(
+            @RequestParam(required = false) String householdCode,
+            @RequestParam(required = false) HouseholdStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(householdService.search(householdCode, status, page, size));
+    }
+
     @GetMapping("/{householdId}")
     public ResponseEntity<HouseholdResponse> get(@PathVariable long householdId) {
         return ResponseEntity.ok(householdService.get(householdId));
     }
 
     @GetMapping("/{householdId}/memberships")
-    public ResponseEntity<HouseholdMembershipPageResponse> listMemberships(
+    public ResponseEntity<PageResponse<HouseholdMembershipResponse>> listMemberships(
             @PathVariable long householdId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
@@ -51,7 +60,7 @@ public class HouseholdController {
     }
 
     @GetMapping("/{householdId}/changes")
-    public ResponseEntity<HouseholdChangePageResponse> listChanges(
+    public ResponseEntity<PageResponse<HouseholdChangeResponse>> listChanges(
             @PathVariable long householdId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {

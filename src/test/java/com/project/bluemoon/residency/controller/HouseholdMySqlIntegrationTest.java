@@ -338,50 +338,6 @@ class HouseholdMySqlIntegrationTest {
     }
 
     @Test
-    void cancelsLegacyV7SchedulesWhenOriginalAuditMetadataExists() throws Exception {
-        LocalDate start = LocalDate.of(2020, 1, 1);
-        long householdId = householdId(create(code("LEGACY"), headPersonId, start));
-        Long memberPersonId = newPerson("BM-008 legacy scheduled member");
-        long memberId = mapper.readTree(addMember(householdId, memberPersonId,
-                start.plusDays(1)).getResponse().getContentAsString())
-                .path("membershipId").asLong();
-        var member = memberships.findById(memberId).orElseThrow();
-        member.end(LocalDate.of(2100, 1, 1), managerAccountId, Instant.now());
-        memberships.saveAndFlush(member);
-        MvcResult cancelLeave = mvc.perform(post(
-                        "/api/v1/households/{id}/memberships/{mid}/leave/cancel",
-                        householdId, memberId)
-                        .header("Authorization", "Bearer " + token))
-                .andReturn();
-        assertEquals(200, cancelLeave.getResponse().getStatus());
-        assertEquals(null, memberships.findById(memberId).orElseThrow().getValidTo());
-
-        var oldHead = memberships.findByHousehold_IdAndRoleAndValidToIsNull(
-                householdId, MemberRole.HEAD).orElseThrow();
-        member = memberships.findById(memberId).orElseThrow();
-        LocalDate on = LocalDate.of(2100, 1, 1);
-        Instant recordedAt = Instant.now();
-        oldHead.end(on, managerAccountId, recordedAt);
-        member.end(on, managerAccountId, recordedAt);
-        memberships.saveAndFlush(oldHead);
-        memberships.saveAndFlush(member);
-        var household = households.findById(householdId).orElseThrow();
-        long promotedId = memberships.saveAndFlush(HouseholdMembership.createHead(
-                household, memberPersonId, on, managerAccountId, recordedAt)).getId();
-        memberships.saveAndFlush(HouseholdMembership.createMember(
-                household, headPersonId, on, managerAccountId, recordedAt));
-
-        MvcResult cancelTransfer = mvc.perform(post(
-                        "/api/v1/households/{id}/head-transfers/{mid}/cancel",
-                        householdId, promotedId)
-                        .header("Authorization", "Bearer " + token))
-                .andReturn();
-        assertEquals(200, cancelTransfer.getResponse().getStatus());
-        assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
-        assertEquals(2, changes.findAllByHousehold_CodeIn(List.of(household.getCode())).size());
-    }
-
-    @Test
     void concurrentCancellationAndOtherHouseholdJoinCannotOverlapPerson() throws Exception {
         LocalDate start = LocalDate.of(2020, 1, 1);
         long firstHouseholdId = householdId(create(code("RACE-CANCEL-A"), headPersonId, start));

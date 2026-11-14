@@ -9,6 +9,7 @@ public record HouseholdMembershipResponse(
         Long householdId,
         Long personId,
         MemberRole role,
+        String relationshipToHead,
         LocalDate validFrom,
         LocalDate validTo,
         Instant recordedAt) {

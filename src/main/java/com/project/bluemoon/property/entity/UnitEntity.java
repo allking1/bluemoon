@@ -15,7 +15,7 @@ import java.time.Instant;
 @Entity
 @Table(name = "unit")
 public class UnitEntity {
-    @Id
+    @Id 
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "unit_id")
     private Long id;
@@ -29,7 +29,7 @@ public class UnitEntity {
     @Enumerated(EnumType.STRING)
     @Column(name = "unit_type", nullable = false, length = 20)
     private UnitType unitType;
-
+    
     @Column(name = "billable_area_m2", precision = 12, scale = 2)
     private BigDecimal billableAreaM2;
 
@@ -88,7 +88,7 @@ public class UnitEntity {
         this.unitCode = normalizedCode;
         this.floorNumber = floorNumber;
     }
-
+    
     public Long getId() { return id; }
     public String getUnitCode() { return unitCode; }
     public Short getFloorNumber() { return floorNumber; }

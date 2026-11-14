@@ -64,6 +64,7 @@ class HouseholdControllerIntegrationTest {
 
     private MockMvc mvc;
     private String managerToken;
+    private String accountantToken;
     private String userToken;
     private Long headPersonId;
 
@@ -81,8 +82,10 @@ class HouseholdControllerIntegrationTest {
         roles.deleteAll();
 
         AppRole managerRole = roles.save(new AppRole(RoleCode.MANAGER, "Ban quản lý"));
+        AppRole accountantRole = roles.save(new AppRole(RoleCode.ACCOUNTANT, "Kế toán"));
         AppRole userRole = roles.save(new AppRole(RoleCode.USER, "Cư dân"));
         Person managerPerson = persons.save(new Person("Manager"));
+        Person accountantPerson = persons.save(new Person("Accountant"));
         Person userPerson = persons.save(new Person("User"));
         headPersonId = persons.save(new Person("Head")).getId();
 
@@ -91,12 +94,18 @@ class HouseholdControllerIntegrationTest {
         manager.addRole(managerRole, null);
         accounts.save(manager);
 
+        UserAccount accountant = new UserAccount("residency_accountant", passwordEncoder.encode("password"), AccountStatus.ACTIVE);
+        accountant.setPerson(accountantPerson);
+        accountant.addRole(accountantRole, null);
+        accounts.save(accountant);
+
         UserAccount user = new UserAccount("residency_user", passwordEncoder.encode("password"), AccountStatus.ACTIVE);
         user.setPerson(userPerson);
         user.addRole(userRole, null);
         accounts.save(user);
 
         managerToken = login("residency_manager");
+        accountantToken = login("residency_accountant");
         userToken = login("residency_user");
     }
 
@@ -175,7 +184,7 @@ class HouseholdControllerIntegrationTest {
                         .header("Authorization", "Bearer " + managerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"householdCode\":\"H-001\",\"headPersonId\":" + headPersonId
-                                + ",\"validFrom\":\"wrong-date\"}"))
+                                + ",\"validFrom\":null}"))
                 .andExpect(status().isBadRequest());
         assertEquals(0, households.count());
     }
@@ -287,7 +296,7 @@ class HouseholdControllerIntegrationTest {
         mvc.perform(post("/api/v1/households/{id}/memberships", householdId)
                         .header("Authorization", "Bearer " + managerToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"personId\":1,\"validFrom\":\"wrong-date\"}"))
+                        .content("{\"personId\":1,\"validFrom\":null}"))
                 .andExpect(status().isBadRequest());
         addMember(householdId, memberId, LocalDate.of(2026, 11, 10), managerToken)
                 .andExpect(status().isConflict())
@@ -558,6 +567,78 @@ class HouseholdControllerIntegrationTest {
         cancelTransfer(householdId, firstPromotedId, managerToken)
                 .andExpect(status().isOk());
         assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
+    }
+
+    @Test
+    void searchesHouseholdsSavesRelationshipToHeadAndGrantsAccountantReadOnlyAccess() throws Exception {
+        long activeId = createdHouseholdId("H-ALPHA-1", headPersonId, LocalDate.of(2020, 1, 1));
+        Long secondHeadId = persons.save(new Person("Second Head")).getId();
+        long closedId = createdHouseholdId("H-BETA-2", secondHeadId, LocalDate.of(2020, 1, 1));
+        close(closedId, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), managerToken)
+                .andExpect(status().isOk());
+
+        Long spouseId = persons.save(new Person("Spouse Member")).getId();
+        mvc.perform(post("/api/v1/households/{id}/memberships", activeId)
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AddHouseholdMemberRequest(
+                                spouseId, LocalDate.of(2021, 1, 1), "  Vợ  "))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.relationshipToHead", is("Vợ")));
+
+        mvc.perform(get("/api/v1/households")
+                        .param("householdCode", "alpha")
+                        .param("status", "ACTIVE")
+                        .header("Authorization", "Bearer " + accountantToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.items[0].householdId", is((int) activeId)))
+                .andExpect(jsonPath("$.items[0].householdCode", is("H-ALPHA-1")));
+
+        mvc.perform(get("/api/v1/households")
+                        .param("status", "CLOSED")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.items[0].householdId", is((int) closedId)));
+
+        mvc.perform(get("/api/v1/households")
+                        .param("page", "-1")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errorCode", is("INVALID_PAGE")));
+
+        mvc.perform(get("/api/v1/households/{id}", activeId)
+                        .header("Authorization", "Bearer " + accountantToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.householdCode", is("H-ALPHA-1")));
+
+        mvc.perform(get("/api/v1/households/{id}/memberships", activeId)
+                        .header("Authorization", "Bearer " + accountantToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(2)))
+                .andExpect(jsonPath("$.items[1].relationshipToHead", is("Vợ")));
+
+        mvc.perform(get("/api/v1/households/{id}/changes", activeId)
+                        .header("Authorization", "Bearer " + accountantToken))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/v1/households")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+
+        Long thirdHeadId = persons.save(new Person("Third Head")).getId();
+        mvc.perform(post("/api/v1/households")
+                        .header("Authorization", "Bearer " + accountantToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request("H-FORBID", thirdHeadId)))
+                .andExpect(status().isForbidden());
+
+        Long extraMemberId = persons.save(new Person("Extra Member")).getId();
+        addMember(activeId, extraMemberId, LocalDate.of(2022, 1, 1), accountantToken)
+                .andExpect(status().isForbidden());
+        close(activeId, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), accountantToken)
+                .andExpect(status().isForbidden());
     }
 
     private org.springframework.test.web.servlet.ResultActions cancelLeave(

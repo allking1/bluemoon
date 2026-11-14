@@ -241,7 +241,7 @@ public class AuthService {
         auditLogRepository.save(audit);
 
         if (response != null) clearRefreshCookie(response);
-
+        
         return new MessageResponse("Đã đăng xuất khỏi tất cả thiết bị");
     }
 

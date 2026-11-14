@@ -1,6 +1,7 @@
 package com.project.bluemoon.residency.service;
 
 import com.project.bluemoon.identity.entity.AccountStatus;
+import com.project.bluemoon.property.dto.response.PageResponse;
 import com.project.bluemoon.property.dto.response.UnitSummaryResponse;
 import com.project.bluemoon.property.entity.UnitStatus;
 import com.project.bluemoon.property.entity.UnitType;
@@ -8,9 +9,7 @@ import com.project.bluemoon.property.service.UnitService;
 import com.project.bluemoon.residency.dto.request.LeaveOccupancyRequest;
 import com.project.bluemoon.residency.dto.request.MoveInRequest;
 import com.project.bluemoon.residency.dto.request.TransferOccupancyRequest;
-import com.project.bluemoon.residency.dto.response.OccupancyChangePageResponse;
 import com.project.bluemoon.residency.dto.response.OccupancyChangeResponse;
-import com.project.bluemoon.residency.dto.response.OccupancyPageResponse;
 import com.project.bluemoon.residency.dto.response.OccupancyResponse;
 import com.project.bluemoon.residency.entity.Household;
 import com.project.bluemoon.residency.entity.HouseholdOccupancy;
@@ -31,6 +30,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -43,6 +43,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class HouseholdOccupancyService {
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final Set<String> MANAGER_AUTHORITIES = Set.of("ROLE_MANAGER");
+    private static final Set<String> VIEWER_AUTHORITIES = Set.of("ROLE_MANAGER", "ROLE_ACCOUNTANT");
 
     private final HouseholdRepository households;
     private final HouseholdMembershipRepository memberships;
@@ -68,13 +70,15 @@ public class HouseholdOccupancyService {
     public OccupancyResponse moveIn(long householdId, MoveInRequest request) {
         long actorId = requireManagerAccountId();
         Household household = activeHouseholdForUpdate(householdId);
-        UnitSummaryResponse unit = eligibleUnitForUpdate(request.unitId());
+        UnitSummaryResponse unit = eligibleUnitForRead(request.unitId());
         requireAfterHeadStart(householdId, request.validFrom());
         if (occupancies.householdOverlapsOpenEnd(householdId, request.validFrom())) {
-            throw new ConflictException("HOUSEHOLD_OCCUPANCY_OVERLAP", "Hộ đã có nơi ở trong khoảng này");
+            throw new ConflictException(
+                    "HOUSEHOLD_OCCUPANCY_OVERLAP", "Household already has an overlapping occupancy period");
         }
         if (occupancies.unitOverlapsOpenEnd(unit.id(), request.validFrom())) {
-            throw new ConflictException("UNIT_OCCUPANCY_OVERLAP", "Căn đã có hộ trong khoảng này");
+            throw new ConflictException(
+                    "UNIT_OCCUPANCY_OVERLAP", "Unit already has an overlapping occupancy period");
         }
         Instant now = clock.instant();
         try {
@@ -87,7 +91,8 @@ public class HouseholdOccupancyService {
             occupancies.flush();
             return toResponse(occupancy);
         } catch (DataIntegrityViolationException ex) {
-            throw new ConflictException("OCCUPANCY_CONSTRAINT", "Quan hệ cư trú xung đột với dữ liệu hiện có");
+            throw new ConflictException(
+                    "OCCUPANCY_CONSTRAINT", "Occupancy data conflicts with existing constraints");
         }
     }
 
@@ -96,17 +101,20 @@ public class HouseholdOccupancyService {
         long actorId = requireManagerAccountId();
         Household household = activeHouseholdForUpdate(householdId);
         HouseholdOccupancy source = occupancies.findByHousehold_IdAndValidToIsNull(householdId)
-                .orElseThrow(() -> new ConflictException("OCCUPANCY_NOT_OPEN", "Hộ chưa có căn đang mở"));
+                .orElseThrow(() -> new ConflictException(
+                        "OCCUPANCY_NOT_OPEN", "Household does not have an open occupancy"));
         LocalDate on = request.transferDate();
         if (!on.isAfter(source.getValidFrom())) {
-            throw new ConflictException("INVALID_OCCUPANCY_DATE", "Ngày chuyển phải sau ngày nhận căn cũ");
+            throw new ConflictException(
+                    "INVALID_OCCUPANCY_DATE", "Transfer date must be after previous occupancy start date");
         }
         if (source.getUnitId().equals(request.unitId())) {
-            throw new ConflictException("SAME_UNIT", "Căn mới phải khác căn cũ");
+            throw new ConflictException("SAME_UNIT", "Target unit must differ from current unit");
         }
-        UnitSummaryResponse targetUnit = eligibleUnitForUpdate(request.unitId());
+        UnitSummaryResponse targetUnit = eligibleUnitForRead(request.unitId());
         if (occupancies.unitOverlapsOpenEnd(targetUnit.id(), on)) {
-            throw new ConflictException("UNIT_OCCUPANCY_OVERLAP", "Căn mới đã có hộ trong khoảng này");
+            throw new ConflictException(
+                    "UNIT_OCCUPANCY_OVERLAP", "Target unit already has an overlapping occupancy period");
         }
         Instant now = clock.instant();
         try {
@@ -122,7 +130,8 @@ public class HouseholdOccupancyService {
             occupancies.flush();
             return toResponse(target);
         } catch (DataIntegrityViolationException ex) {
-            throw new ConflictException("OCCUPANCY_CONSTRAINT", "Quan hệ cư trú xung đột với dữ liệu hiện có");
+            throw new ConflictException(
+                    "OCCUPANCY_CONSTRAINT", "Occupancy data conflicts with existing constraints");
         }
     }
 
@@ -133,10 +142,11 @@ public class HouseholdOccupancyService {
         Household household = activeHouseholdForUpdate(householdId);
         HouseholdOccupancy occupancy = findOccupancy(householdId, occupancyId);
         if (occupancy.getValidTo() != null) {
-            throw new ConflictException("OCCUPANCY_NOT_OPEN", "Quan hệ cư trú đã kết thúc");
+            throw new ConflictException("OCCUPANCY_NOT_OPEN", "Occupancy has already ended");
         }
         if (!request.validTo().isAfter(occupancy.getValidFrom())) {
-            throw new ConflictException("INVALID_OCCUPANCY_DATE", "Ngày rời phải sau ngày nhận căn");
+            throw new ConflictException(
+                    "INVALID_OCCUPANCY_DATE", "Leave date must be after occupancy start date");
         }
         Instant now = clock.instant();
         occupancy.end(request.validTo(), actorId, now);
@@ -150,8 +160,8 @@ public class HouseholdOccupancyService {
     }
 
     @Transactional(readOnly = true)
-    public OccupancyPageResponse listForHousehold(long householdId, LocalDate on, int page, int size) {
-        requireManagerAccountId();
+    public PageResponse<OccupancyResponse> listForHousehold(long householdId, LocalDate on, int page, int size) {
+        requireViewerAccountId();
         requirePage(page, size);
         findHousehold(householdId);
         Page<HouseholdOccupancy> result = occupancies.pageForHousehold(householdId, on, pageRequest(page, size));
@@ -159,8 +169,8 @@ public class HouseholdOccupancyService {
     }
 
     @Transactional(readOnly = true)
-    public OccupancyPageResponse listForUnit(long unitId, LocalDate on, int page, int size) {
-        requireManagerAccountId();
+    public PageResponse<OccupancyResponse> listForUnit(long unitId, LocalDate on, int page, int size) {
+        requireViewerAccountId();
         requirePage(page, size);
         units.findSummary(unitId);
         Page<HouseholdOccupancy> result = occupancies.pageForUnit(unitId, on, pageRequest(page, size));
@@ -168,13 +178,13 @@ public class HouseholdOccupancyService {
     }
 
     @Transactional(readOnly = true)
-    public OccupancyChangePageResponse listChanges(long householdId, int page, int size) {
-        requireManagerAccountId();
+    public PageResponse<OccupancyChangeResponse> listChanges(long householdId, int page, int size) {
+        requireViewerAccountId();
         requirePage(page, size);
         findHousehold(householdId);
         Page<HouseholdOccupancyChange> result = changes.findByHousehold_Id(householdId,
                 PageRequest.of(page, size, Sort.by("recordedAt").ascending().and(Sort.by("id"))));
-        return new OccupancyChangePageResponse(result.getContent().stream().map(this::toChangeResponse).toList(),
+        return new PageResponse<>(result.getContent().stream().map(this::toChangeResponse).toList(),
                 result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
     }
 
@@ -183,12 +193,13 @@ public class HouseholdOccupancyService {
         long actorId = requireManagerAccountId();
         activeHouseholdForUpdate(householdId);
         HouseholdOccupancyChange change = changes.findByIdAndHousehold_Id(changeId, householdId)
-                .orElseThrow(() -> new ResourceNotFoundException("Lịch cư trú", "id", changeId));
+                .orElseThrow(() -> new ResourceNotFoundException("Occupancy change not found"));
         if (change.getCancelledAt() != null) {
-            throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "Lịch đã hủy");
+            throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "Occupancy change is already cancelled");
         }
         if (!change.getEffectiveOn().isAfter(LocalDate.now(clock.withZone(BUSINESS_ZONE)))) {
-            throw new ConflictException("CANCELLATION_ALREADY_EFFECTIVE", "Lịch đã có hiệu lực");
+            throw new ConflictException(
+                    "CANCELLATION_ALREADY_EFFECTIVE", "Scheduled occupancy change is already effective");
         }
         if (change.getType() == OccupancyChangeType.MOVE_IN) {
             cancelMoveIn(householdId, change);
@@ -214,33 +225,42 @@ public class HouseholdOccupancyService {
         HouseholdOccupancy source = findOccupancy(householdId, change.getSourceOccupancyId());
         requireUnchangedTarget(target, change);
         requireEndedByChange(source, change);
-        units.lockSummaryForOccupancy(source.getUnitId());
         occupancies.delete(target);
         occupancies.flush();
         requireNoOverlapForReopen(source);
-        source.reopen();
-        occupancies.flush();
+        reopenWithOverlapGuard(source);
     }
 
     private void cancelLeave(long householdId, HouseholdOccupancyChange change) {
         HouseholdOccupancy source = findOccupancy(householdId, change.getSourceOccupancyId());
         requireEndedByChange(source, change);
-        units.lockSummaryForOccupancy(source.getUnitId());
         requireNoOverlapForReopen(source);
-        source.reopen();
-        occupancies.flush();
+        reopenWithOverlapGuard(source);
+    }
+
+    private void reopenWithOverlapGuard(HouseholdOccupancy source) {
+        try {
+            source.reopen();
+            occupancies.flush();
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException(
+                    "OCCUPANCY_OVERLAP",
+                    "Cannot restore occupancy because it overlaps an existing occupancy period");
+        }
     }
 
     private void requireUnchangedTarget(HouseholdOccupancy target, HouseholdOccupancyChange change) {
         if (!change.getId().equals(target.getOriginChangeId()) || target.getValidTo() != null) {
-            throw new ConflictException("CANCELLATION_DEPENDENCY", "Cần hủy biến động cư trú sau trước");
+            throw new ConflictException(
+                    "CANCELLATION_DEPENDENCY", "Dependent occupancy changes must be cancelled first");
         }
     }
 
     private void requireEndedByChange(HouseholdOccupancy source, HouseholdOccupancyChange change) {
         if (!change.getId().equals(source.getEndedByChangeId())
                 || !change.getEffectiveOn().equals(source.getValidTo())) {
-            throw new ConflictException("CANCELLATION_DEPENDENCY", "Lịch cư trú đã thay đổi sau đó");
+            throw new ConflictException(
+                    "CANCELLATION_DEPENDENCY", "Occupancy history has changed since this event");
         }
     }
 
@@ -249,7 +269,9 @@ public class HouseholdOccupancyService {
                 source.getId(), source.getValidFrom())
                 || occupancies.unitOverlapsOpenEndExcept(source.getUnitId(),
                 source.getId(), source.getValidFrom())) {
-            throw new ConflictException("OCCUPANCY_OVERLAP", "Không thể khôi phục vì lịch cư trú chồng lấn");
+            throw new ConflictException(
+                    "OCCUPANCY_OVERLAP",
+                    "Cannot restore occupancy because it overlaps an existing occupancy period");
         }
     }
 
@@ -258,38 +280,40 @@ public class HouseholdOccupancyService {
                 .findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(householdId, MemberRole.HEAD)
                 .stream().findFirst()
                 .map(membership -> membership.getValidFrom())
-                .orElseThrow(() -> new ConflictException("HOUSEHOLD_HEAD_MISSING", "Hộ chưa có chủ hộ"));
+                .orElseThrow(() -> new ConflictException("HOUSEHOLD_HEAD_MISSING", "Household has no head membership"));
         if (on.isBefore(firstHeadStart)) {
-            throw new ConflictException("OCCUPANCY_BEFORE_HEAD", "Ngày nhận căn trước ngày bắt đầu hộ");
+            throw new ConflictException(
+                    "OCCUPANCY_BEFORE_HEAD", "Occupancy start date cannot be before household head start date");
         }
     }
 
-    private UnitSummaryResponse eligibleUnitForUpdate(long unitId) {
-        UnitSummaryResponse unit = units.lockSummaryForOccupancy(unitId);
+    private UnitSummaryResponse eligibleUnitForRead(long unitId) {
+        UnitSummaryResponse unit = units.findSummary(unitId);
         if (unit.status() != UnitStatus.ACTIVE
                 || (unit.unitType() != UnitType.APARTMENT && unit.unitType() != UnitType.PENTHOUSE)) {
-            throw new ConflictException("UNIT_NOT_RESIDENTIAL_ACTIVE", "Căn không phải căn ở đang hoạt động");
+            throw new ConflictException(
+                    "UNIT_NOT_RESIDENTIAL_ACTIVE", "Unit must be an active residential apartment or penthouse");
         }
         return unit;
     }
 
     private Household activeHouseholdForUpdate(long householdId) {
         Household household = households.findByIdForUpdate(householdId)
-                .orElseThrow(() -> new ResourceNotFoundException("Hộ", "id", householdId));
+                .orElseThrow(() -> new ResourceNotFoundException("Household not found"));
         if (household.getStatus() != HouseholdStatus.ACTIVE) {
-            throw new ConflictException("HOUSEHOLD_CLOSED", "Hộ đã đóng");
+            throw new ConflictException("HOUSEHOLD_CLOSED", "Household is already closed");
         }
         return household;
     }
 
     private Household findHousehold(long householdId) {
         return households.findById(householdId)
-                .orElseThrow(() -> new ResourceNotFoundException("Hộ", "id", householdId));
+                .orElseThrow(() -> new ResourceNotFoundException("Household not found"));
     }
 
     private HouseholdOccupancy findOccupancy(long householdId, long occupancyId) {
         return occupancies.findByIdAndHousehold_Id(occupancyId, householdId)
-                .orElseThrow(() -> new ResourceNotFoundException("Cư trú", "id", occupancyId));
+                .orElseThrow(() -> new ResourceNotFoundException("Household occupancy not found"));
     }
 
     private PageRequest pageRequest(int page, int size) {
@@ -298,12 +322,12 @@ public class HouseholdOccupancyService {
 
     private void requirePage(int page, int size) {
         if (page < 0 || size < 1 || size > 100) {
-            throw new BusinessException("INVALID_PAGE", "Page hoặc size không hợp lệ");
+            throw new BusinessException("INVALID_PAGE", "Page or size is invalid");
         }
     }
 
-    private OccupancyPageResponse toPage(Page<HouseholdOccupancy> result) {
-        return new OccupancyPageResponse(result.getContent().stream().map(this::toResponse).toList(),
+    private PageResponse<OccupancyResponse> toPage(Page<HouseholdOccupancy> result) {
+        return new PageResponse<>(result.getContent().stream().map(this::toResponse).toList(),
                 result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
     }
 
@@ -321,13 +345,24 @@ public class HouseholdOccupancyService {
     }
 
     private long requireManagerAccountId() {
+        return requireActiveAccountWithAnyAuthority(
+                MANAGER_AUTHORITIES, "Active MANAGER account required");
+    }
+
+    private long requireViewerAccountId() {
+        return requireActiveAccountWithAnyAuthority(
+                VIEWER_AUTHORITIES, "Active MANAGER or ACCOUNTANT account required");
+    }
+
+    private long requireActiveAccountWithAnyAuthority(
+            Set<String> allowedAuthorities, String deniedMessage) {
         UserPrincipal principal = SecurityUtils.getCurrentPrincipal().orElseThrow(
                 () -> new AuthenticationCredentialsNotFoundException("Authentication required"));
-        boolean manager = principal.getAuthorities().stream()
-                .anyMatch(authority -> "ROLE_MANAGER".equals(authority.getAuthority()));
-        if (principal.getStatus() != AccountStatus.ACTIVE || !manager
+        boolean matchedRole = principal.getAuthorities().stream()
+                .anyMatch(authority -> allowedAuthorities.contains(authority.getAuthority()));
+        if (principal.getStatus() != AccountStatus.ACTIVE || !matchedRole
                 || principal.getId() == null || principal.getId() <= 0) {
-            throw new AccessDeniedException("Active MANAGER account required");
+            throw new AccessDeniedException(deniedMessage);
         }
         return principal.getId();
     }

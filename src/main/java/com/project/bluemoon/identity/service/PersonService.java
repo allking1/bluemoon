@@ -99,14 +99,6 @@ public class PersonService {
         return mapToResponse(person);
     }
 
-    // Residency uses this public contract to serialize changes to one Person's
-    // household membership across different households.
-    @Transactional
-    public void lockForHouseholdMembership(Long personId) {
-        personRepository.findByIdForMembershipUpdate(personId)
-                .orElseThrow(() -> new ResourceNotFoundException("Hồ sơ cư dân", "id", personId));
-    }
-
     @Transactional(readOnly = true)
     public Page<PersonResponse> searchPersons(String fullName, String identityNumber, Pageable pageable) {
         if (StringUtils.hasText(fullName) && StringUtils.hasText(identityNumber)) {

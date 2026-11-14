@@ -64,12 +64,6 @@ public class UnitService {
         return toSummaryResponse(unit);
     }
 
-    /** Serializes occupancy writes targeting the same unit. Caller owns the transaction. */
-    @Transactional
-    public UnitSummaryResponse lockSummaryForOccupancy(long id) {
-        return toSummaryResponse(units.lockById(id).orElseThrow(() -> notFound(id)));
-    }
-
     @Transactional(readOnly = true)
     public UnitResponse get(long id) {
         actor.requireUnitViewerAccountId();

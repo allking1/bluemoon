@@ -1,11 +1,10 @@
 package com.project.bluemoon.residency.controller;
 
+import com.project.bluemoon.property.dto.response.PageResponse;
 import com.project.bluemoon.residency.dto.request.LeaveOccupancyRequest;
 import com.project.bluemoon.residency.dto.request.MoveInRequest;
 import com.project.bluemoon.residency.dto.request.TransferOccupancyRequest;
-import com.project.bluemoon.residency.dto.response.OccupancyChangePageResponse;
 import com.project.bluemoon.residency.dto.response.OccupancyChangeResponse;
-import com.project.bluemoon.residency.dto.response.OccupancyPageResponse;
 import com.project.bluemoon.residency.dto.response.OccupancyResponse;
 import com.project.bluemoon.residency.service.HouseholdOccupancyService;
 import jakarta.validation.Valid;
@@ -50,14 +49,14 @@ public class HouseholdOccupancyController {
     }
 
     @GetMapping("/occupancies")
-    public ResponseEntity<OccupancyPageResponse> list(@PathVariable long householdId,
+    public ResponseEntity<PageResponse<OccupancyResponse>> list(@PathVariable long householdId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate effectiveOn,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(service.listForHousehold(householdId, effectiveOn, page, size));
     }
 
     @GetMapping("/occupancy-changes")
-    public ResponseEntity<OccupancyChangePageResponse> changes(@PathVariable long householdId,
+    public ResponseEntity<PageResponse<OccupancyChangeResponse>> changes(@PathVariable long householdId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(service.listChanges(householdId, page, size));
     }

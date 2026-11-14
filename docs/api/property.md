@@ -154,7 +154,6 @@ Các module khác gọi trực tiếp qua public method của `UnitService` và 
 
 1. **`UnitService.findSummary(long unitId)` -> `UnitSummaryResponse`**
    - Trả `(id, unitCode, unitType, billableAreaM2, status)` cho `residency` và `billing`.
-   - **BM-009:** `UnitService.lockSummaryForOccupancy(long unitId)` trả cùng DTO và khóa dòng căn trong transaction ghi cư trú của `residency`. Quyền HTTP do service cư trú kiểm tra trước khi gọi.
 2. **`UnitOwnershipService.findBillingRecipientForMonth(long unitId, YearMonth billingMonth)` / `findBillingRecipientAt(long unitId, LocalDate effectiveDate)` -> `Optional<BillingRecipientSnapshot>` (BM-007d)**
    - Lấy mốc `billingMonth.atDay(1)` (ngày `01` của kỳ tháng theo L-04, không prorate chuyển nhượng giữa tháng).
    - Trả snapshot gồm `(unitId, unitCode, unitType, billableAreaM2, responsibilityId, responsiblePersonId, responsibilityType, ownershipId, validFrom, validTo)` khi căn đang `ACTIVE` và có đúng 1 `billing_responsibility` hiệu lực tại ngày `01`.
