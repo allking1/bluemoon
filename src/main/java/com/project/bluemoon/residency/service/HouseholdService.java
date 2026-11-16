@@ -249,7 +249,7 @@ public class HouseholdService {
     }
 
     @Transactional
-    public HouseholdResponse transferHead(long householdId, TransferHouseholdHeadRequest request) {
+    public HouseholdChangeResponse transferHead(long householdId, TransferHouseholdHeadRequest request) {
         long actorAccountId = requireManagerAccountId();
         Household household = findActiveHouseholdForUpdate(householdId);
         HouseholdMembership oldHead = memberships
@@ -286,34 +286,30 @@ public class HouseholdService {
         } catch (DataIntegrityViolationException ex) {
             throw new ConflictException("HOUSEHOLD_CONSTRAINT", "Household data conflicts with existing constraints");
         }
-        return toHouseholdResponse(household);
+        return toChangeResponse(change);
     }
 
     @Transactional
-    public HouseholdChangeResponse cancelHeadTransfer(long householdId, long newHeadMembershipId) {
+    public HouseholdChangeResponse cancelHeadTransfer(long householdId, long changeId) {
         long actorAccountId = requireManagerAccountId();
         findActiveHouseholdForUpdate(householdId);
-        HouseholdMembership promoted = memberships
-                .findByIdAndHousehold_Id(newHeadMembershipId, householdId)
-                .orElseThrow(() -> new ResourceNotFoundException("Scheduled head membership not found"));
-        if (promoted.getRole() != MemberRole.HEAD || promoted.getOriginChangeId() == null) {
+        HouseholdChange change = changes.findByIdAndHousehold_Id(changeId, householdId)
+                .orElseThrow(() -> new ResourceNotFoundException("Scheduled head transfer not found"));
+        if (change.getType() != HouseholdChangeType.HEAD_TRANSFER || change.getCancelledAt() != null) {
             throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "No scheduled head transfer found to cancel");
         }
-        requireFutureCancellationDate(promoted.getValidFrom());
-        HouseholdChange change = changes.findById(promoted.getOriginChangeId()).orElseThrow(() ->
-                new ConflictException("CANCELLATION_NOT_SCHEDULED", "Scheduled head transfer not found"));
-        if (change.getType() != HouseholdChangeType.HEAD_TRANSFER
-                || !change.getHousehold().getId().equals(householdId)
-                || !change.getEffectiveOn().equals(promoted.getValidFrom())
-                || change.getCancelledAt() != null) {
-            throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "Scheduled head transfer is invalid");
-        }
+        requireFutureCancellationDate(change.getEffectiveOn());
         List<HouseholdMembership> created = memberships.findByOriginChangeId(change.getId());
+        HouseholdMembership promoted = created.stream()
+                .filter(m -> m.getRole() == MemberRole.HEAD).findFirst()
+                .orElseThrow(() -> new ConflictException(
+                        "CANCELLATION_NOT_SCHEDULED", "Scheduled promoted head role is missing"));
         HouseholdMembership demoted = created.stream()
                 .filter(m -> m.getRole() == MemberRole.MEMBER).findFirst()
                 .orElseThrow(() -> new ConflictException(
                         "CANCELLATION_NOT_SCHEDULED", "Scheduled demoted member role is missing"));
-        if (created.size() != 2 || created.stream().noneMatch(m -> m.getId().equals(promoted.getId()))) {
+        if (created.size() != 2 || !change.getEffectiveOn().equals(promoted.getValidFrom())
+                || !change.getEffectiveOn().equals(demoted.getValidFrom())) {
             throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "Scheduled head transfer records are incomplete");
         }
         if (promoted.getValidTo() != null || demoted.getValidTo() != null) {

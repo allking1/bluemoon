@@ -352,6 +352,11 @@ class HouseholdControllerIntegrationTest {
                 .andExpect(jsonPath("$.errorCode", is("INVALID_TRANSFER_DATE")));
         transfer(householdId, memberMembershipId, LocalDate.of(2100, 1, 1), managerToken)
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.changeId", notNullValue()))
+                .andExpect(jsonPath("$.type", is("HEAD_TRANSFER")));
+        mvc.perform(get("/api/v1/households/{id}", householdId)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.headPersonId", is(headPersonId.intValue())));
         assertEquals(4, memberships.count());
         assertEquals(2, memberships.findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(
@@ -415,7 +420,7 @@ class HouseholdControllerIntegrationTest {
                 .andExpect(status().isNotFound());
         cancelLeave(householdId, headMembershipId, userToken)
                 .andExpect(status().isForbidden());
-        cancelTransfer(householdId, headMembershipId, userToken)
+        cancelTransfer(householdId, Long.MAX_VALUE, userToken)
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/households/{id}/changes", householdId)
                         .header("Authorization", "Bearer " + userToken))
@@ -468,8 +473,11 @@ class HouseholdControllerIntegrationTest {
                 LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
         long memberId = objectMapper.readTree(added.getResponse().getContentAsString())
                 .path("membershipId").asLong();
-        transfer(householdId, memberId, LocalDate.of(2100, 1, 1), managerToken)
-                .andExpect(status().isOk());
+        MvcResult scheduledTransfer = transfer(householdId, memberId,
+                LocalDate.of(2100, 1, 1), managerToken)
+                .andExpect(status().isOk()).andReturn();
+        long changeId = objectMapper.readTree(scheduledTransfer.getResponse().getContentAsString())
+                .path("changeId").asLong();
         var scheduled = memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId);
         long promotedId = scheduled.stream().filter(m -> m.getRole()
                 == com.project.bluemoon.residency.entity.MemberRole.HEAD
@@ -481,13 +489,14 @@ class HouseholdControllerIntegrationTest {
                 .findFirst().orElseThrow().getId();
         leave(householdId, demotedId, LocalDate.of(2101, 1, 1), managerToken)
                 .andExpect(status().isOk());
-        cancelTransfer(householdId, promotedId, managerToken)
+        cancelTransfer(householdId, changeId, managerToken)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode", is("CANCELLATION_DEPENDENCY")));
         cancelLeave(householdId, demotedId, managerToken).andExpect(status().isOk());
-        cancelTransfer(householdId, promotedId, managerToken)
+        cancelTransfer(householdId, changeId, managerToken)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.type", is("HEAD_TRANSFER")))
+                .andExpect(jsonPath("$.changeId", is((int) changeId)))
                 .andExpect(jsonPath("$.cancelledAt", notNullValue()));
         assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
         assertEquals(null, memberships.findById(promotedId).orElse(null));
@@ -499,6 +508,30 @@ class HouseholdControllerIntegrationTest {
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements", is(2)));
+    }
+
+    @Test
+    void headTransferCancellationRejectsAnotherHouseholdAndLeaveChange() throws Exception {
+        long first = createdHouseholdId("H-CHANGE-FIRST", headPersonId,
+                LocalDate.of(2020, 1, 1));
+        long secondHead = persons.save(new Person("Other household head")).getId();
+        long second = createdHouseholdId("H-CHANGE-SECOND", secondHead,
+                LocalDate.of(2020, 1, 1));
+        long memberPerson = persons.save(new Person("Scheduled leaver")).getId();
+        MvcResult added = addMember(first, memberPerson, LocalDate.of(2021, 1, 1), managerToken)
+                .andExpect(status().isCreated()).andReturn();
+        long membershipId = objectMapper.readTree(added.getResponse().getContentAsString())
+                .path("membershipId").asLong();
+        leave(first, membershipId, LocalDate.of(2100, 1, 1), managerToken)
+                .andExpect(status().isOk());
+        long leaveChangeId = changes.findAll().getFirst().getId();
+
+        cancelTransfer(second, leaveChangeId, managerToken)
+                .andExpect(status().isNotFound());
+        cancelTransfer(first, leaveChangeId, managerToken)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("CANCELLATION_NOT_SCHEDULED")));
+        assertEquals(null, changes.findById(leaveChangeId).orElseThrow().getCancelledAt());
     }
 
     @Test
@@ -541,30 +574,27 @@ class HouseholdControllerIntegrationTest {
                 LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
         long nextHeadMemberId = objectMapper.readTree(added.getResponse().getContentAsString())
                 .path("membershipId").asLong();
-        transfer(householdId, nextHeadMemberId, LocalDate.of(2100, 1, 1), managerToken)
-                .andExpect(status().isOk());
+        MvcResult firstTransfer = transfer(householdId, nextHeadMemberId,
+                LocalDate.of(2100, 1, 1), managerToken)
+                .andExpect(status().isOk()).andReturn();
+        long firstChangeId = objectMapper.readTree(firstTransfer.getResponse().getContentAsString())
+                .path("changeId").asLong();
         var firstSchedule = memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId);
-        long firstPromotedId = firstSchedule.stream().filter(m -> m.getRole()
-                == com.project.bluemoon.residency.entity.MemberRole.HEAD
-                && m.getValidFrom().equals(LocalDate.of(2100, 1, 1)))
-                .findFirst().orElseThrow().getId();
         long firstDemotedId = firstSchedule.stream().filter(m -> m.getRole()
                 == com.project.bluemoon.residency.entity.MemberRole.MEMBER
                 && m.getPersonId().equals(headPersonId))
                 .findFirst().orElseThrow().getId();
-        transfer(householdId, firstDemotedId, LocalDate.of(2101, 1, 1), managerToken)
-                .andExpect(status().isOk());
-        long secondPromotedId = memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId)
-                .stream().filter(m -> m.getRole()
-                        == com.project.bluemoon.residency.entity.MemberRole.HEAD
-                        && m.getValidFrom().equals(LocalDate.of(2101, 1, 1)))
-                .findFirst().orElseThrow().getId();
-        cancelTransfer(householdId, firstPromotedId, managerToken)
+        MvcResult secondTransfer = transfer(householdId, firstDemotedId,
+                LocalDate.of(2101, 1, 1), managerToken)
+                .andExpect(status().isOk()).andReturn();
+        long secondChangeId = objectMapper.readTree(secondTransfer.getResponse().getContentAsString())
+                .path("changeId").asLong();
+        cancelTransfer(householdId, firstChangeId, managerToken)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode", is("CANCELLATION_DEPENDENCY")));
-        cancelTransfer(householdId, secondPromotedId, managerToken)
+        cancelTransfer(householdId, secondChangeId, managerToken)
                 .andExpect(status().isOk());
-        cancelTransfer(householdId, firstPromotedId, managerToken)
+        cancelTransfer(householdId, firstChangeId, managerToken)
                 .andExpect(status().isOk());
         assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
     }
@@ -649,9 +679,9 @@ class HouseholdControllerIntegrationTest {
     }
 
     private org.springframework.test.web.servlet.ResultActions cancelTransfer(
-            long householdId, long headMembershipId, String accessToken) throws Exception {
-        return mvc.perform(post("/api/v1/households/{id}/head-transfers/{mid}/cancel",
-                        householdId, headMembershipId)
+            long householdId, long changeId, String accessToken) throws Exception {
+        return mvc.perform(post("/api/v1/households/{id}/changes/{cid}/cancel",
+                        householdId, changeId)
                 .header("Authorization", "Bearer " + accessToken));
     }
 

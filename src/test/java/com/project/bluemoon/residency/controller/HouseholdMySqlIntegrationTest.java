@@ -3,6 +3,7 @@ package com.project.bluemoon.residency.controller;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -246,7 +247,15 @@ class HouseholdMySqlIntegrationTest {
                                 nextHeadMembershipId, transferDate))))
                 .andReturn();
         assertEquals(200, transfer.getResponse().getStatus());
-        assertEquals(nextHeadId, mapper.readTree(transfer.getResponse().getContentAsString())
+        assertEquals("HEAD_TRANSFER", mapper.readTree(transfer.getResponse().getContentAsString())
+                .path("type").asText());
+        long changeId = mapper.readTree(transfer.getResponse().getContentAsString())
+                .path("changeId").asLong();
+        assertTrue(changeId > 0);
+        MvcResult householdAfterTransfer = mvc.perform(get("/api/v1/households/{id}", householdId)
+                        .header("Authorization", "Bearer " + token))
+                .andReturn();
+        assertEquals(nextHeadId, mapper.readTree(householdAfterTransfer.getResponse().getContentAsString())
                 .path("headPersonId").asLong());
         assertEquals(4, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
         var ended = memberships.findById(nextHeadMembershipId).orElseThrow();
@@ -315,16 +324,17 @@ class HouseholdMySqlIntegrationTest {
                                 memberId, LocalDate.of(2100, 1, 1)))))
                 .andReturn();
         assertEquals(200, transfer.getResponse().getStatus());
-        long promotedId = memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId)
-                .stream().filter(m -> m.getRole() == MemberRole.HEAD
-                        && m.getValidFrom().equals(LocalDate.of(2100, 1, 1)))
-                .findFirst().orElseThrow().getId();
+        long changeId = mapper.readTree(transfer.getResponse().getContentAsString())
+                .path("changeId").asLong();
+        assertTrue(changeId > 0);
         MvcResult cancelTransfer = mvc.perform(post(
-                        "/api/v1/households/{id}/head-transfers/{mid}/cancel",
-                        householdId, promotedId)
+                        "/api/v1/households/{id}/changes/{cid}/cancel",
+                        householdId, changeId)
                         .header("Authorization", "Bearer " + token))
                 .andReturn();
         assertEquals(200, cancelTransfer.getResponse().getStatus());
+        assertEquals(changeId, mapper.readTree(cancelTransfer.getResponse().getContentAsString())
+                .path("changeId").asLong());
         assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
         assertEquals(2, changes.findAllByHousehold_CodeIn(
                 List.of(households.findById(householdId).orElseThrow().getCode())).size());

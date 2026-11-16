@@ -16,5 +16,7 @@ public interface HouseholdChangeRepository extends JpaRepository<HouseholdChange
 
     Page<HouseholdChange> findByHousehold_Id(Long householdId, Pageable pageable);
 
+    Optional<HouseholdChange> findByIdAndHousehold_Id(Long id, Long householdId);
+
     List<HouseholdChange> findAllByHousehold_CodeIn(Collection<String> codes);
 }

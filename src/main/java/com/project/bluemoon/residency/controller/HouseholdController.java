@@ -90,16 +90,16 @@ public class HouseholdController {
     }
 
     @PostMapping("/{householdId}/head-transfers")
-    public ResponseEntity<HouseholdResponse> transferHead(
+    public ResponseEntity<HouseholdChangeResponse> transferHead(
             @PathVariable long householdId,
             @Valid @RequestBody TransferHouseholdHeadRequest request) {
         return ResponseEntity.ok(householdService.transferHead(householdId, request));
     }
 
-    @PostMapping("/{householdId}/head-transfers/{newHeadMembershipId}/cancel")
+    @PostMapping("/{householdId}/changes/{changeId}/cancel")
     public ResponseEntity<HouseholdChangeResponse> cancelHeadTransfer(
-            @PathVariable long householdId, @PathVariable long newHeadMembershipId) {
-        return ResponseEntity.ok(householdService.cancelHeadTransfer(householdId, newHeadMembershipId));
+            @PathVariable long householdId, @PathVariable long changeId) {
+        return ResponseEntity.ok(householdService.cancelHeadTransfer(householdId, changeId));
     }
 
     @PostMapping("/{householdId}/close")
