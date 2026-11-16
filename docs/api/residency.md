@@ -121,7 +121,7 @@ Hai API hủy trả `200` với item lịch sử vừa hủy. `400` nếu reques
 
 ## BM-009 — Căn ở chính của hộ
 
-Các API ghi (`POST`) dưới đây chỉ dành cho account `ACTIVE` có role `MANAGER`; các API đọc (`GET`) cho phép account `ACTIVE` có role `MANAGER` hoặc `ACCOUNTANT`. Actor lấy từ token. Cư trú là quan hệ giữa **hộ** và **căn**, không suy ra từ sở hữu hay từng account. Chỉ căn `APARTMENT`/`PENTHOUSE` đang `ACTIVE` được nhận hộ; `KIOSK` bị từ chối. Một hộ tối đa một căn ở chính và một căn tối đa một hộ chính tại mỗi ngày. Khoảng ngày là `[validFrom, validTo)`, `validTo = null` nghĩa là chưa có ngày rời. Ngày hiệu lực có thể ở quá khứ hoặc tương lai. Mọi thay đổi phải sau ngày bắt đầu chủ hộ đầu tiên; hộ `CLOSED` không nhận thay đổi mới.
+Các API ghi (`POST`) dưới đây chỉ dành cho account `ACTIVE` có role `MANAGER`; các API đọc (`GET`) cho phép account `ACTIVE` có role `MANAGER` hoặc `ACCOUNTANT`. Actor lấy từ token. Cư trú là quan hệ giữa **hộ** và **căn**, không suy ra từ sở hữu hay từng account. Chỉ căn `APARTMENT`/`PENTHOUSE` đang `ACTIVE` được nhận hộ; `KIOSK` bị từ chối. Một hộ tối đa một căn ở chính và một căn tối đa một hộ chính tại mỗi ngày. Khoảng ngày là `[validFrom, validTo)`, `validTo = null` nghĩa là chưa có ngày rời. Ngày hiệu lực có thể ở quá khứ hoặc tương lai. Ngày nhận căn không được trước ngày bắt đầu chủ hộ đầu tiên; bằng ngày đó được phép. Hộ `CLOSED` không nhận thay đổi mới.
 
 ### Nhận căn, chuyển căn, rời căn
 

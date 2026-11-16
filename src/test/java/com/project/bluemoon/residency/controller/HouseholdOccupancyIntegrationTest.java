@@ -112,7 +112,11 @@ class HouseholdOccupancyIntegrationTest {
         long firstUnit = createUnit(UnitType.APARTMENT, true);
         long secondUnit = createUnit(UnitType.PENTHOUSE, true);
 
-        long firstOccupancy = id(moveIn(household, firstUnit, "2020-01-01"), "occupancyId");
+        moveIn(household, firstUnit, "2019-12-31")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("OCCUPANCY_BEFORE_HEAD")));
+        long firstOccupancy = id(moveIn(household, firstUnit, "2020-01-01")
+                .andExpect(status().isCreated()), "occupancyId");
         moveIn(other, firstUnit, "2020-01-01")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode", is("UNIT_OCCUPANCY_OVERLAP")));
@@ -201,9 +205,6 @@ class HouseholdOccupancyIntegrationTest {
                 .andExpect(jsonPath("$.errorCode", is("UNIT_NOT_RESIDENTIAL_ACTIVE")));
         moveIn(household, draft, "2021-01-01")
                 .andExpect(status().isConflict());
-        moveIn(household, apartment, "2019-12-31")
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.errorCode", is("OCCUPANCY_BEFORE_HEAD")));
         mvc.perform(post("/api/v1/households/{id}/occupancies", household)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(new MoveInRequest(apartment, LocalDate.of(2021, 1, 1)))))
