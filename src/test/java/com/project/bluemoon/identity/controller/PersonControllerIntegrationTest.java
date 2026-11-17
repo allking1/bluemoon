@@ -3,6 +3,7 @@ package com.project.bluemoon.identity.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.bluemoon.identity.dto.request.CreatePersonRequest;
 import com.project.bluemoon.identity.dto.request.LoginRequest;
+import com.project.bluemoon.identity.dto.request.UpdatePersonRequest;
 import com.project.bluemoon.identity.entity.*;
 import com.project.bluemoon.identity.repository.*;
 import jakarta.servlet.Filter;
@@ -24,6 +25,7 @@ import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -76,10 +78,11 @@ class PersonControllerIntegrationTest {
         verificationRepository.deleteAll();
         accountRepository.deleteAll();
         personRepository.deleteAll();
-        appRoleRepository.deleteAll();
 
-        AppRole managerRole = appRoleRepository.save(new AppRole(RoleCode.MANAGER, "Ban quản lý"));
-        AppRole userRole = appRoleRepository.save(new AppRole(RoleCode.USER, "Cư dân"));
+        AppRole managerRole = appRoleRepository.findByRoleCode(RoleCode.MANAGER)
+                .orElseGet(() -> appRoleRepository.save(new AppRole(RoleCode.MANAGER, "Ban quản lý")));
+        AppRole userRole = appRoleRepository.findByRoleCode(RoleCode.USER)
+                .orElseGet(() -> appRoleRepository.save(new AppRole(RoleCode.USER, "Cư dân")));
 
         Person mgrPerson = personRepository.save(new Person("Manager Person"));
         UserAccount manager = new UserAccount("mgr", passwordEncoder.encode("mgr123"), AccountStatus.ACTIVE);
@@ -148,5 +151,126 @@ class PersonControllerIntegrationTest {
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isArray());
+    }
+
+    @Test
+    @DisplayName("MANAGER tra cứu Person chỉ theo identityNumber trả về đúng người")
+    void testSearchPersons_ByIdentityNumberOnly() throws Exception {
+        Person p1 = new Person("Nguyen Van A");
+        p1.setIdentityNumber("079195000111");
+        personRepository.save(p1);
+
+        Person p2 = new Person("Tran Thi B");
+        p2.setIdentityNumber("079195000222");
+        personRepository.save(p2);
+
+        mockMvc.perform(get("/api/v1/persons")
+                        .param("identityNumber", "079195000111")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()", is(1)))
+                .andExpect(jsonPath("$.content[0].fullName", is("Nguyen Van A")))
+                .andExpect(jsonPath("$.content[0].identityNumber", is("079195000111")));
+    }
+
+    @Test
+    @DisplayName("MANAGER cập nhật Person thành công khi version khớp")
+    void testUpdatePerson_Success() throws Exception {
+        Person person = new Person("Original Name");
+        person.setIdentityNumber("079195000333");
+        Person saved = personRepository.save(person);
+
+        UpdatePersonRequest updateReq = new UpdatePersonRequest(
+                "Updated Name", LocalDate.of(1990, 1, 1), Gender.FEMALE,
+                "079195000333", "0901112223", "updated@example.com", saved.getVersion()
+        );
+
+        mockMvc.perform(put("/api/v1/persons/" + saved.getId())
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName", is("Updated Name")))
+                .andExpect(jsonPath("$.version", is(saved.getVersion().intValue() + 1)));
+    }
+
+    @Test
+    @DisplayName("MANAGER cập nhật Person thất bại 409 Conflict khi version không khớp")
+    void testUpdatePerson_VersionConflict_Returns409() throws Exception {
+        Person person = new Person("Original Name");
+        person.setIdentityNumber("079195000444");
+        Person saved = personRepository.save(person);
+
+        UpdatePersonRequest updateReq = new UpdatePersonRequest(
+                "Updated Name", LocalDate.of(1990, 1, 1), Gender.FEMALE,
+                "079195000444", "0901112223", "updated@example.com", saved.getVersion() + 99L
+        );
+
+        mockMvc.perform(put("/api/v1/persons/" + saved.getId())
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateReq)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.code", is("CONCURRENCY_CONFLICT")))
+                .andExpect(jsonPath("$.errorCode", is("PERSON_VERSION_CONFLICT")));
+    }
+
+    @Test
+    @DisplayName("Tài khoản PENDING dù có role MANAGER vẫn bị từ chối 403 Forbidden khi gọi API persons")
+    void testPendingManagerAccessPersonEndpoint_Returns403() throws Exception {
+        AppRole managerRole = appRoleRepository.findByRoleCode(RoleCode.MANAGER).orElseThrow();
+        UserAccount pendingManager = new UserAccount("pending_mgr", passwordEncoder.encode("mgr123"), AccountStatus.PENDING_VERIFICATION);
+        pendingManager.addRole(managerRole, null);
+        accountRepository.save(pendingManager);
+
+        String pendingToken = loginAndGetToken("pending_mgr", "mgr123");
+
+        mockMvc.perform(get("/api/v1/persons")
+                        .header("Authorization", "Bearer " + pendingToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Tạo nhân khẩu với tên rỗng trả về 400 Bad Request")
+    void testCreatePerson_EmptyFullName_Returns400() throws Exception {
+        CreatePersonRequest request = new CreatePersonRequest("", null, null, null, null, null);
+
+        mockMvc.perform(post("/api/v1/persons")
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)));
+    }
+
+    @Test
+    @DisplayName("Lấy chi tiết nhân khẩu không tồn tại trả về 404 Not Found")
+    void testGetPerson_NotFound_Returns404() throws Exception {
+        mockMvc.perform(get("/api/v1/persons/999999")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status", is(404)));
+    }
+
+    @Test
+    @DisplayName("Tạo nhân khẩu trùng số CCCD trả về 409 Conflict")
+    void testCreatePerson_DuplicateIdentityNumber_Returns409() throws Exception {
+        CreatePersonRequest request1 = new CreatePersonRequest("Person A", null, null, "012345678901", null, null);
+        mockMvc.perform(post("/api/v1/persons")
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request1)))
+                .andExpect(status().isCreated());
+
+        CreatePersonRequest request2 = new CreatePersonRequest("Person B", null, null, "012345678901", null, null);
+        mockMvc.perform(post("/api/v1/persons")
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request2)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.code", is("DUPLICATE_RESOURCE")))
+                .andExpect(jsonPath("$.errorCode", is("IDENTITY_NUMBER_EXISTS")));
     }
 }

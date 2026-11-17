@@ -21,6 +21,7 @@ import org.springframework.web.context.WebApplicationContext;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -74,12 +75,11 @@ class AccountAdminControllerIntegrationTest {
         verificationRepository.deleteAll();
         accountRepository.deleteAll();
         personRepository.deleteAll();
-        appRoleRepository.deleteAll();
 
-        AppRole adminRole = appRoleRepository.save(new AppRole(RoleCode.ADMIN, "Quản trị viên"));
-        appRoleRepository.save(new AppRole(RoleCode.MANAGER, "Ban quản lý"));
-        appRoleRepository.save(new AppRole(RoleCode.ACCOUNTANT, "Kế toán"));
-        AppRole userRole = appRoleRepository.save(new AppRole(RoleCode.USER, "Cư dân"));
+        AppRole adminRole = appRoleRepository.findByRoleCode(RoleCode.ADMIN)
+                .orElseGet(() -> appRoleRepository.save(new AppRole(RoleCode.ADMIN, "Quản trị viên")));
+        AppRole userRole = appRoleRepository.findByRoleCode(RoleCode.USER)
+                .orElseGet(() -> appRoleRepository.save(new AppRole(RoleCode.USER, "Cư dân")));
 
         Person adminPerson = personRepository.save(new Person("Admin Boss"));
         UserAccount admin = new UserAccount("sysadmin", passwordEncoder.encode("adminpass"), AccountStatus.ACTIVE);
@@ -116,6 +116,23 @@ class AccountAdminControllerIntegrationTest {
     }
 
     @Test
+    @DisplayName("ADMIN gán role cho tài khoản PENDING_VERIFICATION bị từ chối 409 Conflict")
+    void testAssignRole_TargetAccountNotActive_Returns409() throws Exception {
+        UserAccount pendingAcc = new UserAccount("pending_user", passwordEncoder.encode("pass"), AccountStatus.PENDING_VERIFICATION);
+        Long pendingId = accountRepository.save(pendingAcc).getId();
+
+        AssignRoleRequest request = new AssignRoleRequest(RoleCode.MANAGER);
+
+        mockMvc.perform(post("/api/v1/admin/accounts/" + pendingId + "/roles")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status", is(409)))
+                .andExpect(jsonPath("$.errorCode", is("ACCOUNT_NOT_ACTIVE")));
+    }
+
+    @Test
     @DisplayName("ADMIN vô hiệu hóa tài khoản khác thành công")
     void testDisableAccount_Success() throws Exception {
         mockMvc.perform(post("/api/v1/admin/accounts/" + targetUserId + "/disable")
@@ -137,5 +154,84 @@ class AccountAdminControllerIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status", is("ACTIVE")));
+    }
+
+    @Test
+    @DisplayName("Tài khoản bị vô hiệu hóa khi dùng token gọi API trả về 401 Unauthorized do token bị từ chối")
+    void testDisableAccount_DisabledUserTokenReturns401OnProtectedApi() throws Exception {
+        // Staff user đăng nhập lấy token
+        LoginRequest req = new LoginRequest("staffuser", "staffpass");
+        MvcResult res = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String staffToken = objectMapper.readTree(res.getResponse().getContentAsString()).get("accessToken").asText();
+
+        // Ban đầu staffuser gọi /me thành công 200
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isOk());
+
+        // Admin vô hiệu hóa tài khoản staffuser
+        mockMvc.perform(post("/api/v1/admin/accounts/" + targetUserId + "/disable")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("reason", "Tạm khóa kiểm tra"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("DISABLED")));
+
+        // Staffuser dùng token cũ gọi lại /me trả về 401 Unauthorized do filter chặn account DISABLED
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status", is(401)));
+    }
+
+    @Test
+    @DisplayName("User không có quyền ADMIN gọi API /api/v1/admin/** bị từ chối 403 Forbidden")
+    void testNonAdminAccessAdminEndpoints_Returns403() throws Exception {
+        LoginRequest req = new LoginRequest("staffuser", "staffpass");
+        MvcResult res = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String staffToken = objectMapper.readTree(res.getResponse().getContentAsString()).get("accessToken").asText();
+
+        // Thử disable account khác
+        mockMvc.perform(post("/api/v1/admin/accounts/" + targetUserId + "/disable")
+                        .header("Authorization", "Bearer " + staffToken)
+                        .param("reason", "Hacking attempt"))
+                .andExpect(status().isForbidden());
+
+        // Thử gán role
+        AssignRoleRequest roleReq = new AssignRoleRequest(RoleCode.ADMIN);
+        mockMvc.perform(post("/api/v1/admin/accounts/" + targetUserId + "/roles")
+                        .header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(roleReq)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("ADMIN thao tác trên tài khoản không tồn tại trả về 404 Not Found")
+    void testAdminActions_NonExistentAccount_Returns404() throws Exception {
+        Long nonExistentId = 999999L;
+
+        // Vô hiệu hóa tài khoản không tồn tại
+        mockMvc.perform(post("/api/v1/admin/accounts/" + nonExistentId + "/disable")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("reason", "Not found check"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status", is(404)));
+
+        // Gán role cho tài khoản không tồn tại
+        AssignRoleRequest roleReq = new AssignRoleRequest(RoleCode.MANAGER);
+        mockMvc.perform(post("/api/v1/admin/accounts/" + nonExistentId + "/roles")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(roleReq)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status", is(404)));
     }
 }

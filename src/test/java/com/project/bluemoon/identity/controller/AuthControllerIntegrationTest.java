@@ -1,11 +1,14 @@
 package com.project.bluemoon.identity.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.project.bluemoon.identity.dto.request.ChangePasswordRequest;
 import com.project.bluemoon.identity.dto.request.LoginRequest;
+import com.project.bluemoon.identity.dto.request.RefreshTokenRequest;
 import com.project.bluemoon.identity.dto.request.RegisterRequest;
 import com.project.bluemoon.identity.entity.*;
 import com.project.bluemoon.identity.repository.*;
 import jakarta.servlet.Filter;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,8 +21,13 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
@@ -72,13 +80,10 @@ class AuthControllerIntegrationTest {
         verificationRepository.deleteAll();
         accountRepository.deleteAll();
         personRepository.deleteAll();
-        appRoleRepository.deleteAll();
 
-        // Seed roles
-        appRoleRepository.save(new AppRole(RoleCode.ADMIN, "Quản trị viên"));
-        appRoleRepository.save(new AppRole(RoleCode.MANAGER, "Ban quản lý"));
-        appRoleRepository.save(new AppRole(RoleCode.ACCOUNTANT, "Kế toán"));
-        AppRole userRole = appRoleRepository.save(new AppRole(RoleCode.USER, "Cư dân"));
+        // Ensure user role exists
+        AppRole userRole = appRoleRepository.findByRoleCode(RoleCode.USER)
+                .orElseGet(() -> appRoleRepository.save(new AppRole(RoleCode.USER, "Cư dân")));
 
         // Seed active test user
         Person person = new Person("Test User Real");
@@ -167,5 +172,383 @@ class AuthControllerIntegrationTest {
                 .andExpect(jsonPath("$.type").doesNotExist())
                 .andExpect(jsonPath("$.status", is(401)))
                 .andExpect(jsonPath("$.title", is("Unauthorized")));
+    }
+
+    @Test
+    @DisplayName("Đăng nhập sai 5 lần liên tiếp - tài khoản bị khóa và lần thứ 6 bị từ chối")
+    void testLogin_LockoutAfter5FailedAttempts() throws Exception {
+        LoginRequest wrongRequest = new LoginRequest("testuser", "wrongpassword");
+
+        // Thử đăng nhập sai 5 lần liên tiếp
+        for (int i = 1; i <= 5; i++) {
+            mockMvc.perform(post("/api/v1/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(wrongRequest)))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.title", is("Unauthorized")));
+        }
+
+        // Kiểm tra failed_login_count và locked_until được commit vào DB thật
+        UserAccount account = accountRepository.findByUsername("testuser").orElseThrow();
+        assertEquals(5, account.getFailedLoginCount());
+        assertNotNull(account.getLockedUntil());
+        assertTrue(account.getLockedUntil().isAfter(java.time.Instant.now()));
+
+        // Lần thứ 6 dù nhập đúng mật khẩu vẫn bị từ chối do tài khoản đang bị khóa
+        LoginRequest correctRequest = new LoginRequest("testuser", "password123");
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(correctRequest)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.title", is("Account Locked")))
+                .andExpect(jsonPath("$.detail", is("Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần")));
+    }
+
+    @Test
+    @DisplayName("Đăng nhập sai rồi đăng nhập đúng sẽ reset failedLoginCount về 0")
+    void testLogin_ResetFailedCountOnSuccessfulLogin() throws Exception {
+        LoginRequest wrongRequest = new LoginRequest("testuser", "wrongpassword");
+
+        // Thử đăng nhập sai 2 lần
+        for (int i = 1; i <= 2; i++) {
+            mockMvc.perform(post("/api/v1/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(wrongRequest)))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        UserAccount accountAfterFailures = accountRepository.findByUsername("testuser").orElseThrow();
+        assertEquals(2, accountAfterFailures.getFailedLoginCount());
+
+        // Đăng nhập đúng mật khẩu
+        LoginRequest correctRequest = new LoginRequest("testuser", "password123");
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(correctRequest)))
+                .andExpect(status().isOk());
+
+        // Kiểm tra failedLoginCount đã được reset về 0 và lockedUntil là null
+        UserAccount accountAfterSuccess = accountRepository.findByUsername("testuser").orElseThrow();
+        assertEquals(0, accountAfterSuccess.getFailedLoginCount());
+        assertNull(accountAfterSuccess.getLockedUntil());
+    }
+
+    @Test
+    @DisplayName("Tái sử dụng refresh token cũ bị phát hiện: thu hồi toàn bộ family và token mới cũng bị từ chối")
+    void testRefresh_ReuseDetected_RevokesFamilyAndRejectsNewToken() throws Exception {
+        // 1. Đăng nhập để lấy token đầu tiên
+        LoginRequest loginRequest = new LoginRequest("testuser", "password123");
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String token1 = objectMapper.readTree(loginResult.getResponse().getContentAsString())
+                .get("refreshToken").asText();
+
+        // 2. Refresh lần 1 hợp lệ -> token1 chuyển thành used, nhận token2
+        RefreshTokenRequest refresh1Request = new RefreshTokenRequest(token1);
+        MvcResult refresh1Result = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(refresh1Request)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String token2 = objectMapper.readTree(refresh1Result.getResponse().getContentAsString())
+                .get("refreshToken").asText();
+
+        // 3. Tái sử dụng token1 đã qua sử dụng -> bị phát hiện reuse, trả về 401
+        MvcResult reuseResult = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(refresh1Request)))
+                .andExpect(status().isUnauthorized())
+                .andReturn();
+
+        // Kiểm tra DB: toàn bộ token trong family đã được cập nhật revoked_at và revoke_reason = REUSE_DETECTED
+        var allTokens = refreshTokenRepository.findAll();
+        assertEquals(2, allTokens.size());
+        for (RefreshToken t : allTokens) {
+            assertNotNull(t.getRevokedAt(), "Token trong family phải bị thu hồi");
+            assertEquals("REUSE_DETECTED", t.getRevokeReason());
+        }
+
+        // Kiểm tra DB: audit log REFRESH_REUSE_DETECTED đã được ghi nhận
+        boolean hasReuseAudit = auditLogRepository.findAll().stream()
+                .anyMatch(a -> "REFRESH_REUSE_DETECTED".equals(a.getActionCode()));
+        assertTrue(hasReuseAudit, "Phải có audit log ghi nhận REFRESH_REUSE_DETECTED");
+
+        // 4. Token mới nhất (token2) lúc này cũng phải bị từ chối vì cả family đã bị thu hồi
+        RefreshTokenRequest refresh2Request = new RefreshTokenRequest(token2);
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(refresh2Request)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.title", is("Unauthorized")));
+    }
+
+    @Test
+    @DisplayName("Xoay vòng refresh token nhiều lần (login -> refresh -> refresh): token cũ chuyển used, chỉ có 1 token mở")
+    void testRefresh_MultipleRotations_Success() throws Exception {
+        // 1. Đăng nhập lấy token1
+        LoginRequest loginRequest = new LoginRequest("testuser", "password123");
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String token1 = objectMapper.readTree(loginResult.getResponse().getContentAsString())
+                .get("refreshToken").asText();
+
+        // 2. Refresh lần 1 (token1 -> token2)
+        RefreshTokenRequest refresh1 = new RefreshTokenRequest(token1);
+        MvcResult refresh1Result = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(refresh1)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken", notNullValue()))
+                .andExpect(jsonPath("$.refreshToken", notNullValue()))
+                .andReturn();
+
+        String token2 = objectMapper.readTree(refresh1Result.getResponse().getContentAsString())
+                .get("refreshToken").asText();
+
+        // 3. Refresh lần 2 (token2 -> token3)
+        RefreshTokenRequest refresh2 = new RefreshTokenRequest(token2);
+        MvcResult refresh2Result = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(refresh2)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken", notNullValue()))
+                .andExpect(jsonPath("$.refreshToken", notNullValue()))
+                .andReturn();
+
+        String token3 = objectMapper.readTree(refresh2Result.getResponse().getContentAsString())
+                .get("refreshToken").asText();
+
+        // Kiểm tra tính bất biến: 3 token cùng family, đúng 1 token mở (usedAt == null && revokedAt == null)
+        var allTokens = refreshTokenRepository.findAll();
+        assertEquals(3, allTokens.size());
+
+        String familyId = allTokens.get(0).getFamilyId();
+        assertTrue(allTokens.stream().allMatch(t -> familyId.equals(t.getFamilyId())),
+                "Tất cả token sau xoay vòng phải thuộc cùng một familyId");
+
+        long openCount = allTokens.stream()
+                .filter(t -> t.getUsedAt() == null && t.getRevokedAt() == null)
+                .count();
+        assertEquals(1, openCount, "Chỉ được phép có duy nhất 1 token mở trong family");
+
+        long usedCount = allTokens.stream()
+                .filter(t -> t.getUsedAt() != null && t.getRevokedAt() == null)
+                .count();
+        assertEquals(2, usedCount, "2 token trước đó phải được đánh dấu đã dùng (usedAt != null)");
+    }
+
+    @Test
+    @DisplayName("Đăng ký tài khoản với mật khẩu dài hơn 20 ký tự trả về 400 Bad Request")
+    void testRegister_PasswordExceeds20Chars_Returns400() throws Exception {
+        RegisterRequest request = new RegisterRequest("longpassuser", "123456789012345678901", "User Name", "A-101");
+
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errors.password", containsString("Mật khẩu phải từ 6 đến 20 ký tự")));
+    }
+
+    @Test
+    @DisplayName("Đăng ký tài khoản với mật khẩu đúng 20 ký tự thành công 201 Created")
+    void testRegister_PasswordExactly20Chars_Success() throws Exception {
+        RegisterRequest request = new RegisterRequest("exact20passuser", "12345678901234567890", "User Name", "A-101");
+
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.username", is("exact20passuser")));
+    }
+
+    @Test
+    @DisplayName("Đổi mật khẩu với mật khẩu mới dài hơn 20 ký tự trả về 400 Bad Request")
+    void testChangePassword_PasswordExceeds20Chars_Returns400() throws Exception {
+        LoginRequest loginRequest = new LoginRequest("testuser", "password123");
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String accessToken = objectMapper.readTree(loginResult.getResponse().getContentAsString()).get("accessToken").asText();
+
+        ChangePasswordRequest changeReq = new ChangePasswordRequest("password123", "123456789012345678901");
+
+        mockMvc.perform(post("/api/v1/auth/change-password")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(changeReq)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status", is(400)))
+                .andExpect(jsonPath("$.errors.newPassword", containsString("Mật khẩu mới phải từ 6 đến 20 ký tự")));
+    }
+
+    @Test
+    @DisplayName("Đổi mật khẩu với mật khẩu mới đúng 20 ký tự thành công 200 OK")
+    void testChangePassword_PasswordExactly20Chars_Success() throws Exception {
+        LoginRequest loginRequest = new LoginRequest("testuser", "password123");
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String accessToken = objectMapper.readTree(loginResult.getResponse().getContentAsString()).get("accessToken").asText();
+
+        ChangePasswordRequest changeReq = new ChangePasswordRequest("password123", "12345678901234567890");
+
+        mockMvc.perform(post("/api/v1/auth/change-password")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(changeReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message", is("Đổi mật khẩu thành công. Vui lòng đăng nhập lại")));
+    }
+
+    @Test
+    @DisplayName("API POST /api/v1/auth/logout với cookie thu hồi token family và xóa cookie")
+    void testLogout_WithCookie_RevokesFamilyAndClearsCookie() throws Exception {
+        LoginRequest loginRequest = new LoginRequest("testuser", "password123");
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String rawCookie = loginResult.getResponse().getCookie("refresh_token").getValue();
+        assertNotNull(rawCookie);
+
+        // Gọi logout kèm cookie
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .cookie(new Cookie("refresh_token", rawCookie)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message", is("Đăng xuất thành công")))
+                .andExpect(cookie().maxAge("refresh_token", 0));
+
+        // Token trong DB đã có revokedAt và revokeReason = LOGOUT
+        var allTokens = refreshTokenRepository.findAll();
+        assertEquals(1, allTokens.size());
+        assertNotNull(allTokens.get(0).getRevokedAt());
+        assertEquals("LOGOUT", allTokens.get(0).getRevokeReason());
+
+        // Sử dụng lại token đó để refresh bị từ chối 401
+        RefreshTokenRequest refreshReq = new RefreshTokenRequest(rawCookie);
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(refreshReq)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("API POST /api/v1/auth/logout-all tăng credentialsVersion và làm vô hiệu hóa token hiện tại")
+    void testLogoutAll_IncrementsCredentialsVersion_InvalidatesAccessToken() throws Exception {
+        LoginRequest loginRequest = new LoginRequest("testuser", "password123");
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String accessToken = objectMapper.readTree(loginResult.getResponse().getContentAsString()).get("accessToken").asText();
+        String refreshToken = objectMapper.readTree(loginResult.getResponse().getContentAsString()).get("refreshToken").asText();
+
+        // Gọi logout-all với Bearer token
+        mockMvc.perform(post("/api/v1/auth/logout-all")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message", is("Đã đăng xuất khỏi tất cả thiết bị")))
+                .andExpect(cookie().maxAge("refresh_token", 0));
+
+        // Kiểm tra DB: credentialsVersion tăng lên 1
+        UserAccount account = accountRepository.findByUsername("testuser").orElseThrow();
+        assertEquals(1, account.getCredentialsVersion());
+
+        // Kiểm tra DB: tất cả refresh tokens bị thu hồi với LOGOUT_ALL
+        var tokens = refreshTokenRepository.findAll();
+        for (RefreshToken t : tokens) {
+            assertNotNull(t.getRevokedAt());
+            assertEquals("LOGOUT_ALL", t.getRevokeReason());
+        }
+
+        // Access token cũ không còn gọi được /me nữa (bị trả 401 do credentialsVersion cũ)
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isUnauthorized());
+
+        // Refresh token cũ cũng không dùng được nữa
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new RefreshTokenRequest(refreshToken))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Đổi mật khẩu sai mật khẩu cũ trả về 401 Unauthorized")
+    void testChangePassword_WrongOldPassword_Returns401() throws Exception {
+        LoginRequest loginRequest = new LoginRequest("testuser", "password123");
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String accessToken = objectMapper.readTree(loginResult.getResponse().getContentAsString()).get("accessToken").asText();
+
+        ChangePasswordRequest changeReq = new ChangePasswordRequest("wrongpass", "newpass123");
+        mockMvc.perform(post("/api/v1/auth/change-password")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(changeReq)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status", is(401)))
+                .andExpect(jsonPath("$.detail", containsString("không chính xác")));
+    }
+
+    @Test
+    @DisplayName("Đổi mật khẩu thành công làm vô hiệu access token cũ và đăng nhập được bằng mật khẩu mới")
+    void testChangePassword_Success_InvalidatesOldTokenAndAllowsNewLogin() throws Exception {
+        LoginRequest loginRequest = new LoginRequest("testuser", "password123");
+        MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginRequest)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String accessToken = objectMapper.readTree(loginResult.getResponse().getContentAsString()).get("accessToken").asText();
+
+        ChangePasswordRequest changeReq = new ChangePasswordRequest("password123", "newsecurepass");
+        mockMvc.perform(post("/api/v1/auth/change-password")
+                        .header("Authorization", "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(changeReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message", is("Đổi mật khẩu thành công. Vui lòng đăng nhập lại")));
+
+        // Access token cũ gọi /me bị từ chối 401
+        mockMvc.perform(get("/api/v1/auth/me")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isUnauthorized());
+
+        // Đăng nhập bằng mật khẩu cũ bị từ chối 401
+        LoginRequest oldLogin = new LoginRequest("testuser", "password123");
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(oldLogin)))
+                .andExpect(status().isUnauthorized());
+
+        // Đăng nhập bằng mật khẩu mới thành công 200
+        LoginRequest newLogin = new LoginRequest("testuser", "newsecurepass");
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(newLogin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken", notNullValue()));
     }
 }
