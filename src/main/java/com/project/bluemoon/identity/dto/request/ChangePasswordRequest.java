@@ -9,7 +9,7 @@ public class ChangePasswordRequest {
     private String currentPassword;
 
     @NotBlank(message = "Mật khẩu mới không được để trống")
-    @Size(min = 6, max = 100, message = "Mật khẩu mới phải từ 6 đến 100 ký tự")
+    @Size(min = 6, max = 20, message = "Mật khẩu mới phải từ 6 đến 20 ký tự")
     private String newPassword;
 
     public ChangePasswordRequest() {}

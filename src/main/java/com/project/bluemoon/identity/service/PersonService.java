@@ -11,6 +11,7 @@ import com.project.bluemoon.identity.repository.PersonRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -54,7 +55,13 @@ public class PersonService {
         person.setEmail(StringUtils.hasText(request.getEmail()) ? request.getEmail().trim() : null);
         person.setCreatedAt(Instant.now());
 
-        Person saved = personRepository.save(person);
+        Person saved;
+        try {
+            saved = personRepository.saveAndFlush(person);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException("IDENTITY_NUMBER_EXISTS",
+                    "Số giấy tờ định danh đã tồn tại");
+        }
 
         recordAudit(actorAccountId, "CREATE_PERSON", saved.getId(), "Tạo mới hồ sơ người: " + saved.getFullName());
 
@@ -65,6 +72,11 @@ public class PersonService {
     public PersonResponse updatePerson(Long personId, UpdatePersonRequest request, Long actorAccountId) {
         Person person = personRepository.findById(personId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hồ sơ cư dân", "id", personId));
+
+        if (!person.getVersion().equals(request.getVersion())) {
+            throw new ConflictException("PERSON_VERSION_CONFLICT",
+                    "Dữ liệu đã bị thay đổi bởi người khác. Vui lòng tải lại và thử lại");
+        }
 
         String newIdentityNumber = StringUtils.hasText(request.getIdentityNumber())
                 ? request.getIdentityNumber().trim()
@@ -83,9 +95,14 @@ public class PersonService {
         person.setIdentityNumber(newIdentityNumber);
         person.setPhoneNumber(StringUtils.hasText(request.getPhoneNumber()) ? request.getPhoneNumber().trim() : null);
         person.setEmail(StringUtils.hasText(request.getEmail()) ? request.getEmail().trim() : null);
-        person.setVersion(request.getVersion());
 
-        Person saved = personRepository.save(person);
+        Person saved;
+        try {
+            saved = personRepository.saveAndFlush(person);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException("IDENTITY_NUMBER_EXISTS",
+                    "Số giấy tờ định danh đã tồn tại");
+        }
 
         recordAudit(actorAccountId, "UPDATE_PERSON", saved.getId(), "Cập nhật hồ sơ người: " + saved.getFullName());
 
@@ -106,6 +123,9 @@ public class PersonService {
                     fullName.trim(), identityNumber.trim(), pageable).map(this::mapToResponse);
         } else if (StringUtils.hasText(fullName)) {
             return personRepository.findByFullNameContainingIgnoreCase(fullName.trim(), pageable)
+                    .map(this::mapToResponse);
+        } else if (StringUtils.hasText(identityNumber)) {
+            return personRepository.findByIdentityNumber(identityNumber.trim(), pageable)
                     .map(this::mapToResponse);
         } else {
             return personRepository.findAll(pageable).map(this::mapToResponse);

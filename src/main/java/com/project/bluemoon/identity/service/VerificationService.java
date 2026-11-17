@@ -9,6 +9,7 @@ import com.project.bluemoon.identity.repository.*;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -49,6 +50,11 @@ public class VerificationService {
         UserAccount account = accountRepository.findById(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", accountId));
 
+        if (account.getStatus() != AccountStatus.PENDING_VERIFICATION) {
+            throw new ConflictException("ACCOUNT_NOT_ELIGIBLE",
+                    "Chỉ tài khoản ở trạng thái chờ xác minh mới có thể gửi yêu cầu xác minh");
+        }
+
         if (verificationRepository.existsByAccountIdAndStatus(accountId, VerificationStatus.PENDING)) {
             throw new ConflictException("PENDING_REQUEST_EXISTS", "Tài khoản đã có một yêu cầu xác minh đang chờ duyệt");
         }
@@ -64,7 +70,12 @@ public class VerificationService {
         );
         verificationRequest.setSubmittedAt(Instant.now());
 
-        AccountVerificationRequest saved = verificationRepository.save(verificationRequest);
+        AccountVerificationRequest saved;
+        try {
+            saved = verificationRepository.saveAndFlush(verificationRequest);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException("PENDING_REQUEST_EXISTS", "Tài khoản đã có một yêu cầu xác minh đang chờ duyệt");
+        }
 
         AuditLog audit = new AuditLog(account, "SUBMIT_VERIFICATION", "ACCOUNT_VERIFICATION_REQUEST",
                 saved.getId(), "Gửi yêu cầu xác minh tài khoản", saved.getSubmittedAt());
@@ -105,6 +116,12 @@ public class VerificationService {
             throw new BusinessException("INVALID_STATUS", "Yêu cầu không ở trạng thái chờ duyệt");
         }
 
+        UserAccount userAccount = request.getAccount();
+        if (userAccount.getStatus() != AccountStatus.PENDING_VERIFICATION || userAccount.getPerson() != null) {
+            throw new ConflictException("ACCOUNT_NOT_ELIGIBLE",
+                    "Tài khoản không ở trạng thái chờ xác minh hoặc đã được liên kết với hồ sơ người");
+        }
+
         UserAccount adminAccount = accountRepository.findById(adminAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản quản trị", "id", adminAccountId));
 
@@ -133,12 +150,16 @@ public class VerificationService {
         AccountVerificationRequest savedRequest = verificationRepository.save(request);
 
         // 2. Link person, activate account, assign USER role, increase credentials_version
-        UserAccount userAccount = request.getAccount();
         userAccount.setPerson(matchedPerson);
         userAccount.setStatus(AccountStatus.ACTIVE);
         userAccount.setCredentialsVersion(userAccount.getCredentialsVersion() + 1);
         userAccount.addRole(userRole, adminAccount);
-        accountRepository.save(userAccount);
+        try {
+            accountRepository.saveAndFlush(userAccount);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException("PERSON_ALREADY_LINKED",
+                    "Hồ sơ người này đã được liên kết với một tài khoản khác");
+        }
 
         // 3. Revoke any pending tokens so user must re-login under verified context
         refreshTokenRepository.revokeAllByAccountId(userAccount.getId(), "ACCOUNT_APPROVED", now);
