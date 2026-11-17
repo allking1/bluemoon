@@ -148,12 +148,15 @@ Quy ước khoảng ngày hiệu lực chung (O-06):
 
 ---
 
-## 4. Contract Công khai cho Module Khác (`residency`, `billing`)
-Các module khác chỉ gọi qua package công khai `property.api` (phần BM-007d hiện gọi qua `UnitOwnershipService`; không gọi qua `UnitRepository` nội bộ, không kiểm tra role HTTP bên trong):
-1. **`com.project.bluemoon.property.api.UnitLookup.findSummary(long unitId)` -> `UnitSummary`**
-   - Trả `(id, unitCode, unitType, billableAreaM2, status)` với `UnitType` / `UnitStatus` thuộc `property.api` cho `residency` và `billing`.
-   - *Chuyển tiếp:* `UnitService.findSummary(long unitId)` -> `UnitSummaryResponse` đã đánh dấu `@Deprecated(forRemoval = true)`, chỉ giữ tạm trong lúc `residency` đổi import sang `property.api`.
+## 4. Contract Service Nội bộ cho Module Khác (`residency`, `billing`)
+
+Các module khác gọi trực tiếp qua public method của `UnitService` và `UnitOwnershipService` (không gọi qua Repository nội bộ, không kiểm tra role HTTP bên trong):
+
+1. **`UnitService.findSummary(long unitId)` -> `UnitSummaryResponse`**
+   - Trả `(id, unitCode, unitType, billableAreaM2, status)` cho `residency` và `billing`.
 2. **`UnitOwnershipService.findBillingRecipientForMonth(long unitId, YearMonth billingMonth)` / `findBillingRecipientAt(long unitId, LocalDate effectiveDate)` -> `Optional<BillingRecipientSnapshot>` (BM-007d)**
+   - Lấy mốc `billingMonth.atDay(1)` (ngày `01` của kỳ tháng theo L-04, không prorate chuyển nhượng giữa tháng).
+   - Trả snapshot gồm `(unitId, unitCode, unitType, billableAreaM2, responsibilityId, responsiblePersonId, responsibilityType, ownershipId, validFrom, validTo)` khi căn đang `ACTIVE` và có đúng 1 `billing_responsibility` hiệu lực tại ngày `01`.
 
 ---
 
