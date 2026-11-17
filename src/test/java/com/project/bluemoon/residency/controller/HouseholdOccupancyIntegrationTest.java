@@ -195,6 +195,64 @@ class HouseholdOccupancyIntegrationTest {
     }
 
     @Test
+    void readEndpointsRequireAuthenticatedActiveViewer() throws Exception {
+        long household = createHousehold("OCC-READ", LocalDate.of(2020, 1, 1));
+        long unit = createUnit(UnitType.APARTMENT, true);
+        moveIn(household, unit, "2020-01-01").andExpect(status().isCreated());
+
+        mvc.perform(get("/api/v1/households/{id}/occupancies", household))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/units/{id}/occupancies", unit))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/households/{id}/occupancy-changes", household))
+                .andExpect(status().isUnauthorized());
+
+        mvc.perform(get("/api/v1/households/{id}/occupancies", household)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/units/{id}/occupancies", unit)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/households/{id}/occupancy-changes", household)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+
+        UserAccount manager = accounts.findById(managerId).orElseThrow();
+        manager.setStatus(AccountStatus.PENDING_VERIFICATION);
+        accounts.saveAndFlush(manager);
+        mvc.perform(get("/api/v1/households/{id}/occupancies", household)
+                        .header("Authorization", bearer()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/units/{id}/occupancies", unit)
+                        .header("Authorization", bearer()))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/households/{id}/occupancy-changes", household)
+                        .header("Authorization", bearer()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void rejectsSameUnitTransferAndLeavingEndedOccupancy() throws Exception {
+        long household = createHousehold("OCC-STATE", LocalDate.of(2020, 1, 1));
+        long unit = createUnit(UnitType.APARTMENT, true);
+        long occupancy = id(moveIn(household, unit, "2020-01-01")
+                .andExpect(status().isCreated()), "occupancyId");
+
+        mvc.perform(post("/api/v1/households/{id}/occupancies/transfer", household)
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new TransferOccupancyRequest(
+                                unit, LocalDate.of(2021, 1, 1)))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("SAME_UNIT")));
+
+        leave(household, occupancy, "2021-01-01").andExpect(status().isOk());
+        leave(household, occupancy, "2022-01-01")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode", is("OCCUPANCY_NOT_OPEN")));
+    }
+
+    @Test
     void rejectsWrongUnitDatesAndUnauthorizedWrites() throws Exception {
         long household = createHousehold("OCC-D", LocalDate.of(2020, 1, 1));
         long kiosk = createUnit(UnitType.KIOSK, true);
