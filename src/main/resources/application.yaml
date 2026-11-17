@@ -9,9 +9,9 @@ spring:
     import: optional:file:.env[.properties]
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/bluemoon?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true}
-    username: ${SPRING_DATASOURCE_USERNAME:username}
-    password: ${SPRING_DATASOURCE_PASSWORD:password}
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
 
   jpa:
@@ -28,7 +28,7 @@ spring:
 
 bluemoon:
   jwt:
-    secret: ${JWT_SECRET:bluemoon-secret-key-must-be-at-least-256-bits-long-for-hmac-sha-256-security}
-    issuer: ${JWT_ISSUER:bluemoon-backend}
-    audience: ${JWT_AUDIENCE:bluemoon-api}
-    expiration-minutes: ${JWT_EXPIRATION_MINUTES:15}
+    secret: ${JWT_SECRET}
+    issuer: ${JWT_ISSUER}
+    audience: ${JWT_AUDIENCE}
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES}
