@@ -1,11 +1,11 @@
 package com.project.bluemoon.residency.service;
 
 import com.project.bluemoon.identity.entity.AccountStatus;
+import com.project.bluemoon.property.api.UnitLookup;
+import com.project.bluemoon.property.api.UnitStatus;
+import com.project.bluemoon.property.api.UnitSummary;
+import com.project.bluemoon.property.api.UnitType;
 import com.project.bluemoon.property.dto.response.PageResponse;
-import com.project.bluemoon.property.dto.response.UnitSummaryResponse;
-import com.project.bluemoon.property.entity.UnitStatus;
-import com.project.bluemoon.property.entity.UnitType;
-import com.project.bluemoon.property.service.UnitService;
 import com.project.bluemoon.residency.dto.request.LeaveOccupancyRequest;
 import com.project.bluemoon.residency.dto.request.MoveInRequest;
 import com.project.bluemoon.residency.dto.request.TransferOccupancyRequest;
@@ -50,19 +50,19 @@ public class HouseholdOccupancyService {
     private final HouseholdMembershipRepository memberships;
     private final HouseholdOccupancyRepository occupancies;
     private final HouseholdOccupancyChangeRepository changes;
-    private final UnitService units;
+    private final UnitLookup unitLookup;
     private final Clock clock;
 
     public HouseholdOccupancyService(HouseholdRepository households,
                                      HouseholdMembershipRepository memberships,
                                      HouseholdOccupancyRepository occupancies,
                                      HouseholdOccupancyChangeRepository changes,
-                                     UnitService units, Clock clock) {
+                                     UnitLookup unitLookup, Clock clock) {
         this.households = households;
         this.memberships = memberships;
         this.occupancies = occupancies;
         this.changes = changes;
-        this.units = units;
+        this.unitLookup = unitLookup;
         this.clock = clock;
     }
 
@@ -70,7 +70,7 @@ public class HouseholdOccupancyService {
     public OccupancyResponse moveIn(long householdId, MoveInRequest request) {
         long actorId = requireManagerAccountId();
         Household household = activeHouseholdForUpdate(householdId);
-        UnitSummaryResponse unit = eligibleUnitForRead(request.unitId());
+        UnitSummary unit = eligibleUnitForRead(request.unitId());
         requireAfterHeadStart(householdId, request.validFrom());
         if (occupancies.householdOverlapsOpenEnd(householdId, request.validFrom())) {
             throw new ConflictException(
@@ -111,7 +111,7 @@ public class HouseholdOccupancyService {
         if (source.getUnitId().equals(request.unitId())) {
             throw new ConflictException("SAME_UNIT", "Target unit must differ from current unit");
         }
-        UnitSummaryResponse targetUnit = eligibleUnitForRead(request.unitId());
+        UnitSummary targetUnit = eligibleUnitForRead(request.unitId());
         if (occupancies.unitOverlapsOpenEnd(targetUnit.id(), on)) {
             throw new ConflictException(
                     "UNIT_OCCUPANCY_OVERLAP", "Target unit already has an overlapping occupancy period");
@@ -172,7 +172,7 @@ public class HouseholdOccupancyService {
     public PageResponse<OccupancyResponse> listForUnit(long unitId, LocalDate on, int page, int size) {
         requireViewerAccountId();
         requirePage(page, size);
-        units.findSummary(unitId);
+        unitLookup.findSummary(unitId);
         Page<HouseholdOccupancy> result = occupancies.pageForUnit(unitId, on, pageRequest(page, size));
         return toPage(result);
     }
@@ -287,8 +287,8 @@ public class HouseholdOccupancyService {
         }
     }
 
-    private UnitSummaryResponse eligibleUnitForRead(long unitId) {
-        UnitSummaryResponse unit = units.findSummary(unitId);
+    private UnitSummary eligibleUnitForRead(long unitId) {
+        UnitSummary unit = unitLookup.findSummary(unitId);
         if (unit.status() != UnitStatus.ACTIVE
                 || (unit.unitType() != UnitType.APARTMENT && unit.unitType() != UnitType.PENTHOUSE)) {
             throw new ConflictException(
