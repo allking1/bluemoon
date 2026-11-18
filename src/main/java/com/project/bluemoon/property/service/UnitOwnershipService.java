@@ -2,6 +2,7 @@ package com.project.bluemoon.property.service;
 
 import com.project.bluemoon.identity.service.PersonService;
 import com.project.bluemoon.property.dto.request.AssignBillingResponsibilityRequest;
+import com.project.bluemoon.property.dto.request.ClosePeriodRequest;
 import com.project.bluemoon.property.dto.request.RecordOwnershipRequest;
 import com.project.bluemoon.property.dto.request.TransferOwnershipRequest;
 import com.project.bluemoon.property.dto.response.BillingRecipientSnapshot;
@@ -20,6 +21,7 @@ import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -69,7 +71,7 @@ public class UnitOwnershipService {
         if (ownerships.existsOverlappingForSameOwner(
                 unit.getId(), request.ownerPersonId(), request.validFrom(), request.validTo())) {
             throw new ConflictException(
-                    "OWNERSHIP_OVERLAP",
+                    PropertyErrors.OWNERSHIP_OVERLAP,
                     "Owner already has an overlapping ownership period on this unit");
         }
 
@@ -81,7 +83,7 @@ public class UnitOwnershipService {
                         r.getValidFrom(), r.getValidTo(), request.validFrom(), request.validTo()));
         if (hasOverlappingBuildingTenant) {
             throw new ConflictException(
-                    "BUILDING_TENANT_CONFLICT",
+                    PropertyErrors.BUILDING_TENANT_CONFLICT,
                     "Cannot record ownership overlapping an active BUILDING_TENANT period");
         }
 
@@ -113,6 +115,50 @@ public class UnitOwnershipService {
         return list.stream().map(this::toOwnershipResponse).toList();
     }
 
+    @Transactional(readOnly = true)
+    public UnitOwnershipResponse getOwnership(long unitId, long ownershipId) {
+        actor.requireUnitViewerAccountId();
+        UnitOwnershipEntity entity = ownerships.findById(ownershipId)
+                .filter(o -> o.getUnitId().equals(unitId))
+                .orElseThrow(() -> new ResourceNotFoundException("UnitOwnership", "id", ownershipId));
+        return toOwnershipResponse(entity);
+    }
+
+    @Transactional
+    public UnitOwnershipResponse closeOwnership(
+            long unitId, long ownershipId, ClosePeriodRequest request) {
+        long actorId = actor.requireManagerAccountId();
+        LocalDate validTo = request.validTo();
+        if (validTo.isAfter(todayInBusinessZone())) {
+            throw new BusinessException(
+                    PropertyErrors.EFFECTIVE_DATE_IN_FUTURE, "validTo cannot be in the future");
+        }
+
+        lockRequiredActiveUnit(unitId);
+        UnitOwnershipEntity entity = ownerships.findById(ownershipId)
+                .filter(o -> o.getUnitId().equals(unitId))
+                .orElseThrow(() -> new ResourceNotFoundException("UnitOwnership", "id", ownershipId));
+
+        if (!validTo.isAfter(entity.getValidFrom())) {
+            throw new BusinessException(
+                    PropertyErrors.INVALID_EFFECTIVE_PERIOD,
+                    "validTo must be strictly after validFrom");
+        }
+        if (entity.getValidTo() != null && !validTo.isBefore(entity.getValidTo())) {
+            throw new ConflictException(
+                    PropertyErrors.OWNERSHIP_ALREADY_CLOSED,
+                    "Ownership already ends on or before requested validTo");
+        }
+        if (responsibilities.existsByOwnershipIdExceedingEnd(ownershipId, validTo)) {
+            throw new ConflictException(
+                    PropertyErrors.OWNERSHIP_HAS_ACTIVE_BILLING_RESPONSIBILITY,
+                    "Close or adjust linked billing responsibility before closing ownership");
+        }
+
+        entity.closeAt(validTo, actorId, clock.instant());
+        return toOwnershipResponse(ownerships.saveAndFlush(entity));
+    }
+
     @Transactional
     public BillingResponsibilityResponse assignBillingResponsibility(
             long unitId, AssignBillingResponsibilityRequest request) {
@@ -125,7 +171,7 @@ public class UnitOwnershipService {
         if (responsibilities.existsOverlappingByUnitId(
                 unit.getId(), request.validFrom(), request.validTo())) {
             throw new ConflictException(
-                    "BILLING_RESPONSIBILITY_OVERLAP",
+                    PropertyErrors.BILLING_RESPONSIBILITY_OVERLAP,
                     "Unit already has an overlapping billing responsibility period");
         }
 
@@ -135,7 +181,7 @@ public class UnitOwnershipService {
         if (request.responsibilityType() == ResponsibilityType.OWNER) {
             if (ownershipId == null) {
                 throw new BusinessException(
-                        "OWNERSHIP_ID_REQUIRED",
+                        PropertyErrors.OWNERSHIP_ID_REQUIRED,
                         "ownershipId is required when responsibilityType is OWNER");
             }
             UnitOwnershipEntity ownership = ownerships.findById(ownershipId)
@@ -144,30 +190,30 @@ public class UnitOwnershipService {
             if (!ownership.getUnitId().equals(unitId)
                     || !ownership.getOwnerPersonId().equals(request.responsiblePersonId())) {
                 throw new ConflictException(
-                        "OWNERSHIP_MISMATCH",
+                        PropertyErrors.OWNERSHIP_MISMATCH,
                         "Ownership record does not belong to the specified unit and person");
             }
             if (!ownership.coversPeriod(request.validFrom(), request.validTo())) {
                 throw new ConflictException(
-                        "RESPONSIBILITY_OUTSIDE_OWNERSHIP",
+                        PropertyErrors.RESPONSIBILITY_OUTSIDE_OWNERSHIP,
                         "Billing responsibility period must fall within the ownership period");
             }
         } else {
             if (ownershipId != null) {
                 throw new BusinessException(
-                        "BUILDING_TENANT_FORBIDS_OWNERSHIP",
+                        PropertyErrors.BUILDING_TENANT_FORBIDS_OWNERSHIP,
                         "ownershipId must be null when responsibilityType is BUILDING_TENANT");
             }
             if (evidenceRef == null) {
                 throw new BusinessException(
-                        "EVIDENCE_REQUIRED",
+                        PropertyErrors.EVIDENCE_REQUIRED,
                         "evidenceRef is required for BUILDING_TENANT");
             }
             List<UnitOwnershipEntity> overlappingOwners = ownerships.findOverlappingByUnitId(
                     unitId, request.validFrom(), request.validTo());
             if (!overlappingOwners.isEmpty()) {
                 throw new ConflictException(
-                        "UNIT_HAS_OWNER_IN_PERIOD",
+                        PropertyErrors.UNIT_HAS_OWNER_IN_PERIOD,
                         "BUILDING_TENANT is not allowed when unit has owners in the period (L-03)");
             }
         }
@@ -202,6 +248,48 @@ public class UnitOwnershipService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public BillingResponsibilityResponse getBillingResponsibility(
+            long unitId, long responsibilityId) {
+        actor.requireUnitViewerAccountId();
+        BillingResponsibilityEntity entity = responsibilities.findById(responsibilityId)
+                .filter(r -> r.getUnitId().equals(unitId))
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "BillingResponsibility", "id", responsibilityId));
+        return toResponsibilityResponse(entity);
+    }
+
+    @Transactional
+    public BillingResponsibilityResponse closeBillingResponsibility(
+            long unitId, long responsibilityId, ClosePeriodRequest request) {
+        long actorId = actor.requireManagerAccountId();
+        LocalDate validTo = request.validTo();
+        if (validTo.isAfter(todayInBusinessZone())) {
+            throw new BusinessException(
+                    PropertyErrors.EFFECTIVE_DATE_IN_FUTURE, "validTo cannot be in the future");
+        }
+
+        lockRequiredActiveUnit(unitId);
+        BillingResponsibilityEntity entity = responsibilities.findById(responsibilityId)
+                .filter(r -> r.getUnitId().equals(unitId))
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "BillingResponsibility", "id", responsibilityId));
+
+        if (!validTo.isAfter(entity.getValidFrom())) {
+            throw new BusinessException(
+                    PropertyErrors.INVALID_EFFECTIVE_PERIOD,
+                    "validTo must be strictly after validFrom");
+        }
+        if (entity.getValidTo() != null && !validTo.isBefore(entity.getValidTo())) {
+            throw new ConflictException(
+                    PropertyErrors.BILLING_RESPONSIBILITY_ALREADY_CLOSED,
+                    "Billing responsibility already ends on or before requested validTo");
+        }
+
+        entity.closeAt(validTo, actorId, clock.instant());
+        return toResponsibilityResponse(responsibilities.saveAndFlush(entity));
+    }
+
     @Transactional
     public List<UnitOwnershipResponse> transferOwnership(
             long unitId, TransferOwnershipRequest request) {
@@ -209,7 +297,8 @@ public class UnitOwnershipService {
         LocalDate transferDate = request.transferDate();
         if (transferDate.isAfter(todayInBusinessZone())) {
             throw new BusinessException(
-                    "EFFECTIVE_DATE_IN_FUTURE", "Transfer date cannot be in the future");
+                    PropertyErrors.EFFECTIVE_DATE_IN_FUTURE,
+                    "Transfer date cannot be in the future");
         }
 
         UnitEntity unit = lockRequiredActiveUnit(unitId);
@@ -218,7 +307,7 @@ public class UnitOwnershipService {
                 ownerships.findEffectiveByUnitIdOnDate(unitId, transferDate);
         if (currentOwners.isEmpty()) {
             throw new ConflictException(
-                    "NO_ACTIVE_OWNERSHIP_TO_TRANSFER",
+                    PropertyErrors.NO_ACTIVE_OWNERSHIP_TO_TRANSFER,
                     "Unit has no effective ownership on transferDate to transfer from");
         }
 
@@ -227,26 +316,33 @@ public class UnitOwnershipService {
         for (UnitOwnershipEntity existing : allUnitOwnerships) {
             if (!existing.getValidFrom().isBefore(transferDate)) {
                 throw new ConflictException(
-                        "INVALID_TRANSFER_DATE",
+                        PropertyErrors.INVALID_TRANSFER_DATE,
                         "Transfer date must be strictly after existing ownership validFrom dates");
+            }
+        }
+
+        // I-1: Không cho chuyển nhượng lùi ngày nếu đã có kỳ chịu phí bắt đầu >= transferDate
+        List<BillingResponsibilityEntity> allUnitResponsibilities =
+                responsibilities.findAllByUnitIdOrderByTimeline(unitId);
+        for (BillingResponsibilityEntity existingResp : allUnitResponsibilities) {
+            if (!existingResp.getValidFrom().isBefore(transferDate)) {
+                throw new ConflictException(
+                        PropertyErrors.INVALID_TRANSFER_DATE,
+                        "Transfer date must be strictly after existing billing responsibility validFrom dates");
             }
         }
 
         validateNewOwnersPayload(request);
 
+        Instant now = clock.instant();
         responsibilities.findEffectiveByUnitIdOnDate(unitId, transferDate)
                 .ifPresent(activeResp -> {
-                    if (!transferDate.isAfter(activeResp.getValidFrom())) {
-                        throw new ConflictException(
-                                "INVALID_TRANSFER_DATE",
-                                "Transfer date must be strictly after current billing responsibility validFrom");
-                    }
-                    activeResp.closeAt(transferDate);
+                    activeResp.closeAt(transferDate, actorId, now);
                     responsibilities.saveAndFlush(activeResp);
                 });
 
         for (UnitOwnershipEntity oldOwner : currentOwners) {
-            oldOwner.closeAt(transferDate);
+            oldOwner.closeAt(transferDate, actorId, now);
         }
         ownerships.saveAllAndFlush(currentOwners);
 
@@ -261,7 +357,7 @@ public class UnitOwnershipService {
                     transferDate,
                     null,
                     actorId,
-                    clock.instant());
+                    now);
             UnitOwnershipEntity saved = ownerships.saveAndFlush(newOwnership);
             created.add(saved);
             if (request.billingResponsiblePersonId() != null
@@ -280,7 +376,7 @@ public class UnitOwnershipService {
                     null,
                     normalizeNullableText(request.billingEvidenceRef()),
                     actorId,
-                    clock.instant());
+                    now);
             responsibilities.saveAndFlush(newResp);
         }
 
@@ -320,7 +416,7 @@ public class UnitOwnershipService {
                 .orElseThrow(() -> new ResourceNotFoundException("Unit", "id", unitId));
         if (unit.getStatus() != UnitStatus.ACTIVE) {
             throw new ConflictException(
-                    "UNIT_NOT_ACTIVE",
+                    PropertyErrors.UNIT_NOT_ACTIVE,
                     "Ownership and billing responsibility require an ACTIVE unit");
         }
         return unit;
@@ -333,11 +429,12 @@ public class UnitOwnershipService {
     private void validateEffectiveDates(LocalDate validFrom, LocalDate validTo) {
         if (validFrom.isAfter(todayInBusinessZone())) {
             throw new BusinessException(
-                    "EFFECTIVE_DATE_IN_FUTURE", "validFrom cannot be in the future");
+                    PropertyErrors.EFFECTIVE_DATE_IN_FUTURE, "validFrom cannot be in the future");
         }
         if (validTo != null && !validTo.isAfter(validFrom)) {
             throw new BusinessException(
-                    "INVALID_EFFECTIVE_PERIOD", "validTo must be strictly after validFrom");
+                    PropertyErrors.INVALID_EFFECTIVE_PERIOD,
+                    "validTo must be strictly after validFrom");
         }
     }
 
@@ -345,16 +442,29 @@ public class UnitOwnershipService {
             long unitId, LocalDate validFrom, LocalDate validTo, BigDecimal addedShare) {
         List<UnitOwnershipEntity> overlapping =
                 ownerships.findOverlappingByUnitId(unitId, validFrom, validTo);
-        BigDecimal sum = addedShare;
+
+        // Kiểm tra tổng tỷ lệ tại từng mốc biên nơi tập sở hữu hiệu lực thay đổi trong [validFrom, validTo)
+        Set<LocalDate> checkPoints = new HashSet<>();
+        checkPoints.add(validFrom);
         for (UnitOwnershipEntity existing : overlapping) {
-            if (existing.getSharePercentage() != null) {
-                sum = sum.add(existing.getSharePercentage());
+            LocalDate point = existing.getValidFrom();
+            if (!point.isBefore(validFrom) && (validTo == null || point.isBefore(validTo))) {
+                checkPoints.add(point);
             }
         }
-        if (sum.compareTo(HUNDRED) > 0) {
-            throw new ConflictException(
-                    "OWNERSHIP_SHARE_EXCEEDS_100",
-                    "Total ownership share percentage cannot exceed 100%");
+
+        for (LocalDate point : checkPoints) {
+            BigDecimal sumAtPoint = addedShare;
+            for (UnitOwnershipEntity existing : overlapping) {
+                if (existing.isEffectiveOn(point) && existing.getSharePercentage() != null) {
+                    sumAtPoint = sumAtPoint.add(existing.getSharePercentage());
+                }
+            }
+            if (sumAtPoint.compareTo(HUNDRED) > 0) {
+                throw new ConflictException(
+                        PropertyErrors.OWNERSHIP_SHARE_EXCEEDS_100,
+                        "Total ownership share percentage cannot exceed 100%");
+            }
         }
     }
 
@@ -364,7 +474,7 @@ public class UnitOwnershipService {
         for (TransferOwnershipRequest.NewOwnerShare owner : request.newOwners()) {
             if (!seenPersons.add(owner.ownerPersonId())) {
                 throw new BusinessException(
-                        "DUPLICATE_NEW_OWNER",
+                        PropertyErrors.DUPLICATE_NEW_OWNER,
                         "Duplicate ownerPersonId in transfer request: " + owner.ownerPersonId());
             }
             requirePersonExists(owner.ownerPersonId());
@@ -374,13 +484,13 @@ public class UnitOwnershipService {
         }
         if (totalShare.compareTo(HUNDRED) > 0) {
             throw new ConflictException(
-                    "OWNERSHIP_SHARE_EXCEEDS_100",
+                    PropertyErrors.OWNERSHIP_SHARE_EXCEEDS_100,
                     "Total ownership share percentage cannot exceed 100%");
         }
         if (request.billingResponsiblePersonId() != null
                 && !seenPersons.contains(request.billingResponsiblePersonId())) {
             throw new BusinessException(
-                    "BILLING_REPRESENTATIVE_NOT_IN_NEW_OWNERS",
+                    PropertyErrors.BILLING_REPRESENTATIVE_NOT_IN_NEW_OWNERS,
                     "billingResponsiblePersonId must be one of the new owners");
         }
     }
@@ -408,7 +518,9 @@ public class UnitOwnershipService {
                 e.getSharePercentage(),
                 e.getValidFrom(),
                 e.getValidTo(),
-                e.getRecordedAt());
+                e.getRecordedAt(),
+                e.getClosedByAccountId(),
+                e.getClosedAt());
     }
 
     private BillingResponsibilityResponse toResponsibilityResponse(BillingResponsibilityEntity e) {
@@ -421,6 +533,8 @@ public class UnitOwnershipService {
                 e.getValidFrom(),
                 e.getValidTo(),
                 e.getEvidenceRef(),
-                e.getRecordedAt());
+                e.getRecordedAt(),
+                e.getClosedByAccountId(),
+                e.getClosedAt());
     }
 }

@@ -47,6 +47,12 @@ public class BillingResponsibilityEntity {
     @Column(name = "recorded_at", nullable = false, updatable = false)
     private Instant recordedAt;
 
+    @Column(name = "closed_by_account_id")
+    private Long closedByAccountId;
+
+    @Column(name = "closed_at")
+    private Instant closedAt;
+
     protected BillingResponsibilityEntity() {}
 
     public BillingResponsibilityEntity(
@@ -73,7 +79,7 @@ public class BillingResponsibilityEntity {
         this.recordedAt = recordedAt;
     }
 
-    public void closeAt(LocalDate endDate) {
+    public void closeAt(LocalDate endDate, long actorAccountId, Instant closedAt) {
         if (endDate == null || !endDate.isAfter(this.validFrom)) {
             throw new IllegalArgumentException("End date must be strictly after validFrom");
         }
@@ -81,6 +87,8 @@ public class BillingResponsibilityEntity {
             throw new IllegalStateException("Responsibility already ended earlier");
         }
         this.validTo = endDate;
+        this.closedByAccountId = actorAccountId;
+        this.closedAt = closedAt;
     }
 
     public Long getId() { return id; }
@@ -93,4 +101,6 @@ public class BillingResponsibilityEntity {
     public String getEvidenceRef() { return evidenceRef; }
     public Long getRecordedByAccountId() { return recordedByAccountId; }
     public Instant getRecordedAt() { return recordedAt; }
+    public Long getClosedByAccountId() { return closedByAccountId; }
+    public Instant getClosedAt() { return closedAt; }
 }

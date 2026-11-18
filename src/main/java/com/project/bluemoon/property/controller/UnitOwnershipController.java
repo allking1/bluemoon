@@ -1,6 +1,7 @@
 package com.project.bluemoon.property.controller;
 
 import com.project.bluemoon.property.dto.request.AssignBillingResponsibilityRequest;
+import com.project.bluemoon.property.dto.request.ClosePeriodRequest;
 import com.project.bluemoon.property.dto.request.RecordOwnershipRequest;
 import com.project.bluemoon.property.dto.request.TransferOwnershipRequest;
 import com.project.bluemoon.property.dto.response.BillingResponsibilityResponse;
@@ -45,6 +46,21 @@ public class UnitOwnershipController {
         return ResponseEntity.ok(service.listOwnerships(unitId, effectiveOn));
     }
 
+    @GetMapping("/ownerships/{ownershipId}")
+    public ResponseEntity<UnitOwnershipResponse> getOwnership(
+            @PathVariable long unitId,
+            @PathVariable long ownershipId) {
+        return ResponseEntity.ok(service.getOwnership(unitId, ownershipId));
+    }
+
+    @PostMapping("/ownerships/{ownershipId}/close")
+    public ResponseEntity<UnitOwnershipResponse> closeOwnership(
+            @PathVariable long unitId,
+            @PathVariable long ownershipId,
+            @Valid @RequestBody ClosePeriodRequest request) {
+        return ResponseEntity.ok(service.closeOwnership(unitId, ownershipId, request));
+    }
+
     @PostMapping("/ownerships/transfer")
     public ResponseEntity<List<UnitOwnershipResponse>> transferOwnership(
             @PathVariable long unitId,
@@ -69,5 +85,21 @@ public class UnitOwnershipController {
             @PathVariable long unitId,
             @RequestParam(required = false) LocalDate effectiveOn) {
         return ResponseEntity.ok(service.listBillingResponsibilities(unitId, effectiveOn));
+    }
+
+    @GetMapping("/billing-responsibilities/{responsibilityId}")
+    public ResponseEntity<BillingResponsibilityResponse> getBillingResponsibility(
+            @PathVariable long unitId,
+            @PathVariable long responsibilityId) {
+        return ResponseEntity.ok(service.getBillingResponsibility(unitId, responsibilityId));
+    }
+
+    @PostMapping("/billing-responsibilities/{responsibilityId}/close")
+    public ResponseEntity<BillingResponsibilityResponse> closeBillingResponsibility(
+            @PathVariable long unitId,
+            @PathVariable long responsibilityId,
+            @Valid @RequestBody ClosePeriodRequest request) {
+        return ResponseEntity.ok(
+                service.closeBillingResponsibility(unitId, responsibilityId, request));
     }
 }
