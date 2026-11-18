@@ -300,6 +300,145 @@ class HouseholdOccupancyIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    void rejectsMalformedJsonAndUnparseableDateInWritePayloads() throws Exception {
+        long household = createHousehold("OCC-BAD-REQ", LocalDate.of(2020, 1, 1));
+        long unit = createUnit(UnitType.APARTMENT, true);
+
+        mvc.perform(post("/api/v1/households/{id}/occupancies", household)
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unitId\": " + unit + ", \"validFrom\":}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code", is("INVALID_REQUEST_BODY")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_REQUEST_BODY")));
+
+        mvc.perform(post("/api/v1/households/{id}/occupancies", household)
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unitId\": " + unit + ", \"validFrom\": \"not-a-date\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code", is("INVALID_REQUEST_BODY")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_REQUEST_BODY")));
+
+        mvc.perform(post("/api/v1/households/{id}/occupancies/transfer", household)
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unitId\": " + unit + ", \"transferDate\": \"invalid-date\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code", is("INVALID_REQUEST_BODY")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_REQUEST_BODY")));
+
+        mvc.perform(post("/api/v1/households/{id}/occupancies/{oid}/leave", household, 1L)
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"validTo\": \"invalid-date\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code", is("INVALID_REQUEST_BODY")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_REQUEST_BODY")));
+    }
+
+    @Test
+    void rejectsMismatchedParameterTypesInOccupancyRequests() throws Exception {
+        long household = createHousehold("OCC-TYPE-ERR", LocalDate.of(2020, 1, 1));
+        long unit = createUnit(UnitType.APARTMENT, true);
+
+        mvc.perform(get("/api/v1/households/{id}/occupancies", household)
+                        .param("effectiveOn", "not-a-date")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code", is("TYPE_MISMATCH")))
+                .andExpect(jsonPath("$.errorCode", is("TYPE_MISMATCH")));
+
+        mvc.perform(get("/api/v1/households/{id}/occupancies", household)
+                        .param("page", "abc")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code", is("TYPE_MISMATCH")))
+                .andExpect(jsonPath("$.errorCode", is("TYPE_MISMATCH")));
+
+        mvc.perform(get("/api/v1/households/{id}/occupancies", "not-a-number")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code", is("TYPE_MISMATCH")))
+                .andExpect(jsonPath("$.errorCode", is("TYPE_MISMATCH")));
+
+        mvc.perform(get("/api/v1/units/{id}/occupancies", "not-a-number")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code", is("TYPE_MISMATCH")))
+                .andExpect(jsonPath("$.errorCode", is("TYPE_MISMATCH")));
+    }
+
+    @Test
+    void rejectsInvalidPageBoundsInOccupancyReadQueries() throws Exception {
+        long household = createHousehold("OCC-PAGE-ERR", LocalDate.of(2020, 1, 1));
+        long unit = createUnit(UnitType.APARTMENT, true);
+
+        mvc.perform(get("/api/v1/households/{id}/occupancies", household)
+                        .param("page", "-1")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code", is("INVALID_PAGE")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_PAGE")));
+
+        mvc.perform(get("/api/v1/households/{id}/occupancies", household)
+                        .param("size", "0")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code", is("INVALID_PAGE")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_PAGE")));
+
+        mvc.perform(get("/api/v1/households/{id}/occupancies", household)
+                        .param("size", "101")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code", is("INVALID_PAGE")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_PAGE")));
+
+        mvc.perform(get("/api/v1/units/{id}/occupancies", unit)
+                        .param("page", "-1")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code", is("INVALID_PAGE")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_PAGE")));
+
+        mvc.perform(get("/api/v1/units/{id}/occupancies", unit)
+                        .param("size", "0")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code", is("INVALID_PAGE")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_PAGE")));
+
+        mvc.perform(get("/api/v1/units/{id}/occupancies", unit)
+                        .param("size", "101")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code", is("INVALID_PAGE")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_PAGE")));
+
+        mvc.perform(get("/api/v1/households/{id}/occupancy-changes", household)
+                        .param("page", "-1")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code", is("INVALID_PAGE")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_PAGE")));
+
+        mvc.perform(get("/api/v1/households/{id}/occupancy-changes", household)
+                        .param("size", "0")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code", is("INVALID_PAGE")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_PAGE")));
+
+        mvc.perform(get("/api/v1/households/{id}/occupancy-changes", household)
+                        .param("size", "101")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code", is("INVALID_PAGE")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_PAGE")));
+    }
+
     private long createHousehold(String code, LocalDate from) throws Exception {
         Long personId = persons.save(new Person(code + " head")).getId();
         MvcResult result = mvc.perform(post("/api/v1/households")
