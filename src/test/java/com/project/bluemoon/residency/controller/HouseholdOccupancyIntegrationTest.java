@@ -77,9 +77,9 @@ class HouseholdOccupancyIntegrationTest {
     void setUp() throws Exception {
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilter(springSecurityFilterChain).build();
         clean();
-        AppRole managerRole = roles.save(new AppRole(RoleCode.MANAGER, "Manager"));
-        AppRole accountantRole = roles.save(new AppRole(RoleCode.ACCOUNTANT, "Accountant"));
-        AppRole userRole = roles.save(new AppRole(RoleCode.USER, "User"));
+        AppRole managerRole = findOrCreateRole(RoleCode.MANAGER, "Manager");
+        AppRole accountantRole = findOrCreateRole(RoleCode.ACCOUNTANT, "Accountant");
+        AppRole userRole = findOrCreateRole(RoleCode.USER, "User");
         UserAccount manager = new UserAccount("occupancy_manager", passwordEncoder.encode("password"),
                 AccountStatus.ACTIVE);
         manager.setPerson(persons.save(new Person("Manager")));
@@ -379,6 +379,10 @@ class HouseholdOccupancyIntegrationTest {
         verificationRequests.deleteAll();
         accounts.deleteAll();
         persons.deleteAll();
-        roles.deleteAll();
+    }
+
+    private AppRole findOrCreateRole(RoleCode code, String name) {
+        return roles.findByRoleCode(code)
+                .orElseGet(() -> roles.save(new AppRole(code, name)));
     }
 }

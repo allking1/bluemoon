@@ -79,11 +79,10 @@ class HouseholdControllerIntegrationTest {
         verificationRequests.deleteAll();
         accounts.deleteAll();
         persons.deleteAll();
-        roles.deleteAll();
 
-        AppRole managerRole = roles.save(new AppRole(RoleCode.MANAGER, "Ban quản lý"));
-        AppRole accountantRole = roles.save(new AppRole(RoleCode.ACCOUNTANT, "Kế toán"));
-        AppRole userRole = roles.save(new AppRole(RoleCode.USER, "Cư dân"));
+        AppRole managerRole = findOrCreateRole(RoleCode.MANAGER, "Ban quản lý");
+        AppRole accountantRole = findOrCreateRole(RoleCode.ACCOUNTANT, "Kế toán");
+        AppRole userRole = findOrCreateRole(RoleCode.USER, "Cư dân");
         Person managerPerson = persons.save(new Person("Manager"));
         Person accountantPerson = persons.save(new Person("Accountant"));
         Person userPerson = persons.save(new Person("User"));
@@ -762,5 +761,10 @@ class HouseholdControllerIntegrationTest {
                 .andReturn();
         return objectMapper.readTree(result.getResponse().getContentAsString())
                 .get("accessToken").asText();
+    }
+
+    private AppRole findOrCreateRole(RoleCode code, String name) {
+        return roles.findByRoleCode(code)
+                .orElseGet(() -> roles.save(new AppRole(code, name)));
     }
 }
