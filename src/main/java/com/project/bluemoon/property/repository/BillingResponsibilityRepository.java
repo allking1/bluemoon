@@ -37,4 +37,13 @@ public interface BillingResponsibilityRepository
             @Param("unitId") Long unitId,
             @Param("validFrom") LocalDate validFrom,
             @Param("validTo") LocalDate validTo);
+
+    @Query("""
+            select count(r) > 0 from BillingResponsibilityEntity r
+            where r.ownershipId = :ownershipId
+              and (r.validFrom >= :validTo or r.validTo is null or r.validTo > :validTo)
+            """)
+    boolean existsByOwnershipIdExceedingEnd(
+            @Param("ownershipId") Long ownershipId,
+            @Param("validTo") LocalDate validTo);
 }
