@@ -44,6 +44,11 @@ public class AccountAdminService {
         UserAccount targetAccount = accountRepository.findWithRolesById(targetAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", targetAccountId));
 
+        if (targetAccount.getStatus() != AccountStatus.ACTIVE) {
+            throw new ConflictException("ACCOUNT_NOT_ACTIVE",
+                    "Chỉ có thể gán vai trò cho tài khoản đang ở trạng thái ACTIVE");
+        }
+
         UserAccount adminAccount = accountRepository.findById(adminAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản quản trị", "id", adminAccountId));
 

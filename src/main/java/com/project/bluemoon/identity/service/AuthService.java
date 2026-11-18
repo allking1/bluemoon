@@ -61,7 +61,7 @@ public class AuthService {
         this.tokenProvider = tokenProvider;
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = BadCredentialsException.class)
     public AuthResponse login(LoginRequest request, HttpServletResponse response) {
         UserAccount account = accountRepository.findWithRolesByUsername(request.getUsername())
                 .orElseThrow(() -> new BadCredentialsException("Tên đăng nhập hoặc mật khẩu không chính xác"));
@@ -105,12 +105,12 @@ public class AuthService {
 
         Instant expiresAt = now.plus(REFRESH_TOKEN_DAYS, ChronoUnit.DAYS);
         RefreshToken refreshToken = new RefreshToken(
-                account,
-                familyId,
-                tokenHash,
-                account.getCredentialsVersion(),
-                now,
-                expiresAt
+            account,
+            familyId,
+            tokenHash,
+            account.getCredentialsVersion(),
+            now,
+            expiresAt
         );
         refreshTokenRepository.save(refreshToken);
 
@@ -130,7 +130,7 @@ public class AuthService {
         return new AuthResponse(accessToken, tokenProvider.getExpirationSeconds(), refreshTokenSecret, authUser);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = BadCredentialsException.class)
     public AuthResponse refresh(String refreshTokenSecret, HttpServletResponse response) {
         if (!StringUtils.hasText(refreshTokenSecret)) {
             throw new BadCredentialsException("Refresh token không được để trống");
@@ -176,9 +176,9 @@ public class AuthService {
             throw new BadCredentialsException("Thông tin bảo mật của tài khoản đã thay đổi, vui lòng đăng nhập lại");
         }
 
-        // Rotation: Mark old token as used
+        // Mark old token as used
         oldToken.setUsedAt(now);
-        refreshTokenRepository.save(oldToken);
+        refreshTokenRepository.saveAndFlush(oldToken);
 
         // Issue new token in same family with same absolute expiresAt
         String newSecret = generateSecureToken();

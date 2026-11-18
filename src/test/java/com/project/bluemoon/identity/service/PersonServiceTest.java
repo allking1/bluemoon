@@ -16,8 +16,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -61,7 +67,7 @@ class PersonServiceTest {
         saved.setPhoneNumber("0901234567");
         saved.setEmail("lethic@example.com");
 
-        when(personRepository.save(any(Person.class))).thenReturn(saved);
+        when(personRepository.saveAndFlush(any(Person.class))).thenReturn(saved);
 
         PersonResponse response = personService.createPerson(request, 1L);
 
@@ -85,6 +91,22 @@ class PersonServiceTest {
     }
 
     @Test
+    @DisplayName("Tạo hồ sơ thất bại khi race condition gây DataIntegrityViolationException")
+    void testCreatePerson_ConcurrentDuplicateIdentityNumber_ThrowsConflictException() {
+        CreatePersonRequest request = new CreatePersonRequest(
+                "Lê Thị C", LocalDate.of(1990, 5, 12), Gender.FEMALE,
+                "012345678901", "0901234567", "lethic@example.com"
+        );
+
+        when(personRepository.existsByIdentityNumber("012345678901")).thenReturn(false);
+        when(personRepository.saveAndFlush(any(Person.class)))
+                .thenThrow(new DataIntegrityViolationException("Duplicate entry for key 'uq_person_identity'"));
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> personService.createPerson(request, 1L));
+        assertEquals("IDENTITY_NUMBER_EXISTS", ex.getCode());
+    }
+
+    @Test
     @DisplayName("Cập nhật hồ sơ Person thành công")
     void testUpdatePerson_Success() {
         Person person = new Person("Nguyễn Văn D");
@@ -93,7 +115,7 @@ class PersonServiceTest {
         person.setVersion(0L);
 
         when(personRepository.findById(60L)).thenReturn(Optional.of(person));
-        when(personRepository.save(any(Person.class))).thenReturn(person);
+        when(personRepository.saveAndFlush(any(Person.class))).thenReturn(person);
 
         UpdatePersonRequest request = new UpdatePersonRequest(
                 "Nguyễn Văn D Đã Đổi Tên", LocalDate.of(1985, 1, 1), Gender.MALE,
@@ -104,8 +126,47 @@ class PersonServiceTest {
 
         assertNotNull(response);
         assertEquals("Nguyễn Văn D Đã Đổi Tên", person.getFullName());
-        verify(personRepository).save(person);
+        verify(personRepository).saveAndFlush(person);
         verify(auditLogRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("Cập nhật hồ sơ thất bại khi version không khớp (PERSON_VERSION_CONFLICT)")
+    void testUpdatePerson_VersionConflict_ThrowsConflictException() {
+        Person person = new Person("Nguyễn Văn D");
+        person.setId(60L);
+        person.setVersion(2L);
+
+        when(personRepository.findById(60L)).thenReturn(Optional.of(person));
+
+        UpdatePersonRequest request = new UpdatePersonRequest(
+                "Nguyễn Văn D Đã Đổi Tên", LocalDate.of(1985, 1, 1), Gender.MALE,
+                "111111111111", "0987654321", "d@example.com", 1L
+        );
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> personService.updatePerson(60L, request, 1L));
+        assertEquals("PERSON_VERSION_CONFLICT", ex.getCode());
+        verify(personRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("Cập nhật hồ sơ thất bại khi race condition gây DataIntegrityViolationException")
+    void testUpdatePerson_ConcurrentDuplicateIdentityNumber_ThrowsConflictException() {
+        Person person = new Person("Nguyễn Văn D");
+        person.setId(60L);
+        person.setIdentityNumber("111111111111");
+
+        when(personRepository.findById(60L)).thenReturn(Optional.of(person));
+        when(personRepository.existsByIdentityNumber("222222222222")).thenReturn(false);
+        when(personRepository.saveAndFlush(any(Person.class)))
+                .thenThrow(new DataIntegrityViolationException("Duplicate entry for key 'uq_person_identity'"));
+
+        UpdatePersonRequest request = new UpdatePersonRequest(
+                "Nguyễn Văn D", null, null, "222222222222", null, null, 0L
+        );
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> personService.updatePerson(60L, request, 1L));
+        assertEquals("IDENTITY_NUMBER_EXISTS", ex.getCode());
     }
 
     @Test
@@ -114,5 +175,75 @@ class PersonServiceTest {
         when(personRepository.findById(999L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> personService.getPerson(999L));
+    }
+
+    @Test
+    @DisplayName("Tra cứu Person theo cả fullName và identityNumber")
+    void testSearchPersons_BothFullNameAndIdentityNumber() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Person person = new Person("Nguyễn Văn A");
+        person.setId(1L);
+        person.setIdentityNumber("079195000123");
+        when(personRepository.findByFullNameContainingIgnoreCaseAndIdentityNumberContaining("Nguyễn", "079", pageable))
+                .thenReturn(new PageImpl<>(List.of(person), pageable, 1));
+
+        Page<PersonResponse> result = personService.searchPersons(" Nguyễn ", " 079 ", pageable);
+
+        assertNotNull(result);
+        assertEquals(1, result.getTotalElements());
+        assertEquals("Nguyễn Văn A", result.getContent().get(0).getFullName());
+        verify(personRepository).findByFullNameContainingIgnoreCaseAndIdentityNumberContaining("Nguyễn", "079", pageable);
+    }
+
+    @Test
+    @DisplayName("Tra cứu Person chỉ theo fullName")
+    void testSearchPersons_FullNameOnly() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Person person = new Person("Trần Thị B");
+        person.setId(2L);
+        when(personRepository.findByFullNameContainingIgnoreCase("Trần", pageable))
+                .thenReturn(new PageImpl<>(List.of(person), pageable, 1));
+
+        Page<PersonResponse> result = personService.searchPersons(" Trần ", null, pageable);
+
+        assertNotNull(result);
+        assertEquals(1, result.getTotalElements());
+        assertEquals("Trần Thị B", result.getContent().get(0).getFullName());
+        verify(personRepository).findByFullNameContainingIgnoreCase("Trần", pageable);
+    }
+
+    @Test
+    @DisplayName("Tra cứu Person chỉ theo identityNumber khớp chính xác")
+    void testSearchPersons_IdentityNumberOnly() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Person person = new Person("Lê Văn C");
+        person.setId(3L);
+        person.setIdentityNumber("079195000999");
+        when(personRepository.findByIdentityNumber("079195000999", pageable))
+                .thenReturn(new PageImpl<>(List.of(person), pageable, 1));
+
+        Page<PersonResponse> result = personService.searchPersons(null, " 079195000999 ", pageable);
+
+        assertNotNull(result);
+        assertEquals(1, result.getTotalElements());
+        assertEquals("079195000999", result.getContent().get(0).getIdentityNumber());
+        verify(personRepository).findByIdentityNumber("079195000999", pageable);
+        verify(personRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    @DisplayName("Tra cứu Person không truyền tham số trả về tất cả")
+    void testSearchPersons_NeitherProvided_ReturnsAll() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Person person = new Person("Phạm Văn D");
+        person.setId(4L);
+        when(personRepository.findAll(pageable))
+                .thenReturn(new PageImpl<>(List.of(person), pageable, 1));
+
+        Page<PersonResponse> result = personService.searchPersons(null, "   ", pageable);
+
+        assertNotNull(result);
+        assertEquals(1, result.getTotalElements());
+        verify(personRepository).findAll(pageable);
     }
 }

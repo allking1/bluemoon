@@ -10,6 +10,7 @@ import com.project.bluemoon.identity.repository.AccountVerificationRequestReposi
 import com.project.bluemoon.identity.repository.AuditLogRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
 import com.project.bluemoon.shared.exception.ConflictException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,7 +58,12 @@ public class RegistrationService {
         account.setFailedLoginCount(0);
         account.setCreatedAt(now);
 
-        UserAccount savedAccount = accountRepository.save(account);
+        UserAccount savedAccount;
+        try {
+            savedAccount = accountRepository.saveAndFlush(account);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ConflictException("USERNAME_EXISTS", "Tên đăng nhập đã tồn tại trong hệ thống");
+        }
 
         // 2. Create initial verification request
         String claimedUnitCode = StringUtils.hasText(request.getClaimedUnitCode())

@@ -10,6 +10,7 @@ import com.project.bluemoon.identity.repository.AuditLogRepository;
 import com.project.bluemoon.identity.repository.RefreshTokenRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
 import com.project.bluemoon.shared.exception.BusinessException;
+import com.project.bluemoon.shared.exception.ConflictException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -86,6 +87,20 @@ class AccountAdminServiceTest {
     void testAssignRole_SelfModificationBlocked() {
         assertThrows(BusinessException.class, () ->
                 accountAdminService.assignRole(1L, RoleCode.MANAGER, 1L));
+    }
+
+    @Test
+    @DisplayName("Chặn gán vai trò cho tài khoản chưa ở trạng thái ACTIVE (PENDING_VERIFICATION)")
+    void testAssignRole_TargetAccountNotActive_ThrowsConflictException() {
+        UserAccount pendingTarget = new UserAccount("pending_staff", "pass", AccountStatus.PENDING_VERIFICATION);
+        pendingTarget.setId(15L);
+
+        when(accountRepository.findWithRolesById(15L)).thenReturn(Optional.of(pendingTarget));
+
+        ConflictException ex = assertThrows(ConflictException.class, () ->
+                accountAdminService.assignRole(15L, RoleCode.MANAGER, 1L));
+        assertEquals("ACCOUNT_NOT_ACTIVE", ex.getCode());
+        verify(accountRepository, never()).save(any());
     }
 
     @Test

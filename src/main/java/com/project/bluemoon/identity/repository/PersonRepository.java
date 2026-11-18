@@ -13,6 +13,8 @@ public interface PersonRepository extends JpaRepository<Person, Long> {
 
     Optional<Person> findByIdentityNumber(String identityNumber);
 
+    Page<Person> findByIdentityNumber(String identityNumber, Pageable pageable);
+
     boolean existsByIdentityNumber(String identityNumber);
 
     Page<Person> findByFullNameContainingIgnoreCase(String fullName, Pageable pageable);

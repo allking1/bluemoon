@@ -17,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Collections;
@@ -66,7 +67,7 @@ class RegistrationServiceTest {
 
         UserAccount savedAccount = new UserAccount("newuser", "encoded-pass", AccountStatus.PENDING_VERIFICATION);
         savedAccount.setId(10L);
-        when(accountRepository.save(any(UserAccount.class))).thenReturn(savedAccount);
+        when(accountRepository.saveAndFlush(any(UserAccount.class))).thenReturn(savedAccount);
 
         AuthUserResponse mockResponse = new AuthUserResponse(
                 "newuser", AccountStatus.PENDING_VERIFICATION, Collections.emptySet(), null);
@@ -79,7 +80,7 @@ class RegistrationServiceTest {
         assertEquals(AccountStatus.PENDING_VERIFICATION, response.getStatus());
 
         ArgumentCaptor<UserAccount> accountCaptor = ArgumentCaptor.forClass(UserAccount.class);
-        verify(accountRepository).save(accountCaptor.capture());
+        verify(accountRepository).saveAndFlush(accountCaptor.capture());
         assertEquals("newuser", accountCaptor.getValue().getUsername());
         assertEquals("encoded-pass", accountCaptor.getValue().getPassword());
         assertEquals(AccountStatus.PENDING_VERIFICATION, accountCaptor.getValue().getStatus());
@@ -100,5 +101,19 @@ class RegistrationServiceTest {
 
         assertThrows(ConflictException.class, () -> registrationService.register(request));
         verify(accountRepository, never()).save(any(UserAccount.class));
+    }
+
+    @Test
+    @DisplayName("Đăng ký tài khoản thất bại khi race condition gây DataIntegrityViolationException")
+    void testRegister_ConcurrentDuplicateUsername_ThrowsConflictException() {
+        RegisterRequest request = new RegisterRequest("concurrentuser", "plainpassword", "Nguyễn Văn A", "A-1201");
+
+        when(accountRepository.existsByUsername("concurrentuser")).thenReturn(false);
+        when(passwordEncoder.encode("plainpassword")).thenReturn("encoded-pass");
+        when(accountRepository.saveAndFlush(any(UserAccount.class)))
+                .thenThrow(new DataIntegrityViolationException("Duplicate entry 'concurrentuser' for key 'uq_account_username'"));
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> registrationService.register(request));
+        assertEquals("USERNAME_EXISTS", ex.getCode());
     }
 }

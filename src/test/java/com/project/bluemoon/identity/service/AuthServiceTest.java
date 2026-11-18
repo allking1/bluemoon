@@ -191,10 +191,11 @@ class AuthServiceTest {
         assertEquals("new-access-token", result.getAccessToken());
         assertNotNull(oldToken.getUsedAt()); // old token marked as used
 
+        verify(refreshTokenRepository).saveAndFlush(oldToken);
         ArgumentCaptor<RefreshToken> tokenCaptor = ArgumentCaptor.forClass(RefreshToken.class);
-        verify(refreshTokenRepository, times(2)).save(tokenCaptor.capture());
+        verify(refreshTokenRepository).save(tokenCaptor.capture());
 
-        RefreshToken newToken = tokenCaptor.getAllValues().get(1);
+        RefreshToken newToken = tokenCaptor.getValue();
         assertEquals(familyId, newToken.getFamilyId());
         assertEquals(expiresAt, newToken.getExpiresAt());
     }
