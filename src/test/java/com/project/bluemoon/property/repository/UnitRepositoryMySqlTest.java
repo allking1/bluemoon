@@ -3,6 +3,7 @@ package com.project.bluemoon.property.repository;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.project.bluemoon.property.entity.UnitEntity;
 import com.project.bluemoon.property.entity.UnitStatus;
@@ -56,8 +57,10 @@ public class UnitRepositoryMySqlTest {
     @Test
     void duplicateCodeIsStoppedByDatabaseUniqueConstraint() {
         units.saveAndFlush(unit("TEST-DUP-101", new BigDecimal("75.50")));
-        assertThrows(DataIntegrityViolationException.class,
+        DataIntegrityViolationException ex = assertThrows(
+                DataIntegrityViolationException.class,
                 () -> units.saveAndFlush(unit("TEST-DUP-101", new BigDecimal("80.00"))));
+        assertTrue(ex.getMostSpecificCause().getMessage().contains("uq_unit_code"));
     }
 
     private static UnitEntity unit(String code, BigDecimal area) {
@@ -67,8 +70,10 @@ public class UnitRepositoryMySqlTest {
 
     @Test
     void zeroAreaIsRejectedByDatabaseCheck() {
-        assertThrows(DataIntegrityViolationException.class,
+        DataIntegrityViolationException ex = assertThrows(
+                DataIntegrityViolationException.class,
                 () -> units.saveAndFlush(unit("TEST-ZERO-AREA", BigDecimal.ZERO)));
+        assertTrue(ex.getMostSpecificCause().getMessage().contains("ck_unit_area"));
     }
 
     @Test
@@ -76,15 +81,20 @@ public class UnitRepositoryMySqlTest {
         UnitEntity withoutCreator = new UnitEntity("TEST-NO-CREATOR",
                 (short) 1, UnitType.APARTMENT, new BigDecimal("75.50"),
                 910007L, NOW);
-        assertThrows(DataIntegrityViolationException.class,
+        DataIntegrityViolationException ex = assertThrows(
+                DataIntegrityViolationException.class,
                 () -> units.saveAndFlush(withoutCreator));
+        assertTrue(ex.getMostSpecificCause().getMessage().contains("fk_unit_creator"));
     }
 
     @Test
     void activeWithoutActivationTimeIsRejectedByDatabaseCheck() {
         var script = new ResourceDatabasePopulator(
                 new ClassPathResource("property/invalid_active_missing_time.sql"));
-        assertThrows(ScriptStatementFailedException.class,
+        ScriptStatementFailedException ex = assertThrows(
+                ScriptStatementFailedException.class,
                 () -> script.execute(dataSource));
+        String message = ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage();
+        assertTrue(message.contains("ck_unit_activation"));
     }
 }
