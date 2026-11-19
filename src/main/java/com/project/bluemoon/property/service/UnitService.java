@@ -161,10 +161,6 @@ public class UnitService {
                     PropertyErrors.UNIT_IN_USE,
                     "Unit cannot be deleted because it is referenced by other records");
         }
-
-  
-
-  
     }
 
     private UnitEntity saveWithUniqueGuard(UnitEntity unit) {
