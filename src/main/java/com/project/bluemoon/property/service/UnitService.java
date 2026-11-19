@@ -59,6 +59,7 @@ public class UnitService {
      * Không kiểm tra role HTTP bên trong.
      */
     @Transactional(readOnly = true)
+    @Deprecated(forRemoval = true)
     public UnitSummaryResponse findSummary(long id) {
         UnitEntity unit = units.findById(id).orElseThrow(() -> notFound(id));
         return toSummaryResponse(unit);
