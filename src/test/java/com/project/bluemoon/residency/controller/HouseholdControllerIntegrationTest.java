@@ -22,6 +22,7 @@ import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
 import com.project.bluemoon.residency.repository.HouseholdChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
 import jakarta.servlet.Filter;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -71,14 +72,7 @@ class HouseholdControllerIntegrationTest {
     @BeforeEach
     void setUp() throws Exception {
         mvc = MockMvcBuilders.webAppContextSetup(context).addFilter(springSecurityFilterChain).build();
-        memberships.deleteAll();
-        changes.deleteAll();
-        households.deleteAll();
-        auditLogs.deleteAll();
-        refreshTokens.deleteAll();
-        verificationRequests.deleteAll();
-        accounts.deleteAll();
-        persons.deleteAll();
+        clean();
 
         AppRole managerRole = findOrCreateRole(RoleCode.MANAGER, "Ban quản lý");
         AppRole accountantRole = findOrCreateRole(RoleCode.ACCOUNTANT, "Kế toán");
@@ -106,6 +100,22 @@ class HouseholdControllerIntegrationTest {
         managerToken = login("residency_manager");
         accountantToken = login("residency_accountant");
         userToken = login("residency_user");
+    }
+
+    @AfterEach
+    void tearDown() {
+        clean();
+    }
+
+    private void clean() {
+        memberships.deleteAll();
+        changes.deleteAll();
+        households.deleteAll();
+        auditLogs.deleteAll();
+        refreshTokens.deleteAll();
+        verificationRequests.deleteAll();
+        accounts.deleteAll();
+        persons.deleteAll();
     }
 
     @Test
