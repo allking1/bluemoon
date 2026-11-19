@@ -13,5 +13,7 @@ public record BillingResponsibilityResponse(
         LocalDate validFrom,
         LocalDate validTo,
         String evidenceRef,
-        Instant recordedAt
+        Instant recordedAt,
+        Long closedByAccountId,
+        Instant closedAt
 ) {}

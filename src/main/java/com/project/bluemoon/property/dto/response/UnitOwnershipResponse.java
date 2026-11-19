@@ -11,5 +11,7 @@ public record UnitOwnershipResponse(
         BigDecimal sharePercentage,
         LocalDate validFrom,
         LocalDate validTo,
-        Instant recordedAt
+        Instant recordedAt,
+        Long closedByAccountId,
+        Instant closedAt
 ) {}

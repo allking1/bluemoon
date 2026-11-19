@@ -39,6 +39,12 @@ public class UnitOwnershipEntity {
     @Column(name = "recorded_at", nullable = false, updatable = false)
     private Instant recordedAt;
 
+    @Column(name = "closed_by_account_id")
+    private Long closedByAccountId;
+
+    @Column(name = "closed_at")
+    private Instant closedAt;
+
     protected UnitOwnershipEntity() {}
 
     public UnitOwnershipEntity(
@@ -61,14 +67,19 @@ public class UnitOwnershipEntity {
         this.recordedAt = recordedAt;
     }
 
-    public void closeAt(LocalDate endDate) {
+    public void closeAt(LocalDate endDate, long actorAccountId, Instant closedAt) {
         if (endDate == null || !endDate.isAfter(this.validFrom)) {
             throw new IllegalArgumentException("End date must be strictly after validFrom");
         }
-        if (this.validTo != null && endDate.isAfter(this.validTo)) {
-            throw new IllegalStateException("Ownership already ended earlier");
+        if (this.validTo != null && !endDate.isBefore(this.validTo)) {
+            throw new IllegalStateException("Ownership already ended on or before requested end date");
+        }
+        if (closedAt == null) {
+            throw new IllegalArgumentException("closedAt is required");
         }
         this.validTo = endDate;
+        this.closedByAccountId = actorAccountId;
+        this.closedAt = closedAt;
     }
 
     public boolean isEffectiveOn(LocalDate date) {
@@ -94,4 +105,6 @@ public class UnitOwnershipEntity {
     public LocalDate getValidTo() { return validTo; }
     public Long getRecordedByAccountId() { return recordedByAccountId; }
     public Instant getRecordedAt() { return recordedAt; }
+    public Long getClosedByAccountId() { return closedByAccountId; }
+    public Instant getClosedAt() { return closedAt; }
 }
