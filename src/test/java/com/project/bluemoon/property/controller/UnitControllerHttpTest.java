@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.project.bluemoon.property.dto.request.SaveDraftUnitRequest;
+import com.project.bluemoon.property.dto.request.UpdateUnitRequest;
 import com.project.bluemoon.property.dto.response.PageResponse;
 import com.project.bluemoon.property.dto.response.UnitResponse;
 import com.project.bluemoon.property.entity.UnitStatus;
@@ -66,10 +67,27 @@ class UnitControllerHttpTest {
     }
 
     @Test
-    void invalidBodyReturnsBadRequestBeforeService() throws Exception {
+    void invalidBodyOrCodeWithInternalSpaceReturnsBadRequestBeforeService() throws Exception {
         mvc.perform(post("/api/v1/units")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"unitCode\":\"   \",\"floorNumber\":1,\"unitType\":\"APARTMENT\",\"billableAreaM2\":0}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/units")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unitCode\":\"A 101\",\"floorNumber\":1,\"unitType\":\"APARTMENT\",\"billableAreaM2\":75.50}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/units")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unitCode\":\"A-101\",\"floorNumber\":-10,\"unitType\":\"APARTMENT\",\"billableAreaM2\":75.50}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void putRequiresVersionField() throws Exception {
+        mvc.perform(put("/api/v1/units/7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"unitCode\":\"A-101\",\"floorNumber\":1,\"unitType\":\"APARTMENT\",\"billableAreaM2\":75.50}"))
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(service);
     }
@@ -120,11 +138,11 @@ class UnitControllerHttpTest {
 
     @Test
     void putUnitReturnsUpdatedUnit() throws Exception {
-        when(service.update(eq(7L), any(SaveDraftUnitRequest.class)))
+        when(service.update(eq(7L), any(UpdateUnitRequest.class)))
                 .thenReturn(response(UnitStatus.DRAFT));
         mvc.perform(put("/api/v1/units/7")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"unitCode\":\"A-101\",\"floorNumber\":1,\"unitType\":\"APARTMENT\",\"billableAreaM2\":75.50}"))
+                        .content("{\"unitCode\":\"A-101\",\"floorNumber\":1,\"unitType\":\"APARTMENT\",\"billableAreaM2\":75.50,\"version\":0}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DRAFT"));
     }

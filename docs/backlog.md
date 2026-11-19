@@ -73,8 +73,8 @@ BM-007/BM-008/BM-009 chưa đủ nhỏ để mặc định đưa nguyên item v�
 
 **BM-006 (`thanhnguyen4079` - In Review):**
 - Migration `V4__create_property_unit.sql` tạo bảng `unit` với các ràng buộc UNIQUE/CHECK/FK theo L-01/L-04; không seed danh sách căn hộ thật.
-- API `/api/v1/units`: tạo `DRAFT`, xem chi tiết, tìm kiếm/lọc phân trang (`unitCode`, `floorNumber`, `unitType`, `status`), cập nhật (`DRAFT` sửa toàn bộ; `ACTIVE` chỉ sửa `unitCode` và `floorNumber`, giữ bất biến `unitType` và `billableAreaM2`), xóa cứng khi còn `DRAFT`, kích hoạt sang `ACTIVE` khi có diện tích dương.
-- Phân quyền qua `SecurityPropertyActor`: `ROLE_MANAGER` (`ACTIVE`) cho thao tác ghi, `ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT` (`ACTIVE`) cho thao tác đọc; cung cấp `UnitService.findSummary(unitId)` cho module khác.
+- API `/api/v1/units`: tạo `DRAFT`, xem chi tiết, tìm kiếm/lọc phân trang (`unitCode`, `floorNumber`, `unitType`, `status`), cập nhật qua `UpdateUnitRequest` (kiểm tra `version` chống ghi đè `409 UNIT_VERSION_CONFLICT`; `DRAFT` sửa toàn bộ; `ACTIVE` chỉ sửa `unitCode` và `floorNumber`, giữ bất biến `unitType` và `billableAreaM2`), validation `unitCode` `[A-Z0-9_-]{1,40}` và `floorNumber` `-5..200`, xóa cứng khi còn `DRAFT` (`409 UNIT_IN_USE` nếu có tham chiếu), kích hoạt sang `ACTIVE` khi có diện tích dương.
+- Phân quyền qua `SecurityPropertyActor`: `ROLE_MANAGER` (`ACTIVE`) cho thao tác ghi, `ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT` (`ACTIVE`) cho thao tác đọc; cung cấp `property.api.UnitLookup.findSummary(unitId)` (giữ tạm `UnitService.findSummary` `@Deprecated` trong giai đoạn chuyển tiếp) cho module khác.
 - Bằng chứng kiểm chứng: [docs/reviews/BM-006-property-units.md](reviews/BM-006-property-units.md) và [docs/api/property.md](api/property.md).
 
 **BM-007 (`thanhnguyen4079` - In Review, đã tách `BM-007a..007d`):**

@@ -1,6 +1,7 @@
 package com.project.bluemoon.property.controller;
 
 import com.project.bluemoon.property.dto.request.SaveDraftUnitRequest;
+import com.project.bluemoon.property.dto.request.UpdateUnitRequest;
 import com.project.bluemoon.property.dto.response.PageResponse;
 import com.project.bluemoon.property.dto.response.UnitResponse;
 import com.project.bluemoon.property.entity.UnitStatus;
@@ -57,7 +58,7 @@ public class UnitController {
     @PutMapping("/{id}")
     public ResponseEntity<UnitResponse> update(
             @PathVariable long id,
-            @Valid @RequestBody SaveDraftUnitRequest request) {
+            @Valid @RequestBody UpdateUnitRequest request) {
         return ResponseEntity.ok(service.update(id, request));
     }
 

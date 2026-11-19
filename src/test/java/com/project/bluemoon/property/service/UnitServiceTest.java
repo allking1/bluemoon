@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.project.bluemoon.property.dto.request.SaveDraftUnitRequest;
+import com.project.bluemoon.property.dto.request.UpdateUnitRequest;
 import com.project.bluemoon.property.entity.UnitEntity;
 import com.project.bluemoon.property.entity.UnitStatus;
 import com.project.bluemoon.property.entity.UnitType;
@@ -60,6 +62,22 @@ class UnitServiceTest {
         assertEquals(clock.instant(), result.createdAt());
         assertNull(result.activatedAt());
         verify(units).existsByUnitCode("A-101");
+    }
+
+    @Test
+    void invalidCodeWithSpacesOrSymbolsIsRejected() {
+        BusinessException withSpace = assertThrows(
+                BusinessException.class,
+                () -> service.create(new SaveDraftUnitRequest(
+                        "A 101", (short) 1, UnitType.APARTMENT, new BigDecimal("75.50"))));
+        assertEquals("UNIT_CODE_INVALID", withSpace.getCode());
+
+        BusinessException withSymbol = assertThrows(
+                BusinessException.class,
+                () -> service.create(new SaveDraftUnitRequest(
+                        "A@101", (short) 1, UnitType.APARTMENT, new BigDecimal("75.50"))));
+        assertEquals("UNIT_CODE_INVALID", withSymbol.getCode());
+        verify(units, never()).saveAndFlush(any(UnitEntity.class));
     }
 
     @Test
@@ -128,10 +146,30 @@ class UnitServiceTest {
     }
 
     @Test
+    void updateRejectsStaleVersionWithConflict() {
+        UnitEntity draft = new UnitEntity(
+                "A-101", (short) 1, UnitType.APARTMENT, new BigDecimal("75.50"), 42L, clock.instant());
+        ReflectionTestUtils.setField(draft, "id", 1L);
+        ReflectionTestUtils.setField(draft, "version", 2L);
+        when(units.lockById(1L)).thenReturn(Optional.of(draft));
+
+        ConflictException error = assertThrows(
+                ConflictException.class,
+                () -> service.update(
+                        1L,
+                        new UpdateUnitRequest(
+                                "A-102", (short) 1, UnitType.APARTMENT, new BigDecimal("75.50"), 1L)));
+
+        assertEquals("UNIT_VERSION_CONFLICT", error.getCode());
+        verify(units, never()).saveAndFlush(any(UnitEntity.class));
+    }
+
+    @Test
     void activeUnitCannotChangeTypeOrArea() {
         UnitEntity active = new UnitEntity(
                 "A-101", (short) 1, UnitType.APARTMENT, new BigDecimal("75.50"), 42L, clock.instant());
         ReflectionTestUtils.setField(active, "id", 1L);
+        ReflectionTestUtils.setField(active, "version", 1L);
         active.activate(clock.instant());
         when(units.lockById(1L)).thenReturn(Optional.of(active));
 
@@ -139,8 +177,8 @@ class UnitServiceTest {
                 ConflictException.class,
                 () -> service.update(
                         1L,
-                        new SaveDraftUnitRequest(
-                                "A-102", (short) 2, UnitType.KIOSK, new BigDecimal("80.00"))));
+                        new UpdateUnitRequest(
+                                "A-102", (short) 2, UnitType.KIOSK, new BigDecimal("80.00"), 1L)));
 
         assertEquals("ACTIVE_UNIT_FIELDS_IMMUTABLE", error.getCode());
         assertEquals(new BigDecimal("75.50"), active.getBillableAreaM2());
@@ -152,6 +190,7 @@ class UnitServiceTest {
         UnitEntity active = new UnitEntity(
                 "A-101", (short) 1, UnitType.APARTMENT, new BigDecimal("75.50"), 42L, clock.instant());
         ReflectionTestUtils.setField(active, "id", 1L);
+        ReflectionTestUtils.setField(active, "version", 1L);
         active.activate(clock.instant());
         when(units.lockById(1L)).thenReturn(Optional.of(active));
         when(units.findByUnitCode("A-102")).thenReturn(Optional.empty());
@@ -159,8 +198,8 @@ class UnitServiceTest {
 
         var result = service.update(
                 1L,
-                new SaveDraftUnitRequest(
-                        " a-102 ", (short) 2, UnitType.APARTMENT, new BigDecimal("75.500")));
+                new UpdateUnitRequest(
+                        " a-102 ", (short) 2, UnitType.APARTMENT, new BigDecimal("75.500"), 1L));
 
         assertEquals("A-102", result.unitCode());
         assertEquals((short) 2, result.floorNumber());
@@ -177,6 +216,18 @@ class UnitServiceTest {
 
         verify(units).delete(draft);
         verify(units).flush();
+    }
+
+    @Test
+    void deleteDraftThrowsUnitInUseWhenForeignKeyPreventsDelete() {
+        UnitEntity draft = new UnitEntity(
+                "A-101", (short) 1, UnitType.APARTMENT, null, 42L, clock.instant());
+        when(units.lockById(1L)).thenReturn(Optional.of(draft));
+        doThrow(new DataIntegrityViolationException("fk violation")).when(units).flush();
+
+        ConflictException error = assertThrows(
+                ConflictException.class, () -> service.deleteDraft(1L));
+        assertEquals("UNIT_IN_USE", error.getCode());
     }
 
     @Test
@@ -220,8 +271,8 @@ class UnitServiceTest {
                 ResourceNotFoundException.class,
                 () -> service.update(
                         999L,
-                        new SaveDraftUnitRequest(
-                                "A-101", (short) 1, UnitType.APARTMENT, new BigDecimal("75.50"))));
+                        new UpdateUnitRequest(
+                                "A-101", (short) 1, UnitType.APARTMENT, new BigDecimal("75.50"), 0L)));
         assertThrows(ResourceNotFoundException.class, () -> service.deleteDraft(999L));
         assertThrows(ResourceNotFoundException.class, () -> service.activate(999L));
     }
@@ -245,11 +296,12 @@ class UnitServiceTest {
         UnitEntity draft = new UnitEntity(
                 "A-101", (short) 1, UnitType.APARTMENT, null, 42L, clock.instant());
         ReflectionTestUtils.setField(draft, "id", 1L);
+        ReflectionTestUtils.setField(draft, "version", 0L);
         when(units.lockById(1L)).thenReturn(Optional.of(draft));
         when(units.findByUnitCode("B-202")).thenReturn(Optional.empty());
         when(units.saveAndFlush(draft)).thenReturn(draft);
-        var change = new SaveDraftUnitRequest(
-                " b-202 ", (short) 2, UnitType.KIOSK, new BigDecimal("12.00"));
+        var change = new UpdateUnitRequest(
+                " b-202 ", (short) 2, UnitType.KIOSK, new BigDecimal("12.00"), 0L);
 
         var result = service.update(1L, change);
 

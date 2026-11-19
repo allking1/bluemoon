@@ -14,11 +14,11 @@ public final class UnitSpecifications {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (filter.unitCode() != null && !filter.unitCode().isBlank()){
-                String value = filter.unitCode().trim().toLowerCase(Locale.ROOT)
-                .replace("\\", "\\\\")
-                .replace("%", "\\%")
-                .replace("_", "\\_");
-                predicates.add(cb.like(cb.lower(root.get("unitCode")), "%" + value + "%", '\\'));
+                String value = filter.unitCode().trim().toUpperCase(Locale.ROOT)
+                        .replace("\\", "\\\\")
+                        .replace("%", "\\%")
+                        .replace("_", "\\_");
+                predicates.add(cb.like(root.get("unitCode"), "%" + value + "%", '\\'));
             }
             if (filter.floorNumber() != null){
                 predicates.add(cb.equal(root.get("floorNumber"), filter.floorNumber()));
