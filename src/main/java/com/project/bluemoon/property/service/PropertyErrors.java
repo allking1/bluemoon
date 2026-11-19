@@ -31,4 +31,15 @@ public final class PropertyErrors {
     public static final String DUPLICATE_NEW_OWNER = "DUPLICATE_NEW_OWNER";
     public static final String BILLING_REPRESENTATIVE_NOT_IN_NEW_OWNERS =
             "BILLING_REPRESENTATIVE_NOT_IN_NEW_OWNERS";
+
+    // BM-006
+    public static final String INVALID_PAGE = "INVALID_PAGE";
+    public static final String UNIT_CODE_INVALID = "UNIT_CODE_INVALID";
+    public static final String UNIT_CODE_ALREADY_EXISTS = "UNIT_CODE_ALREADY_EXISTS";
+    public static final String UNIT_CANNOT_ACTIVATE = "UNIT_CANNOT_ACTIVATE";
+    public static final String ACTIVE_UNIT_FIELDS_IMMUTABLE = "ACTIVE_UNIT_FIELDS_IMMUTABLE";
+    public static final String ONLY_DRAFT_UNIT_CAN_BE_DELETED = "ONLY_DRAFT_UNIT_CAN_BE_DELETED";
+    public static final String UNIT_IN_USE = "UNIT_IN_USE";
+    public static final String UNIT_VERSION_CONFLICT = "UNIT_VERSION_CONFLICT";
+    public static final String UNIT_CONSTRAINT = "UNIT_CONSTRAINT";
 }

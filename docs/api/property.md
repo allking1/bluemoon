@@ -26,7 +26,7 @@ Identity/Security tạo `UserPrincipal` từ account và role tin cậy trong JW
 
 ### 2.1. Dữ liệu Request / Response
 
-Request dùng cho `POST /api/v1/units` và `PUT /api/v1/units/{id}` (`SaveDraftUnitRequest`):
+Request dùng cho `POST /api/v1/units` (`SaveDraftUnitRequest`):
 
 ```json
 {
@@ -37,12 +37,25 @@ Request dùng cho `POST /api/v1/units` và `PUT /api/v1/units/{id}` (`SaveDraftU
 }
 ```
 
+Request dùng cho `PUT /api/v1/units/{id}` (`UpdateUnitRequest`, kèm optimistic `version`):
+
+```json
+{
+  "unitCode": "A-101",
+  "floorNumber": 1,
+  "unitType": "APARTMENT",
+  "billableAreaM2": 75.50,
+  "version": 0
+}
+```
+
 | Trường | Quy tắc |
 |---|---|
-| `unitCode` | Bắt buộc, không trắng, tối đa 40 ký tự. Service `trim()` rồi `toUpperCase(Locale.ROOT)`; mã sau chuẩn hóa phải duy nhất (`uq_unit_code`). |
-| `floorNumber` | Bắt buộc, kiểu `Short`. |
+| `unitCode` | Bắt buộc, không trắng, tối đa 40 ký tự, chỉ gồm chữ/số/`-`/`_` (`^[A-Z0-9_-]{1,40}$` sau `trim()` + `toUpperCase(Locale.ROOT)`). Mã sau chuẩn hóa phải duy nhất (`uq_unit_code`). |
+| `floorNumber` | Bắt buộc, kiểu `Short`, trong khoảng `-5..200`. |
 | `unitType` | Bắt buộc: `APARTMENT`, `PENTHOUSE`, `KIOSK` (theo L-01). |
 | `billableAreaM2` | Có thể `null` khi `DRAFT`; nếu có phải `> 0`, tối đa 10 chữ số phần nguyên và 2 chữ số thập phân. Khi kích hoạt sang `ACTIVE` bắt buộc phải có `billableAreaM2 > 0`. |
+| `version` | Bắt buộc ở `UpdateUnitRequest` (`>= 0`); nếu không khớp `version` hiện tại trả `409 UNIT_VERSION_CONFLICT`. |
 
 Response (`UnitResponse`):
 
@@ -67,8 +80,8 @@ Response (`UnitResponse`):
 | `POST /api/v1/units` | `SaveDraftUnitRequest` | `201 Created`, `UnitResponse`, header `Location: /api/v1/units/{id}` | Tạo unit ở trạng thái `DRAFT`; `billableAreaM2` có thể `null`. |
 | `GET /api/v1/units/{id}` | Không có body | `200 OK`, `UnitResponse` | Xem chi tiết căn `DRAFT` hoặc `ACTIVE`. |
 | `GET /api/v1/units` | Query: `unitCode`, `floorNumber`, `unitType`, `status`, `page` (mặc định `0`), `size` (mặc định `20`, `1..100`) | `200 OK`, `PageResponse<UnitResponse>` | Lọc theo mã căn (chứa chuỗi, không phân biệt hoa thường, escape `%`, `_`, `\`), tầng, loại căn, trạng thái; sắp xếp theo `id` tăng dần. |
-| `PUT /api/v1/units/{id}` | `SaveDraftUnitRequest` | `200 OK`, `UnitResponse` | Khi `DRAFT`: sửa toàn bộ trường. Khi `ACTIVE`: chỉ được sửa `unitCode` và `floorNumber` (nhập nhầm); nếu đổi `unitType` hoặc `billableAreaM2` trả `409 ACTIVE_UNIT_FIELDS_IMMUTABLE`. |
-| `DELETE /api/v1/units/{id}` | Không có body | `204 No Content` | Chỉ xóa thật (`DELETE`) khi căn còn `DRAFT`; nếu `ACTIVE` trả `409 ONLY_DRAFT_UNIT_CAN_BE_DELETED`. |
+| `PUT /api/v1/units/{id}` | `UpdateUnitRequest` | `200 OK`, `UnitResponse` | Bắt buộc khớp `version` (lệch trả `409 UNIT_VERSION_CONFLICT`). Khi `DRAFT`: sửa toàn bộ trường. Khi `ACTIVE`: chỉ được sửa `unitCode` và `floorNumber` (nhập nhầm); nếu đổi `unitType` hoặc `billableAreaM2` trả `409 ACTIVE_UNIT_FIELDS_IMMUTABLE`. |
+| `DELETE /api/v1/units/{id}` | Không có body | `204 No Content` | Chỉ xóa thật (`DELETE`) khi căn còn `DRAFT`; nếu `ACTIVE` trả `409 ONLY_DRAFT_UNIT_CAN_BE_DELETED`; nếu đang có tham chiếu khóa ngoại trả `409 UNIT_IN_USE`. |
 | `POST /api/v1/units/{id}/activate` | Không có body | `200 OK`, `UnitResponse` | Chỉ căn `DRAFT` đã có `billableAreaM2 > 0` mới kích hoạt được; trái lại trả `409 UNIT_CANNOT_ACTIVATE`. |
 
 ---
@@ -206,7 +219,12 @@ Toàn bộ lỗi được xử lý tập trung qua `GlobalExceptionHandler` tr�
 |---|---|---|
 | Dữ liệu đầu vào vi phạm Bean Validation (`@Valid`) | `MethodArgumentNotValidException` (`400`) | `VALIDATION_ERROR` (sau `S-2`) |
 | `page < 0` hoặc `size` ngoài `1..100` | `BusinessException` | `INVALID_PAGE` |
+<<<<<<< HEAD
 | `validFrom`, `validTo` (khi đóng kỳ) hoặc `transferDate` ở tương lai (`> today` tại `Asia/Ho_Chi_Minh`) | `BusinessException` | `EFFECTIVE_DATE_IN_FUTURE` |
+=======
+| `unitCode` rỗng hoặc ngoài `[A-Z0-9_-]{1,40}` sau chuẩn hóa | `BusinessException` | `UNIT_CODE_INVALID` |
+| Ngày bắt đầu `validFrom` hoặc `transferDate` ở tương lai (`> today` tại `Asia/Ho_Chi_Minh`) | `BusinessException` | `EFFECTIVE_DATE_IN_FUTURE` |
+>>>>>>> origin/fix/property-bm006-hardening
 | Khoảng ngày hiệu lực `validTo <= validFrom` | `BusinessException` | `INVALID_EFFECTIVE_PERIOD` |
 | Trùng `ownerPersonId` trong danh sách `newOwners` hoặc đại diện không thuộc `newOwners` | `BusinessException` | `DUPLICATE_NEW_OWNER` / `BILLING_REPRESENTATIVE_NOT_IN_NEW_OWNERS` |
 | `OWNER` thiếu `ownershipId` hoặc `BUILDING_TENANT` truyền `ownershipId` / thiếu `evidenceRef` | `BusinessException` | `OWNERSHIP_ID_REQUIRED` / `BUILDING_TENANT_FORBIDS_OWNERSHIP` / `EVIDENCE_REQUIRED` |
@@ -215,8 +233,16 @@ Toàn bộ lỗi được xử lý tập trung qua `GlobalExceptionHandler` tr�
 | Sửa `unitType` hoặc `billableAreaM2` khi unit đã `ACTIVE` | `ConflictException` (`409`) | `ACTIVE_UNIT_FIELDS_IMMUTABLE` |
 | Xóa unit đã `ACTIVE` | `ConflictException` (`409`) | `ONLY_DRAFT_UNIT_CAN_BE_DELETED` |
 | Kích hoạt unit không ở trạng thái `DRAFT` hoặc chưa có diện tích | `ConflictException` (`409`) | `UNIT_CANNOT_ACTIVATE` |
+<<<<<<< HEAD
 | Ghi nhận / đóng sở hữu hoặc người chịu phí cho unit chưa `ACTIVE` | `ConflictException` (`409`) | `UNIT_NOT_ACTIVE` |
 | Tổng `sharePercentage` tại mốc biên vượt quá `100.00%` | `ConflictException` (`409`) | `OWNERSHIP_SHARE_EXCEEDS_100` |
+=======
+| `version` gửi khi `PUT` không khớp `version` hiện tại của `Unit` | `ConflictException` (`409`) | `UNIT_VERSION_CONFLICT` |
+| Xóa `DRAFT` unit đang được bản ghi khác tham chiếu (FK) | `ConflictException` (`409`) | `UNIT_IN_USE` |
+| Vi phạm ràng buộc DB khác trên bảng `unit` | `ConflictException` (`409`) | `UNIT_CONSTRAINT` |
+| Ghi nhận sở hữu / người chịu phí cho unit chưa `ACTIVE` | `ConflictException` (`409`) | `UNIT_NOT_ACTIVE` |
+| Tổng `sharePercentage` vượt quá `100.00%` | `ConflictException` (`409`) | `OWNERSHIP_SHARE_EXCEEDS_100` |
+>>>>>>> origin/fix/property-bm006-hardening
 | Trùng/chồng lấn khoảng sở hữu hoặc khoảng chịu phí | `ConflictException` (`409`) | `OWNERSHIP_OVERLAP` / `BILLING_RESPONSIBILITY_OVERLAP` |
 | Sở hữu chồng lấn với `BUILDING_TENANT` hoặc ngược lại | `ConflictException` (`409`) | `BUILDING_TENANT_CONFLICT` / `UNIT_HAS_OWNER_IN_PERIOD` |
 | Khoảng chịu phí `OWNER` vượt ngoài khoảng sở hữu hoặc không khớp chủ | `ConflictException` (`409`) | `RESPONSIBILITY_OUTSIDE_OWNERSHIP` / `OWNERSHIP_MISMATCH` |
