@@ -223,12 +223,16 @@ class HouseholdControllerIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].personId", is(headPersonId.intValue())))
                 .andExpect(jsonPath("$.items[1].personId", is(pastMemberId.intValue())))
+                .andExpect(jsonPath("$.page", is(0)))
+                .andExpect(jsonPath("$.size", is(2)))
                 .andExpect(jsonPath("$.totalElements", is(3)))
                 .andExpect(jsonPath("$.totalPages", is(2)));
         mvc.perform(get("/api/v1/households/{id}/memberships", householdId)
                         .param("page", "1").param("size", "2")
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.page", is(1)))
+                .andExpect(jsonPath("$.size", is(2)))
                 .andExpect(jsonPath("$.items[0].personId", is(futureMemberId.intValue())));
     }
 
@@ -250,6 +254,13 @@ class HouseholdControllerIntegrationTest {
                 .andExpect(status().isUnauthorized());
         UserAccount manager = accounts.findWithRolesByUsername("residency_manager")
                 .orElseThrow();
+        manager.setStatus(AccountStatus.PENDING_VERIFICATION);
+        manager = accounts.saveAndFlush(manager);
+        mvc.perform(get("/api/v1/households/{id}", householdId)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isForbidden());
+        addMember(householdId, memberId, LocalDate.of(2026, 11, 11), managerToken)
+                .andExpect(status().isForbidden());
         manager.setStatus(AccountStatus.DISABLED);
         accounts.saveAndFlush(manager);
         mvc.perform(get("/api/v1/households/{id}", householdId)

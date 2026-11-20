@@ -1,11 +1,9 @@
 package com.project.bluemoon.residency.service;
 
-import com.project.bluemoon.identity.entity.AccountStatus;
 import com.project.bluemoon.property.api.UnitLookup;
 import com.project.bluemoon.property.api.UnitStatus;
 import com.project.bluemoon.property.api.UnitSummary;
 import com.project.bluemoon.property.api.UnitType;
-import com.project.bluemoon.property.dto.response.PageResponse;
 import com.project.bluemoon.residency.dto.request.LeaveOccupancyRequest;
 import com.project.bluemoon.residency.dto.request.MoveInRequest;
 import com.project.bluemoon.residency.dto.request.TransferOccupancyRequest;
@@ -21,54 +19,51 @@ import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
 import com.project.bluemoon.residency.repository.HouseholdOccupancyChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdOccupancyRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
-import com.project.bluemoon.security.SecurityUtils;
-import com.project.bluemoon.security.UserPrincipal;
+import com.project.bluemoon.security.CurrentAccount;
+import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import com.project.bluemoon.shared.time.TimeConstants;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
-import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class HouseholdOccupancyService {
-    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final Set<String> MANAGER_AUTHORITIES = Set.of("ROLE_MANAGER");
-    private static final Set<String> VIEWER_AUTHORITIES = Set.of("ROLE_MANAGER", "ROLE_ACCOUNTANT");
-
     private final HouseholdRepository households;
     private final HouseholdMembershipRepository memberships;
     private final HouseholdOccupancyRepository occupancies;
     private final HouseholdOccupancyChangeRepository changes;
     private final UnitLookup unitLookup;
+    private final CurrentAccount currentAccount;
     private final Clock clock;
 
     public HouseholdOccupancyService(HouseholdRepository households,
                                      HouseholdMembershipRepository memberships,
                                      HouseholdOccupancyRepository occupancies,
                                      HouseholdOccupancyChangeRepository changes,
-                                     UnitLookup unitLookup, Clock clock) {
+                                     UnitLookup unitLookup,
+                                     CurrentAccount currentAccount,
+                                     Clock clock) {
         this.households = households;
         this.memberships = memberships;
         this.occupancies = occupancies;
         this.changes = changes;
         this.unitLookup = unitLookup;
+        this.currentAccount = currentAccount;
         this.clock = clock;
     }
 
     @Transactional
     public OccupancyResponse moveIn(long householdId, MoveInRequest request) {
-        long actorId = requireManagerAccountId();
+        long actorId = currentAccount.requireActiveManager();
         Household household = activeHouseholdForUpdate(householdId);
         UnitSummary unit = eligibleUnitForRead(request.unitId());
         requireAfterHeadStart(householdId, request.validFrom());
@@ -98,7 +93,7 @@ public class HouseholdOccupancyService {
 
     @Transactional
     public OccupancyResponse transfer(long householdId, TransferOccupancyRequest request) {
-        long actorId = requireManagerAccountId();
+        long actorId = currentAccount.requireActiveManager();
         Household household = activeHouseholdForUpdate(householdId);
         HouseholdOccupancy source = occupancies.findByHousehold_IdAndValidToIsNull(householdId)
                 .orElseThrow(() -> new ConflictException(
@@ -138,7 +133,7 @@ public class HouseholdOccupancyService {
     @Transactional
     public OccupancyResponse leave(long householdId, long occupancyId,
                                    LeaveOccupancyRequest request) {
-        long actorId = requireManagerAccountId();
+        long actorId = currentAccount.requireActiveManager();
         Household household = activeHouseholdForUpdate(householdId);
         HouseholdOccupancy occupancy = findOccupancy(householdId, occupancyId);
         if (occupancy.getValidTo() != null) {
@@ -161,7 +156,7 @@ public class HouseholdOccupancyService {
 
     @Transactional(readOnly = true)
     public PageResponse<OccupancyResponse> listForHousehold(long householdId, LocalDate on, int page, int size) {
-        requireViewerAccountId();
+        currentAccount.requireActiveManagerOrAccountant();
         requirePage(page, size);
         findHousehold(householdId);
         Page<HouseholdOccupancy> result = occupancies.pageForHousehold(householdId, on, pageRequest(page, size));
@@ -170,7 +165,7 @@ public class HouseholdOccupancyService {
 
     @Transactional(readOnly = true)
     public PageResponse<OccupancyResponse> listForUnit(long unitId, LocalDate on, int page, int size) {
-        requireViewerAccountId();
+        currentAccount.requireActiveManagerOrAccountant();
         requirePage(page, size);
         unitLookup.findSummary(unitId);
         Page<HouseholdOccupancy> result = occupancies.pageForUnit(unitId, on, pageRequest(page, size));
@@ -179,25 +174,24 @@ public class HouseholdOccupancyService {
 
     @Transactional(readOnly = true)
     public PageResponse<OccupancyChangeResponse> listChanges(long householdId, int page, int size) {
-        requireViewerAccountId();
+        currentAccount.requireActiveManagerOrAccountant();
         requirePage(page, size);
         findHousehold(householdId);
         Page<HouseholdOccupancyChange> result = changes.findByHousehold_Id(householdId,
                 PageRequest.of(page, size, Sort.by("recordedAt").ascending().and(Sort.by("id"))));
-        return new PageResponse<>(result.getContent().stream().map(this::toChangeResponse).toList(),
-                result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
+        return PageResponse.from(result, this::toChangeResponse);
     }
 
     @Transactional
     public OccupancyChangeResponse cancel(long householdId, long changeId) {
-        long actorId = requireManagerAccountId();
+        long actorId = currentAccount.requireActiveManager();
         activeHouseholdForUpdate(householdId);
         HouseholdOccupancyChange change = changes.findByIdAndHousehold_Id(changeId, householdId)
                 .orElseThrow(() -> new ResourceNotFoundException("Occupancy change not found"));
         if (change.getCancelledAt() != null) {
             throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "Occupancy change is already cancelled");
         }
-        if (!change.getEffectiveOn().isAfter(LocalDate.now(clock.withZone(BUSINESS_ZONE)))) {
+        if (!change.getEffectiveOn().isAfter(LocalDate.now(clock.withZone(TimeConstants.BUSINESS_ZONE)))) {
             throw new ConflictException(
                     "CANCELLATION_ALREADY_EFFECTIVE", "Scheduled occupancy change is already effective");
         }
@@ -327,8 +321,7 @@ public class HouseholdOccupancyService {
     }
 
     private PageResponse<OccupancyResponse> toPage(Page<HouseholdOccupancy> result) {
-        return new PageResponse<>(result.getContent().stream().map(this::toResponse).toList(),
-                result.getNumber(), result.getSize(), result.getTotalElements(), result.getTotalPages());
+        return PageResponse.from(result, this::toResponse);
     }
 
     private OccupancyResponse toResponse(HouseholdOccupancy occupancy) {
@@ -342,28 +335,5 @@ public class HouseholdOccupancyService {
                 change.getType(), change.getEffectiveOn(), change.getSourceOccupancyId(),
                 change.getTargetOccupancyId(), change.getRecordedByAccountId(), change.getRecordedAt(),
                 change.getCancelledByAccountId(), change.getCancelledAt());
-    }
-
-    private long requireManagerAccountId() {
-        return requireActiveAccountWithAnyAuthority(
-                MANAGER_AUTHORITIES, "Active MANAGER account required");
-    }
-
-    private long requireViewerAccountId() {
-        return requireActiveAccountWithAnyAuthority(
-                VIEWER_AUTHORITIES, "Active MANAGER or ACCOUNTANT account required");
-    }
-
-    private long requireActiveAccountWithAnyAuthority(
-            Set<String> allowedAuthorities, String deniedMessage) {
-        UserPrincipal principal = SecurityUtils.getCurrentPrincipal().orElseThrow(
-                () -> new AuthenticationCredentialsNotFoundException("Authentication required"));
-        boolean matchedRole = principal.getAuthorities().stream()
-                .anyMatch(authority -> allowedAuthorities.contains(authority.getAuthority()));
-        if (principal.getStatus() != AccountStatus.ACTIVE || !matchedRole
-                || principal.getId() == null || principal.getId() <= 0) {
-            throw new AccessDeniedException(deniedMessage);
-        }
-        return principal.getId();
     }
 }

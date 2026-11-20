@@ -1,8 +1,6 @@
 package com.project.bluemoon.residency.service;
 
-import com.project.bluemoon.identity.entity.AccountStatus;
-import com.project.bluemoon.identity.service.PersonService;
-import com.project.bluemoon.property.dto.response.PageResponse;
+import com.project.bluemoon.identity.api.PersonDirectory;
 import com.project.bluemoon.residency.dto.request.AddHouseholdMemberRequest;
 import com.project.bluemoon.residency.dto.request.CloseHouseholdRequest;
 import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
@@ -21,61 +19,57 @@ import com.project.bluemoon.residency.repository.HouseholdChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
 import com.project.bluemoon.residency.repository.HouseholdOccupancyRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
-import com.project.bluemoon.security.SecurityUtils;
-import com.project.bluemoon.security.UserPrincipal;
+import com.project.bluemoon.security.CurrentAccount;
+import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import com.project.bluemoon.shared.time.TimeConstants;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
-import java.util.Set;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class HouseholdService {
 
-    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
-    private static final Set<String> MANAGER_AUTHORITIES = Set.of("ROLE_MANAGER");
-    private static final Set<String> VIEWER_AUTHORITIES = Set.of("ROLE_MANAGER", "ROLE_ACCOUNTANT");
-
     private final HouseholdRepository households;
     private final HouseholdMembershipRepository memberships;
     private final HouseholdChangeRepository changes;
     private final HouseholdOccupancyRepository occupancies;
-    private final PersonService persons;
+    private final PersonDirectory persons;
+    private final CurrentAccount currentAccount;
     private final Clock clock;
 
     public HouseholdService(HouseholdRepository households,
                             HouseholdMembershipRepository memberships,
                             HouseholdChangeRepository changes,
                             HouseholdOccupancyRepository occupancies,
-                            PersonService persons,
+                            PersonDirectory persons,
+                            CurrentAccount currentAccount,
                             Clock clock) {
         this.households = households;
         this.memberships = memberships;
         this.changes = changes;
         this.occupancies = occupancies;
         this.persons = persons;
+        this.currentAccount = currentAccount;
         this.clock = clock;
     }
 
     @Transactional
     public HouseholdResponse create(CreateHouseholdRequest request) {
-        long actorAccountId = requireManagerAccountId();
+        long actorAccountId = currentAccount.requireActiveManager();
         String code = request.householdCode().trim();
 
-        // Identity owns Person; Residency only checks the public service contract.
-        persons.getPerson(request.headPersonId());
+        // Identity owns Person; Residency only checks the public API contract.
+        persons.requireExists(request.headPersonId());
 
         if (households.existsByCodeIgnoreCase(code)) {
             throw new ConflictException("HOUSEHOLD_CODE_EXISTS", "Household code already exists");
@@ -102,7 +96,7 @@ public class HouseholdService {
 
     @Transactional(readOnly = true)
     public HouseholdResponse get(long householdId) {
-        requireViewerAccountId();
+        currentAccount.requireActiveManagerOrAccountant();
         Household household = findHousehold(householdId);
         return toHouseholdResponse(household);
     }
@@ -110,57 +104,44 @@ public class HouseholdService {
     @Transactional(readOnly = true)
     public PageResponse<HouseholdResponse> search(
             String householdCode, HouseholdStatus status, int page, int size) {
-        requireViewerAccountId();
+        currentAccount.requireActiveManagerOrAccountant();
         validatePageBounds(page, size);
         String normalizedCode = normalizeNullableText(householdCode);
         Page<Household> result = households.search(
                 normalizedCode,
                 status,
                 PageRequest.of(page, size, Sort.by("id").ascending()));
-        return new PageResponse<>(
-                result.getContent().stream().map(this::toHouseholdResponse).toList(),
-                result.getNumber(),
-                result.getSize(),
-                result.getTotalElements(),
-                result.getTotalPages());
+        return PageResponse.from(result, this::toHouseholdResponse);
     }
 
     @Transactional(readOnly = true)
     public PageResponse<HouseholdMembershipResponse> listMemberships(long householdId, int page, int size) {
-        requireViewerAccountId();
+        currentAccount.requireActiveManagerOrAccountant();
         validatePageBounds(page, size);
         findHousehold(householdId);
         Page<HouseholdMembership> result = memberships.findByHousehold_Id(
                 householdId,
                 PageRequest.of(page, size, Sort.by("validFrom").ascending().and(
                         Sort.by("id").ascending())));
-        return new PageResponse<>(
-                result.getContent().stream()
-                        .map(membership -> toMembershipResponse(membership, householdId))
-                        .toList(),
-                result.getNumber(), result.getSize(), result.getTotalElements(),
-                result.getTotalPages());
+        return PageResponse.from(result, membership -> toMembershipResponse(membership, householdId));
     }
 
     @Transactional(readOnly = true)
     public PageResponse<HouseholdChangeResponse> listChanges(long householdId, int page, int size) {
-        requireViewerAccountId();
+        currentAccount.requireActiveManagerOrAccountant();
         validatePageBounds(page, size);
         findHousehold(householdId);
         Page<HouseholdChange> result = changes.findByHousehold_Id(
                 householdId, PageRequest.of(page, size,
                         Sort.by("recordedAt").ascending().and(Sort.by("id").ascending())));
-        return new PageResponse<>(
-                result.getContent().stream().map(this::toChangeResponse).toList(),
-                result.getNumber(), result.getSize(),
-                result.getTotalElements(), result.getTotalPages());
+        return PageResponse.from(result, this::toChangeResponse);
     }
 
     @Transactional
     public HouseholdMembershipResponse addMember(long householdId, AddHouseholdMemberRequest request) {
-        long actorAccountId = requireManagerAccountId();
+        long actorAccountId = currentAccount.requireActiveManager();
         Household household = findActiveHouseholdForUpdate(householdId);
-        persons.getPerson(request.personId());
+        persons.requireExists(request.personId());
         HouseholdMembership head = memberships
                 .findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(householdId, MemberRole.HEAD)
                 .stream().findFirst()
@@ -191,7 +172,7 @@ public class HouseholdService {
     @Transactional
     public HouseholdMembershipResponse leaveMember(
             long householdId, long membershipId, LeaveHouseholdMemberRequest request) {
-        long actorAccountId = requireManagerAccountId();
+        long actorAccountId = currentAccount.requireActiveManager();
         Household household = findActiveHouseholdForUpdate(householdId);
         HouseholdMembership member = memberships.findByIdAndHouseholdIdForUpdate(membershipId, householdId)
                 .orElseThrow(() -> new ResourceNotFoundException("Household membership not found"));
@@ -214,7 +195,7 @@ public class HouseholdService {
 
     @Transactional
     public HouseholdChangeResponse cancelLeave(long householdId, long membershipId) {
-        long actorAccountId = requireManagerAccountId();
+        long actorAccountId = currentAccount.requireActiveManager();
         findActiveHouseholdForUpdate(householdId);
         HouseholdMembership member = memberships.findByIdAndHouseholdIdForUpdate(membershipId, householdId)
                 .orElseThrow(() -> new ResourceNotFoundException("Household membership not found"));
@@ -250,7 +231,7 @@ public class HouseholdService {
 
     @Transactional
     public HouseholdChangeResponse transferHead(long householdId, TransferHouseholdHeadRequest request) {
-        long actorAccountId = requireManagerAccountId();
+        long actorAccountId = currentAccount.requireActiveManager();
         Household household = findActiveHouseholdForUpdate(householdId);
         HouseholdMembership oldHead = memberships
                 .findByHousehold_IdAndRoleAndValidToIsNull(householdId, MemberRole.HEAD)
@@ -291,7 +272,7 @@ public class HouseholdService {
 
     @Transactional
     public HouseholdChangeResponse cancelHeadTransfer(long householdId, long changeId) {
-        long actorAccountId = requireManagerAccountId();
+        long actorAccountId = currentAccount.requireActiveManager();
         findActiveHouseholdForUpdate(householdId);
         HouseholdChange change = changes.findByIdAndHousehold_Id(changeId, householdId)
                 .orElseThrow(() -> new ResourceNotFoundException("Scheduled head transfer not found"));
@@ -338,7 +319,7 @@ public class HouseholdService {
     }
 
     private void requireFutureCancellationDate(LocalDate on) {
-        if (!on.isAfter(LocalDate.now(clock.withZone(BUSINESS_ZONE)))) {
+        if (!on.isAfter(LocalDate.now(clock.withZone(TimeConstants.BUSINESS_ZONE)))) {
             throw new ConflictException("CANCELLATION_ALREADY_EFFECTIVE",
                     "Only scheduled changes with a future effective date can be cancelled");
         }
@@ -346,10 +327,10 @@ public class HouseholdService {
 
     @Transactional
     public HouseholdResponse close(long householdId, CloseHouseholdRequest request) {
-        long actorAccountId = requireManagerAccountId();
+        long actorAccountId = currentAccount.requireActiveManager();
         Household household = findActiveHouseholdForUpdate(householdId);
         LocalDate on = request.closedOn();
-        if (on.isAfter(LocalDate.now(clock.withZone(BUSINESS_ZONE)))) {
+        if (on.isAfter(LocalDate.now(clock.withZone(TimeConstants.BUSINESS_ZONE)))) {
             throw new ConflictException("INVALID_CLOSE_DATE", "Household close date cannot be in the future");
         }
         List<HouseholdMembership> history =
@@ -402,7 +383,7 @@ public class HouseholdService {
     private HouseholdResponse toHouseholdResponse(Household household) {
         HouseholdMembership head = null;
         if (household.getStatus() == HouseholdStatus.ACTIVE) {
-            LocalDate today = LocalDate.now(clock.withZone(BUSINESS_ZONE));
+            LocalDate today = LocalDate.now(clock.withZone(TimeConstants.BUSINESS_ZONE));
             List<HouseholdMembership> heads = memberships
                     .findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(household.getId(), MemberRole.HEAD);
             head = heads.stream()
@@ -435,28 +416,5 @@ public class HouseholdService {
                 change.getTargetMembershipId(), change.getSourcePersonId(),
                 change.getTargetPersonId(), change.getRecordedByAccountId(),
                 change.getRecordedAt(), change.getCancelledByAccountId(), change.getCancelledAt());
-    }
-
-    private long requireManagerAccountId() {
-        return requireActiveAccountWithAnyAuthority(
-                MANAGER_AUTHORITIES, "Active MANAGER account required");
-    }
-
-    private long requireViewerAccountId() {
-        return requireActiveAccountWithAnyAuthority(
-                VIEWER_AUTHORITIES, "Active MANAGER or ACCOUNTANT account required");
-    }
-
-    private long requireActiveAccountWithAnyAuthority(
-            Set<String> allowedAuthorities, String deniedMessage) {
-        UserPrincipal principal = SecurityUtils.getCurrentPrincipal().orElseThrow(
-                () -> new AuthenticationCredentialsNotFoundException("Authentication required"));
-        boolean matchedRole = principal.getAuthorities().stream()
-                .anyMatch(authority -> allowedAuthorities.contains(authority.getAuthority()));
-        if (principal.getStatus() != AccountStatus.ACTIVE || !matchedRole
-                || principal.getId() == null || principal.getId() <= 0) {
-            throw new AccessDeniedException(deniedMessage);
-        }
-        return principal.getId();
     }
 }

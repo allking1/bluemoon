@@ -129,7 +129,10 @@ class HouseholdOccupancyIntegrationTest {
                         .param("effectiveOn", "2020-12-31").header("Authorization", bearer()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].occupancyId", is((int) firstOccupancy)))
-                .andExpect(jsonPath("$.totalElements", is(1)));
+                .andExpect(jsonPath("$.page", is(0)))
+                .andExpect(jsonPath("$.size", is(20)))
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.totalPages", is(1)));
         mvc.perform(get("/api/v1/units/{id}/occupancies", firstUnit)
                         .param("effectiveOn", "2021-01-01").header("Authorization", bearer()))
                 .andExpect(status().isOk())

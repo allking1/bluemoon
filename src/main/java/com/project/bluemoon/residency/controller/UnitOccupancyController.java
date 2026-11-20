@@ -1,6 +1,6 @@
 package com.project.bluemoon.residency.controller;
 
-import com.project.bluemoon.property.dto.response.PageResponse;
+import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.residency.dto.response.OccupancyResponse;
 import com.project.bluemoon.residency.service.HouseholdOccupancyService;
 import java.time.LocalDate;
