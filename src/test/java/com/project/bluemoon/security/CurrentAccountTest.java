@@ -99,4 +99,54 @@ class CurrentAccountTest {
         assertThrows(AccessDeniedException.class,
                 () -> currentAccount.requireActive(RoleCode.MANAGER));
     }
+
+    @Test
+    @DisplayName("Kiểm tra role qua chuỗi String không cần RoleCode thành công")
+    void testRequireActiveStringRoles_Success() {
+        authenticate(88L, "manager02", AccountStatus.ACTIVE, "ROLE_MANAGER");
+
+        long id = currentAccount.requireActive("MANAGER");
+        assertEquals(88L, id);
+
+        long idWithRolePrefix = currentAccount.requireActive("ROLE_MANAGER");
+        assertEquals(88L, idWithRolePrefix);
+    }
+
+    @Test
+    @DisplayName("Kiểm tra role qua chuỗi String thiếu role bị từ chối AccessDeniedException")
+    void testRequireActiveStringRoles_MissingRole() {
+        authenticate(88L, "user02", AccountStatus.ACTIVE, "ROLE_USER");
+
+        assertThrows(AccessDeniedException.class,
+                () -> currentAccount.requireActive("MANAGER"));
+    }
+
+    @Test
+    @DisplayName("requireActiveManager thành công với role MANAGER")
+    void testRequireActiveManager_Success() {
+        authenticate(99L, "manager03", AccountStatus.ACTIVE, "ROLE_MANAGER");
+
+        assertEquals(99L, currentAccount.requireActiveManager());
+    }
+
+    @Test
+    @DisplayName("requireActiveViewer thành công với cả MANAGER và ACCOUNTANT")
+    void testRequireActiveViewer_Success() {
+        authenticate(101L, "mgr", AccountStatus.ACTIVE, "ROLE_MANAGER");
+        assertEquals(101L, currentAccount.requireActiveViewer());
+        assertEquals(101L, currentAccount.requireActiveManagerOrAccountant());
+
+        authenticate(102L, "acc", AccountStatus.ACTIVE, "ROLE_ACCOUNTANT");
+        assertEquals(102L, currentAccount.requireActiveViewer());
+        assertEquals(102L, currentAccount.requireActiveManagerOrAccountant());
+    }
+
+    @Test
+    @DisplayName("requireActiveViewer từ chối account chỉ có role USER")
+    void testRequireActiveViewer_RejectedForUser() {
+        authenticate(103L, "user", AccountStatus.ACTIVE, "ROLE_USER");
+
+        assertThrows(AccessDeniedException.class, () -> currentAccount.requireActiveViewer());
+        assertThrows(AccessDeniedException.class, () -> currentAccount.requireActiveManagerOrAccountant());
+    }
 }
