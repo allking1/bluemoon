@@ -30,7 +30,7 @@ public class CurrentAccount {
         return getPrincipal().map(UserPrincipal::getId);
     }
 
-    public long requireActive(RoleCode... allowedRoles) {
+    private UserPrincipal requireAuthenticatedActivePrincipal() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null
                 || !authentication.isAuthenticated()
@@ -46,10 +46,31 @@ public class CurrentAccount {
         if (principal.getId() == null || principal.getId() <= 0) {
             throw new AccessDeniedException("Mã tài khoản không hợp lệ");
         }
+        return principal;
+    }
+
+    public long requireActive() {
+        UserPrincipal principal = requireAuthenticatedActivePrincipal();
+        return principal.getId();
+    }
+
+    public long requireActive(RoleCode... allowedRoles) {
+        if (allowedRoles == null || allowedRoles.length == 0) {
+            return requireActive();
+        }
+        String[] roleNames = Arrays.stream(allowedRoles)
+                .map(RoleCode::name)
+                .toArray(String[]::new);
+        return requireActive(roleNames);
+    }
+
+    public long requireActive(String... allowedRoles) {
+        UserPrincipal principal = requireAuthenticatedActivePrincipal();
 
         if (allowedRoles != null && allowedRoles.length > 0) {
+            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
             Set<String> requiredAuthorities = Arrays.stream(allowedRoles)
-                    .map(r -> "ROLE_" + r.name())
+                    .map(r -> r.startsWith("ROLE_") ? r : "ROLE_" + r)
                     .collect(Collectors.toSet());
             boolean matched = authentication.getAuthorities().stream()
                     .anyMatch(a -> requiredAuthorities.contains(a.getAuthority()));
@@ -59,5 +80,17 @@ public class CurrentAccount {
         }
 
         return principal.getId();
+    }
+
+    public long requireActiveManager() {
+        return requireActive("MANAGER");
+    }
+
+    public long requireActiveViewer() {
+        return requireActive("MANAGER", "ACCOUNTANT");
+    }
+
+    public long requireActiveManagerOrAccountant() {
+        return requireActive("MANAGER", "ACCOUNTANT");
     }
 }
