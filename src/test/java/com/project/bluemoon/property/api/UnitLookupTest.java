@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import com.project.bluemoon.property.entity.UnitEntity;
 import com.project.bluemoon.property.repository.UnitRepository;
+import com.project.bluemoon.property.service.UnitLookupImpl;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -17,7 +18,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 class UnitLookupTest {
     private static final Instant NOW = Instant.parse("2026-10-30T00:00:00Z");
     private final UnitRepository units = mock(UnitRepository.class);
-    private final UnitLookup lookup = new UnitLookup(units);
+    private final UnitLookup lookup = new UnitLookupImpl(units);
 
     @Test
     void returnsPublicUnitSummaryForActiveUnit() {
