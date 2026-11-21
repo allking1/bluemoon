@@ -1,134 +1,247 @@
-# Property API — BM-006 (Unit) & BM-007 (Ownership & Billing Responsibility)
+# Property API — BM-006 & BM-007 (Unit, Ownership & Billing Responsibility)
 
-**Trạng thái:** Đang hoàn thiện theo code nhánh `residency` (lưu ý tạm trước PR `S-2`: `BusinessException` hiện trả `422` với khóa `errorCode`, sau `S-2` chuẩn hóa về `400` kèm khóa `code`).
+**Trạng thái:** Confirmed / Implemented & Verified (Cập nhật 2026-11-21).
 
-**Phạm vi:**
-- **BM-006:** Quản lý tài sản/căn hộ (`unit`): tạo nháp (`DRAFT`), tra cứu/lọc có phân trang, sửa nháp hoặc sửa vị trí (`unitCode`, `floorNumber`) khi đã `ACTIVE`, xóa cứng khi còn `DRAFT`, kích hoạt (`ACTIVE`), và cung cấp contract đọc tóm tắt cho module khác.
-- **BM-007:** Quản lý quan hệ sở hữu (`unit_ownership` — hỗ trợ đồng sở hữu, tỷ lệ có thể `null`), đại diện chịu phí / `BUILDING_TENANT` (`billing_responsibility`), đóng kỳ ngoài luồng chuyển nhượng (`POST .../close`), chuyển nhượng quyền sở hữu theo ngày (`POST /api/v1/units/{unitId}/ownerships/transfer`), và cung cấp snapshot đối tượng chịu phí ngày `01` của kỳ cho `billing`.
+**Phạm vi chức năng:**
+- **BM-006 (Story):** Quản lý tài sản/căn hộ (`unit` — migration `V4__create_property_unit.sql`): tạo căn nháp (`DRAFT`), xem chi tiết, tra cứu/lọc phân trang, cập nhật với Optimistic Locking (`version`), kích hoạt (`ACTIVE`), xóa cứng khi còn `DRAFT`.
+- **BM-007 (Story — tách `BM-007a..007d`):** Quản lý sở hữu căn hộ (`unit_ownership`), đại diện chịu phí / khách thuê tòa nhà (`billing_responsibility`), đóng kỳ ngoài chuyển nhượng (`POST .../close`), và chuyển nhượng quyền sở hữu theo ngày (`POST .../transfer` — giữ lịch sử, kèm `closed_by_account_id`, `closed_at` theo migrations `V5`, `V8`).
+- **Hợp đồng liên module:** Cung cấp bean `UnitLookup` (`interface`) trong `com.project.bluemoon.property.api` (cài đặt bởi class package-private `UnitLookupImpl` ủy quyền vào `UnitService`) cho `residency`/`billing`, và tra cứu người chịu phí ngày `01` của kỳ tháng qua `UnitOwnershipService` cho `billing`.
 
-**Base path:** `/api/v1/units`. Request/response JSON dùng `camelCase`. Thời điểm thao tác trả về theo UTC dạng ISO-8601 (`Instant`), khoảng hiệu lực dùng `LocalDate` theo quy ước nửa mở `[validFrom, validTo)` tại múi giờ nghiệp vụ `Asia/Ho_Chi_Minh`. Không seed danh sách căn hộ thật.
+**Base URL:** `/api/v1`
 
----
-
-## 1. Phân quyền
-
-Identity/Security tạo `UserPrincipal` từ account và role tin cậy trong JWT; module `property` lấy `accountId` từ principal qua `PropertyActor` (`SecurityPropertyActor`), kiểm tra trạng thái tài khoản `ACTIVE` và role tương ứng:
-
-| Nhóm thao tác | Endpoint | Quyền yêu cầu |
-|---|---|---|
-| Xem / tìm kiếm tài sản, sở hữu, người chịu phí | `GET /api/v1/units`<br>`GET /api/v1/units/{id}`<br>`GET /api/v1/units/{unitId}/ownerships`<br>`GET /api/v1/units/{unitId}/ownerships/{ownershipId}`<br>`GET /api/v1/units/{unitId}/billing-responsibilities`<br>`GET /api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}` | Account `ACTIVE` có `ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT` |
-| Tạo / sửa / xóa nháp / kích hoạt tài sản | `POST /api/v1/units`<br>`PUT /api/v1/units/{id}`<br>`DELETE /api/v1/units/{id}`<br>`POST /api/v1/units/{id}/activate` | Account `ACTIVE` có `ROLE_MANAGER` |
-| Ghi nhận / đóng kỳ / chuyển nhượng sở hữu & người chịu phí | `POST /api/v1/units/{unitId}/ownerships`<br>`POST /api/v1/units/{unitId}/ownerships/{ownershipId}/close`<br>`POST /api/v1/units/{unitId}/ownerships/transfer`<br>`POST /api/v1/units/{unitId}/billing-responsibilities`<br>`POST /api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}/close` | Account `ACTIVE` có `ROLE_MANAGER` |
+**Quy ước định dạng chung cho Frontend:**
+- Request/Response body dùng JSON với định dạng `camelCase`.
+- Thời điểm thao tác (`createdAt`, `activatedAt`, `recordedAt`, `closedAt`) trả về UTC dạng ISO-8601 (`Instant`, ví dụ: `2026-10-30T01:00:00Z`).
+- Ngày hiệu lực (`validFrom`, `validTo`, `transferDate`, `effectiveOn`) dùng `LocalDate` (định dạng `YYYY-MM-DD`); "hôm nay" được tính theo múi giờ **`Asia/Ho_Chi_Minh`**.
+- Khoảng hiệu lực dùng quy ước nửa mở **`[validFrom, validTo)`**: có hiệu lực từ ngày `validFrom` đến hết ngày trước `validTo`; `validTo = null` nghĩa là đang mở vô thời hạn (bản ghi hiệu lực tại ngày `d` khi `validFrom <= d` và `validTo == null || validTo > d`).
+- Tuyệt đối không seed dữ liệu căn hộ thật hoặc thông tin cư dân thật vào mã nguồn/migration.
 
 ---
 
-## 2. BM-006 — Quản lý Tài sản / Căn hộ (`Unit`)
+## 1. Mô hình Phân quyền & Bảo mật
 
-### 2.1. Dữ liệu Request / Response
+### 1.1. Vai trò (Role) và Trạng thái tài khoản (Account Status)
+- **Role được phép truy cập module `property`:**
+  - `MANAGER`: Ban quản lý chung cư — toàn quyền xem và thao tác ghi (tạo/sửa/kích hoạt/xóa nháp căn hộ, ghi nhận/đóng kỳ/chuyển nhượng sở hữu, gán/đóng người chịu phí).
+  - `ACCOUNTANT`: Kế toán — chỉ có quyền xem (`GET`) thông tin căn hộ, lịch sử sở hữu và lịch sử người chịu phí.
+  - Các role khác (`ADMIN`, `USER`) không có quyền gọi các API của module `property` (`403 Forbidden`).
+- **Điều kiện trạng thái tài khoản:** Mọi request đều yêu cầu gửi header `Authorization: Bearer <access-token>` của tài khoản ở trạng thái **`ACTIVE`**. Tài khoản `PENDING_VERIFICATION` hoặc `DISABLED` sẽ bị chặn (`403 Forbidden`).
 
-Request dùng cho `POST /api/v1/units` (`SaveDraftUnitRequest`):
+### 1.2. Ma trận phân quyền theo Endpoint
 
-```json
-{
-  "unitCode": "A-101",
-  "floorNumber": 1,
-  "unitType": "APARTMENT",
-  "billableAreaM2": 75.50
-}
-```
-
-Request dùng cho `PUT /api/v1/units/{id}` (`UpdateUnitRequest`, kèm optimistic `version`):
-
-```json
-{
-  "unitCode": "A-101",
-  "floorNumber": 1,
-  "unitType": "APARTMENT",
-  "billableAreaM2": 75.50,
-  "version": 0
-}
-```
-
-| Trường | Quy tắc |
-|---|---|
-| `unitCode` | Bắt buộc, không trắng, tối đa 40 ký tự, chỉ gồm chữ/số/`-`/`_` (`^[A-Z0-9_-]{1,40}$` sau `trim()` + `toUpperCase(Locale.ROOT)`). Mã sau chuẩn hóa phải duy nhất (`uq_unit_code`). |
-| `floorNumber` | Bắt buộc, kiểu `Short`, trong khoảng `-5..200`. |
-| `unitType` | Bắt buộc: `APARTMENT`, `PENTHOUSE`, `KIOSK` (theo L-01). |
-| `billableAreaM2` | Có thể `null` khi `DRAFT`; nếu có phải `> 0`, tối đa 10 chữ số phần nguyên và 2 chữ số thập phân. Khi kích hoạt sang `ACTIVE` bắt buộc phải có `billableAreaM2 > 0`. |
-| `version` | Bắt buộc ở `UpdateUnitRequest` (`>= 0`); nếu không khớp `version` hiện tại trả `409 UNIT_VERSION_CONFLICT`. |
-
-Response (`UnitResponse`):
-
-```json
-{
-  "id": 7,
-  "unitCode": "A-101",
-  "floorNumber": 1,
-  "unitType": "APARTMENT",
-  "billableAreaM2": 75.50,
-  "status": "ACTIVE",
-  "activatedAt": "2026-10-30T01:00:00Z",
-  "createdAt": "2026-10-30T00:00:00Z",
-  "version": 1
-}
-```
-
-### 2.2. Danh sách Endpoint BM-006
-
-| Method & Path | Request | Thành công | Quy tắc nghiệp vụ |
+| Endpoint | Method | Quyền yêu cầu | Mô tả |
 |---|---|---|---|
-| `POST /api/v1/units` | `SaveDraftUnitRequest` | `201 Created`, `UnitResponse`, header `Location: /api/v1/units/{id}` | Tạo unit ở trạng thái `DRAFT`; `billableAreaM2` có thể `null`. |
-| `GET /api/v1/units/{id}` | Không có body | `200 OK`, `UnitResponse` | Xem chi tiết căn `DRAFT` hoặc `ACTIVE`. |
-| `GET /api/v1/units` | Query: `unitCode`, `floorNumber`, `unitType`, `status`, `page` (mặc định `0`), `size` (mặc định `20`, `1..100`) | `200 OK`, `PageResponse<UnitResponse>` | Lọc theo mã căn (chứa chuỗi, không phân biệt hoa thường, escape `%`, `_`, `\`), tầng, loại căn, trạng thái; sắp xếp theo `id` tăng dần. |
-| `PUT /api/v1/units/{id}` | `UpdateUnitRequest` | `200 OK`, `UnitResponse` | Bắt buộc khớp `version` (lệch trả `409 UNIT_VERSION_CONFLICT`). Khi `DRAFT`: sửa toàn bộ trường. Khi `ACTIVE`: chỉ được sửa `unitCode` và `floorNumber` (nhập nhầm); nếu đổi `unitType` hoặc `billableAreaM2` trả `409 ACTIVE_UNIT_FIELDS_IMMUTABLE`. |
-| `DELETE /api/v1/units/{id}` | Không có body | `204 No Content` | Chỉ xóa thật (`DELETE`) khi căn còn `DRAFT`; nếu `ACTIVE` trả `409 ONLY_DRAFT_UNIT_CAN_BE_DELETED`; nếu đang có tham chiếu khóa ngoại trả `409 UNIT_IN_USE`. |
-| `POST /api/v1/units/{id}/activate` | Không có body | `200 OK`, `UnitResponse` | Chỉ căn `DRAFT` đã có `billableAreaM2 > 0` mới kích hoạt được; trái lại trả `409 UNIT_CANNOT_ACTIVATE`. |
+| `/api/v1/units` | `POST` | Account `ACTIVE` + `ROLE_MANAGER` | Tạo mới căn hộ ở trạng thái `DRAFT` |
+| `/api/v1/units/{id}` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`) | Xem chi tiết căn hộ |
+| `/api/v1/units` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`) | Tìm kiếm/lọc danh sách căn hộ có phân trang |
+| `/api/v1/units/{id}` | `PUT` | Account `ACTIVE` + `ROLE_MANAGER` | Cập nhật căn hộ (kiểm tra `version`) |
+| `/api/v1/units/{id}/activate` | `POST` | Account `ACTIVE` + `ROLE_MANAGER` | Kích hoạt căn hộ từ `DRAFT` sang `ACTIVE` |
+| `/api/v1/units/{id}` | `DELETE` | Account `ACTIVE` + `ROLE_MANAGER` | Xóa cứng căn hộ khi đang `DRAFT` |
+| `/api/v1/units/{unitId}/ownerships` | `POST` | Account `ACTIVE` + `ROLE_MANAGER` | Ghi nhận chủ sở hữu cho căn hộ `ACTIVE` |
+| `/api/v1/units/{unitId}/ownerships` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`) | Xem toàn bộ lịch sử hoặc chủ sở hữu tại ngày `effectiveOn` |
+| `/api/v1/units/{unitId}/ownerships/{ownershipId}` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`) | Xem chi tiết một bản ghi sở hữu |
+| `/api/v1/units/{unitId}/ownerships/{ownershipId}/close` | `POST` | Account `ACTIVE` + `ROLE_MANAGER` | Đóng kỳ sở hữu ngoài luồng chuyển nhượng |
+| `/api/v1/units/{unitId}/ownerships/transfer` | `POST` | Account `ACTIVE` + `ROLE_MANAGER` | Chuyển nhượng quyền sở hữu theo ngày |
+| `/api/v1/units/{unitId}/billing-responsibilities` | `POST` | Account `ACTIVE` + `ROLE_MANAGER` | Gán người chịu phí (`OWNER` hoặc `BUILDING_TENANT`) |
+| `/api/v1/units/{unitId}/billing-responsibilities` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`) | Xem lịch sử hoặc người chịu phí tại ngày `effectiveOn` |
+| `/api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`) | Xem chi tiết một kỳ chịu phí |
+| `/api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}/close` | `POST` | Account `ACTIVE` + `ROLE_MANAGER` | Đóng kỳ chịu phí |
+
+> [!NOTE]
+> Quyền thao tác và trạng thái `ACTIVE` được service kiểm tra thống nhất thông qua bean `security.CurrentAccount` (`requireActiveManager()` cho API ghi và `requireActiveViewer()` cho API đọc). Client không cần truyền `accountId` người thao tác trong request body.
 
 ---
 
-## 3. BM-007 — Sở hữu, Đại diện chịu phí & Chuyển nhượng
+## 2. BM-006 — Quản lý Tài sản / Căn hộ (`/api/v1/units`)
 
-Quy ước khoảng ngày hiệu lực chung (O-06):
-- Dùng khoảng nửa mở **`[validFrom, validTo)`** (`validTo = null` là còn hiệu lực). `validFrom`, `validTo` (khi đóng kỳ) và `transferDate` không được ở tương lai so với ngày hiện tại theo `Asia/Ho_Chi_Minh`.
-- Một bản ghi có hiệu lực tại ngày `d` khi: `validFrom <= d` và `(validTo IS NULL OR validTo > d)`.
-- Hai khoảng `[from1, to1)` và `[from2, to2)` giao nhau khi: `(to2 IS NULL OR from1 < to2) AND (to1 IS NULL OR to1 > from2)`.
-- **Không phân trang danh sách lịch sử trên một căn:** số lượng bản ghi sở hữu/người chịu phí gắn với một căn hộ trong toàn vòng đời rất nhỏ, contract chấp nhận trả toàn bộ `List` cho một căn theo thứ tự `validFrom DESC, id DESC`.
+### 2.1. Tạo mới căn hộ nháp (`POST /api/v1/units`)
+Khởi tạo một căn hộ hoặc ki-ốt mới ở trạng thái `DRAFT`. Khi mới tạo nháp, có thể để trống diện tích tính phí (`billableAreaM2 = null`) để bổ sung sau trước khi kích hoạt.
 
-Mẫu `UnitOwnershipResponse`:
-```json
-{
-  "id": 10,
-  "unitId": 7,
-  "ownerPersonId": 101,
-  "sharePercentage": 60.00,
-  "validFrom": "2026-01-01",
-  "validTo": "2026-06-15",
-  "recordedAt": "2026-01-02T03:00:00Z",
-  "closedByAccountId": 5,
-  "closedAt": "2026-06-15T04:15:00Z"
-}
-```
+- **Method / Path:** `POST /api/v1/units`
+- **Quyền:** Account `ACTIVE` + `ROLE_MANAGER`
+- **Request Body (`SaveDraftUnitRequest`):**
+  ```json
+  {
+    "unitCode": "A-101",
+    "floorNumber": 1,
+    "unitType": "APARTMENT",
+    "billableAreaM2": 75.50
+  }
+  ```
+  | Trường | Kiểu | Bắt buộc | Ràng buộc |
+  |---|---|---|---|
+  | `unitCode` | String | Có | `@NotBlank`, tối đa 40 ký tự (`@Size(max=40)`), chỉ gồm chữ cái/số/`-`/`_` (`^\s*[A-Za-z0-9_-]+\s*$`). Tự `trim()` và `toUpperCase` trước khi lưu; duy nhất (`uq_unit_code`). |
+  | `floorNumber` | Short | Có | `@NotNull`, từ `-5` đến `200` (`@Min(-5)`, `@Max(200)`). |
+  | `unitType` | Enum | Có | `@NotNull`, giá trị hợp lệ: `APARTMENT`, `PENTHOUSE`, `KIOSK`. |
+  | `billableAreaM2` | BigDecimal | Không | Có thể `null` khi `DRAFT`; nếu có phải `> 0` (`@DecimalMin("0.0", inclusive=false)`), tối đa 10 chữ số phần nguyên và 2 chữ số thập phân (`@Digits(integer=10, fraction=2)`). |
 
-Mẫu `BillingResponsibilityResponse`:
-```json
-{
-  "id": 22,
-  "unitId": 7,
-  "responsiblePersonId": 101,
-  "responsibilityType": "OWNER",
-  "ownershipId": 10,
-  "validFrom": "2026-01-01",
-  "validTo": null,
-  "evidenceRef": "Bien ban thong nhat dai dien chu so huu",
-  "recordedAt": "2026-01-02T03:05:00Z",
-  "closedByAccountId": null,
-  "closedAt": null
-}
-```
+- **Response (`201 Created` - `UnitResponse`):**
+  - Header: `Location: /api/v1/units/{id}`
+  ```json
+  {
+    "id": 7,
+    "unitCode": "A-101",
+    "floorNumber": 1,
+    "unitType": "APARTMENT",
+    "billableAreaM2": 75.50,
+    "status": "DRAFT",
+    "activatedAt": null,
+    "createdAt": "2026-10-30T00:00:00Z",
+    "version": 0
+  }
+  ```
+- **Lỗi:**
+  - `400 Bad Request`: `VALIDATION_FAILED` (kèm object `errors`), hoặc `INVALID_REQUEST_BODY` (JSON hỏng, tràn `Short`, enum `unitType` sai).
+  - `401 Unauthorized` / `403 Forbidden`.
+  - `409 Conflict`: `UNIT_CODE_ALREADY_EXISTS` (`code: "DUPLICATE_RESOURCE"`).
+  - `422 Unprocessable Entity`: `UNIT_CODE_INVALID`.
 
-### 3.1. BM-007a — Ghi nhận, Xem & Đóng Sở hữu (`unit_ownership`)
+---
 
-- **Ghi nhận chủ sở hữu:** `POST /api/v1/units/{unitId}/ownerships` (`201 Created`, header `Location: /api/v1/units/{unitId}/ownerships/{ownershipId}`)
+### 2.2. Xem chi tiết căn hộ (`GET /api/v1/units/{id}`)
+- **Method / Path:** `GET /api/v1/units/{id}`
+- **Quyền:** Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`)
+- **Response (`200 OK` - `UnitResponse`):**
+  ```json
+  {
+    "id": 7,
+    "unitCode": "A-101",
+    "floorNumber": 1,
+    "unitType": "APARTMENT",
+    "billableAreaM2": 75.50,
+    "status": "ACTIVE",
+    "activatedAt": "2026-10-30T01:00:00Z",
+    "createdAt": "2026-10-30T00:00:00Z",
+    "version": 1
+  }
+  ```
+- **Lỗi:**
+  - `400 Bad Request`: `TYPE_MISMATCH` (`id` không phải số hợp lệ).
+  - `401 Unauthorized` / `403 Forbidden`.
+  - `404 Not Found`: `NOT_FOUND` — Không tìm thấy căn hộ.
+
+---
+
+### 2.3. Tra cứu danh sách căn hộ có phân trang (`GET /api/v1/units`)
+Hỗ trợ tìm kiếm theo mã căn (chứa chuỗi, không phân biệt hoa thường, tự escape ký tự `%`, `_`, `\`), tầng, loại căn và trạng thái. Kết quả sắp xếp theo `id` tăng dần.
+
+- **Method / Path:** `GET /api/v1/units?unitCode=A-1&floorNumber=1&unitType=APARTMENT&status=ACTIVE&page=0&size=20`
+- **Quyền:** Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`)
+- **Query Parameters:**
+  | Tham số | Kiểu | Bắt buộc | Mặc định | Mô tả |
+  |---|---|---|---|---|
+  | `unitCode` | String | Không | — | Chuỗi tìm kiếm gần đúng theo mã căn (`LIKE %...%`). |
+  | `floorNumber` | Short | Không | — | Lọc đúng số tầng (`-5..200`). |
+  | `unitType` | Enum | Không | — | `APARTMENT`, `PENTHOUSE`, `KIOSK`. |
+  | `status` | Enum | Không | — | `DRAFT`, `ACTIVE`. |
+  | `page` | Integer | Không | `0` | Số thứ tự trang, bắt đầu từ `0`. |
+  | `size` | Integer | Không | `20` | Kích thước trang, từ `1` đến `100`. |
+
+- **Response (`200 OK` - `PageResponse<UnitResponse>`):**
+  ```json
+  {
+    "items": [
+      {
+        "id": 7,
+        "unitCode": "A-101",
+        "floorNumber": 1,
+        "unitType": "APARTMENT",
+        "billableAreaM2": 75.50,
+        "status": "ACTIVE",
+        "activatedAt": "2026-10-30T01:00:00Z",
+        "createdAt": "2026-10-30T00:00:00Z",
+        "version": 1
+      }
+    ],
+    "page": 0,
+    "size": 20,
+    "totalElements": 1,
+    "totalPages": 1
+  }
+  ```
+- **Lỗi:**
+  - `400 Bad Request`: `TYPE_MISMATCH` — Tham số số hoặc enum sai kiểu/giá trị.
+  - `401 Unauthorized` / `403 Forbidden`.
+  - `422 Unprocessable Entity`: `INVALID_PAGE` (`page < 0` hoặc `size < 1` hoặc `size > 100`).
+
+---
+
+### 2.4. Cập nhật thông tin căn hộ (`PUT /api/v1/units/{id}`)
+Cập nhật thông tin căn hộ với khóa lạc quan (**Optimistic Locking**) qua trường `version`.
+
+- **Method / Path:** `PUT /api/v1/units/{id}`
+- **Quyền:** Account `ACTIVE` + `ROLE_MANAGER`
+- **Request Body (`UpdateUnitRequest`):**
+  ```json
+  {
+    "unitCode": "A-101",
+    "floorNumber": 1,
+    "unitType": "APARTMENT",
+    "billableAreaM2": 75.50,
+    "version": 0
+  }
+  ```
+  | Trường | Kiểu | Bắt buộc | Ràng buộc |
+  |---|---|---|---|
+  | `unitCode` | String | Có | `@NotBlank`, tối đa 40 ký tự, pattern `^\s*[A-Za-z0-9_-]+\s*$`. Tự chuẩn hóa chữ hoa và duy nhất. |
+  | `floorNumber` | Short | Có | `@NotNull`, từ `-5` đến `200`. |
+  | `unitType` | Enum | Có | `@NotNull`, `APARTMENT`, `PENTHOUSE`, `KIOSK`. Bất biến sau khi căn đã `ACTIVE`. |
+  | `billableAreaM2` | BigDecimal | Không* | `> 0`, `@Digits(integer=10, fraction=2)`. Bắt buộc giữ nguyên giá trị cũ sau khi căn đã `ACTIVE`. |
+  | `version` | Long | Có | `@NotNull`, `@Min(0)`, phiên bản hiện tại của bản ghi `Unit`. |
+
+- **Response (`200 OK` - `UnitResponse`):** Bản ghi sau khi cập nhật với `version` tăng thêm `1`.
+- **Chính sách theo trạng thái (lưu ý cho Frontend):**
+  - Khi căn đang **`DRAFT`**: Cho phép sửa cả `unitCode`, `floorNumber`, `unitType`, `billableAreaM2`.
+  - Khi căn đã **`ACTIVE`**: **Chỉ cho phép sửa `unitCode` và `floorNumber`** (nhập nhầm mã/tầng). Frontend nên khóa (`disabled`) 2 ô `unitType` và `billableAreaM2` trên form sửa nhưng vẫn gửi đúng giá trị hiện có lên trong JSON; nếu bị thay đổi sẽ nhận lỗi `ACTIVE_UNIT_FIELDS_IMMUTABLE`.
+- **Lỗi:**
+  - `400 Bad Request`: `VALIDATION_FAILED`, `INVALID_REQUEST_BODY`, `TYPE_MISMATCH`.
+  - `401 Unauthorized` / `403 Forbidden`.
+  - `404 Not Found`: `NOT_FOUND`.
+  - `409 Conflict`:
+    - `UNIT_VERSION_CONFLICT` (`code: "CONCURRENCY_CONFLICT"`) — `version` không khớp dữ liệu hiện tại.
+    - `UNIT_CODE_ALREADY_EXISTS` (`code: "DUPLICATE_RESOURCE"`) — Trùng mã với căn khác.
+    - `ACTIVE_UNIT_FIELDS_IMMUTABLE` (`code: "INVALID_STATE"`) — Cố thay đổi `unitType` hoặc `billableAreaM2` sau khi kích hoạt.
+  - `422 Unprocessable Entity`: `UNIT_CODE_INVALID`.
+
+---
+
+### 2.5. Kích hoạt căn hộ (`POST /api/v1/units/{id}/activate`)
+Chuyển trạng thái căn hộ từ `DRAFT` sang `ACTIVE` và ghi nhận `activatedAt`. Căn `ACTIVE` mới có thể ghi nhận sở hữu, người chịu phí hoặc xếp hộ cư trú.
+
+- **Method / Path:** `POST /api/v1/units/{id}/activate`
+- **Quyền:** Account `ACTIVE` + `ROLE_MANAGER`
+- **Request Body:** Không có body.
+- **Response (`200 OK` - `UnitResponse`):** `status = "ACTIVE"`, có `activatedAt` và `version` tăng lên `1`.
+- **Lỗi:**
+  - `401 Unauthorized` / `403 Forbidden`.
+  - `404 Not Found`: `NOT_FOUND`.
+  - `409 Conflict`: `UNIT_CANNOT_ACTIVATE` (`code: "INVALID_STATE"`) — Căn đã `ACTIVE` trước đó hoặc `billableAreaM2` còn `null`.
+
+---
+
+### 2.6. Xóa cứng căn hộ nháp (`DELETE /api/v1/units/{id}`)
+Xóa vĩnh viễn căn hộ còn ở trạng thái `DRAFT` và chưa có bản ghi nào tham chiếu khóa ngoại.
+
+- **Method / Path:** `DELETE /api/v1/units/{id}`
+- **Quyền:** Account `ACTIVE` + `ROLE_MANAGER`
+- **Response:** `204 No Content` (không có body).
+- **Lỗi:**
+  - `401 Unauthorized` / `403 Forbidden`.
+  - `404 Not Found`: `NOT_FOUND`.
+  - `409 Conflict`:
+    - `ONLY_DRAFT_UNIT_CAN_BE_DELETED` — Căn đang ở trạng thái `ACTIVE`.
+    - `UNIT_IN_USE` — Căn đang có dữ liệu khác tham chiếu.
+
+---
+
+## 3. BM-007 — Quản lý Sở hữu Căn hộ (`/api/v1/units/{unitId}/ownerships`)
+
+### 3.1. Ghi nhận chủ sở hữu (`POST /api/v1/units/{unitId}/ownerships`)
+Ghi nhận quan hệ sở hữu cho một căn `ACTIVE`. Hỗ trợ đồng sở hữu nhiều `Person` trong cùng khoảng ngày hiệu lực `[validFrom, validTo)`.
+
+- **Method / Path:** `POST /api/v1/units/{unitId}/ownerships`
+- **Quyền:** Account `ACTIVE` + `ROLE_MANAGER`
+- **Request Body (`RecordOwnershipRequest`):**
   ```json
   {
     "ownerPersonId": 101,
@@ -137,21 +250,160 @@ Mẫu `BillingResponsibilityResponse`:
     "validTo": null
   }
   ```
-  - Căn phải ở trạng thái `ACTIVE`; `ownerPersonId` phải tồn tại trong `identity`.
-  - Hỗ trợ đồng sở hữu nhiều `Person` trong cùng kỳ; `sharePercentage` có thể `null` (theo L-02 không bịa tỷ lệ còn thiếu). Nếu có truyền, tổng các tỷ lệ `!= null` tại **từng mốc biên thay đổi tập sở hữu hiệu lực** trong `[validFrom, validTo)` không vượt quá `100.00%`.
-  - Không cho phép cùng một `Person` có 2 dòng sở hữu chồng lấn ngày trên cùng căn (`409 OWNERSHIP_OVERLAP`).
-  - Không cho phép thêm sở hữu chồng lấn với giai đoạn căn đang có `BUILDING_TENANT` (`409 BUILDING_TENANT_CONFLICT`, theo L-03).
+  | Trường | Kiểu | Bắt buộc | Ràng buộc |
+  |---|---|---|---|
+  | `ownerPersonId` | Long | Có | `@NotNull`, ID của hồ sơ `Person` hiện có trong `identity`. |
+  | `sharePercentage` | BigDecimal | Không | Có thể `null` (không rõ tỷ lệ). Nếu có phải trong `(0.0, 100.0]` (`@DecimalMin("0.0", inclusive=false)`, `@DecimalMax("100.0")`, `@Digits(integer=3, fraction=2)`). |
+  | `validFrom` | LocalDate | Có | `@NotNull`, định dạng `YYYY-MM-DD`, không lớn hơn hôm nay (`Asia/Ho_Chi_Minh`). |
+  | `validTo` | LocalDate | Không | Định dạng `YYYY-MM-DD`; `null` nếu còn hiệu lực. Nếu có bắt buộc `validTo > validFrom`. |
 
-- **Xem chủ sở hữu:**
-  - `GET /api/v1/units/{unitId}/ownerships?effectiveOn=YYYY-MM-DD` (`200 OK`, `List<UnitOwnershipResponse>`): khi truyền `effectiveOn`, trả các bản ghi hiệu lực tại ngày `effectiveOn` (`validFrom ASC, id ASC`); khi không truyền `effectiveOn`, trả toàn bộ lịch sử sở hữu của căn (`validFrom DESC, id DESC`).
-  - `GET /api/v1/units/{unitId}/ownerships/{ownershipId}` (`200 OK`, `UnitOwnershipResponse`): xem chi tiết một bản ghi sở hữu gắn với căn.
+- **Response (`201 Created` - `UnitOwnershipResponse`):**
+  - Header: `Location: /api/v1/units/{unitId}/ownerships/{ownershipId}`
+  ```json
+  {
+    "id": 10,
+    "unitId": 7,
+    "ownerPersonId": 101,
+    "sharePercentage": 60.00,
+    "validFrom": "2026-01-01",
+    "validTo": null,
+    "recordedAt": "2026-01-02T03:00:00Z",
+    "closedByAccountId": null,
+    "closedAt": null
+  }
+  ```
+- **Quy tắc nghiệp vụ:**
+  - Tại **từng mốc biên thay đổi tập sở hữu hiệu lực** trong `[validFrom, validTo)`, tổng `sharePercentage` của các bản ghi khác `null` không được vượt quá `100.00%`.
+  - Cùng một `ownerPersonId` không được có 2 bản ghi sở hữu giao nhau ngày trên cùng căn.
+  - Không được ghi nhận sở hữu chồng lấn với kỳ căn đang là `BUILDING_TENANT` (L-03).
+- **Lỗi:**
+  - `400 Bad Request`: `VALIDATION_FAILED`, `INVALID_REQUEST_BODY`, `TYPE_MISMATCH`.
+  - `401 Unauthorized` / `403 Forbidden`.
+  - `404 Not Found`: `NOT_FOUND` (không tìm thấy `Unit` hoặc `Person`).
+  - `409 Conflict`:
+    - `UNIT_NOT_ACTIVE` (`code: "INVALID_STATE"`)
+    - `OWNERSHIP_OVERLAP` (`code: "DUPLICATE_RESOURCE"`)
+    - `BUILDING_TENANT_CONFLICT`
+    - `OWNERSHIP_SHARE_EXCEEDS_100`
+  - `422 Unprocessable Entity`: `EFFECTIVE_DATE_IN_FUTURE`, `INVALID_EFFECTIVE_PERIOD`.
 
-- **Đóng kỳ sở hữu ngoài chuyển nhượng:** `POST /api/v1/units/{unitId}/ownerships/{ownershipId}/close` (`200 OK`, body `ClosePeriodRequest {"validTo":"YYYY-MM-DD"}`)
-  - Cập nhật `validTo` (`validFrom < validTo <= today`), lưu `closedByAccountId`, `closedAt`. Nếu đã đóng sớm hơn hoặc bằng `validTo` trả `409 OWNERSHIP_ALREADY_CLOSED`; nếu còn kỳ chịu phí `OWNER` gắn với `ownershipId` kéo dài sau `validTo` trả `409 OWNERSHIP_HAS_ACTIVE_BILLING_RESPONSIBILITY`.
+---
 
-### 3.2. BM-007b — Đại diện chịu phí, `BUILDING_TENANT` & Đóng kỳ (`billing_responsibility`)
+### 3.2. Xem danh sách / lịch sử sở hữu (`GET /api/v1/units/{unitId}/ownerships`)
+- **Method / Path:** `GET /api/v1/units/{unitId}/ownerships?effectiveOn=2026-06-01`
+- **Quyền:** Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`)
+- **Query Parameters:**
+  | Tham số | Kiểu | Bắt buộc | Mặc định | Mô tả |
+  |---|---|---|---|---|
+  | `effectiveOn` | LocalDate | Không | — | Nếu truyền (`YYYY-MM-DD`): trả các bản ghi hiệu lực tại ngày đó (`validFrom ASC, id ASC`). Nếu bỏ trống: trả toàn bộ lịch sử (`validFrom DESC, id DESC`, không phân trang). |
 
-- **Gán người chịu phí:** `POST /api/v1/units/{unitId}/billing-responsibilities` (`201 Created`, header `Location: /api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}`)
+- **Response (`200 OK` - `List<UnitOwnershipResponse>`):**
+  ```json
+  [
+    {
+      "id": 10,
+      "unitId": 7,
+      "ownerPersonId": 101,
+      "sharePercentage": 60.00,
+      "validFrom": "2026-01-01",
+      "validTo": "2026-06-15",
+      "recordedAt": "2026-01-02T03:00:00Z",
+      "closedByAccountId": 5,
+      "closedAt": "2026-06-15T04:15:00Z"
+    }
+  ]
+  ```
+- **Lỗi:** `400 TYPE_MISMATCH`, `401 Unauthorized`, `403 Forbidden`, `404 NOT_FOUND` (không tồn tại `unitId`).
+
+---
+
+### 3.3. Xem chi tiết bản ghi sở hữu (`GET /api/v1/units/{unitId}/ownerships/{ownershipId}`)
+- **Method / Path:** `GET /api/v1/units/{unitId}/ownerships/{ownershipId}`
+- **Quyền:** Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`)
+- **Response (`200 OK` - `UnitOwnershipResponse`):** Chi tiết một kỳ sở hữu.
+- **Lỗi:** `400 TYPE_MISMATCH`, `401 Unauthorized`, `403 Forbidden`, `404 NOT_FOUND` (không tồn tại hoặc không thuộc `unitId`).
+
+---
+
+### 3.4. Đóng kỳ sở hữu ngoài chuyển nhượng (`POST /api/v1/units/{unitId}/ownerships/{ownershipId}/close`)
+Dùng để kết thúc một quan hệ sở hữu (ví dụ sửa dữ liệu hoặc một đồng sở hữu rút khỏi căn ngoài giao dịch chuyển nhượng trọn căn).
+
+- **Method / Path:** `POST /api/v1/units/{unitId}/ownerships/{ownershipId}/close`
+- **Quyền:** Account `ACTIVE` + `ROLE_MANAGER`
+- **Request Body (`ClosePeriodRequest`):**
+  ```json
+  {
+    "validTo": "2026-06-15"
+  }
+  ```
+  | Trường | Kiểu | Bắt buộc | Ràng buộc |
+  |---|---|---|---|
+  | `validTo` | LocalDate | Có | `@NotNull`, định dạng `YYYY-MM-DD`, thỏa `validFrom < validTo <= today` (`Asia/Ho_Chi_Minh`). |
+
+- **Response (`200 OK` - `UnitOwnershipResponse`):** Bản ghi đã cập nhật `validTo`, `closedByAccountId` và `closedAt`.
+- **Ràng buộc:** Nếu còn kỳ `billing_responsibility` (`OWNER`) tham chiếu tới `ownershipId` này mà kéo dài quá `validTo` yêu cầu (`validTo == null` hoặc `> requested validTo`), phải đóng/chỉnh kỳ chịu phí trước.
+- **Lỗi:**
+  - `400 Bad Request`: `VALIDATION_FAILED`, `INVALID_REQUEST_BODY`, `TYPE_MISMATCH`.
+  - `401 Unauthorized` / `403 Forbidden`.
+  - `404 Not Found`: `NOT_FOUND`.
+  - `409 Conflict`: `UNIT_NOT_ACTIVE`, `OWNERSHIP_ALREADY_CLOSED`, `OWNERSHIP_HAS_ACTIVE_BILLING_RESPONSIBILITY` (cả 3 đều có `code: "INVALID_STATE"`).
+  - `422 Unprocessable Entity`: `EFFECTIVE_DATE_IN_FUTURE`, `INVALID_EFFECTIVE_PERIOD`.
+
+---
+
+### 3.5. Chuyển nhượng quyền sở hữu (`POST /api/v1/units/{unitId}/ownerships/transfer`)
+Thực hiện chuyển nhượng nguyên tử trong một transaction: giữ nguyên lịch sử chủ cũ và tự động mở kỳ sở hữu mới từ ngày `transferDate`.
+
+- **Method / Path:** `POST /api/v1/units/{unitId}/ownerships/transfer`
+- **Quyền:** Account `ACTIVE` + `ROLE_MANAGER`
+- **Request Body (`TransferOwnershipRequest`):**
+  ```json
+  {
+    "transferDate": "2026-05-15",
+    "newOwners": [
+      {
+        "ownerPersonId": 202,
+        "sharePercentage": 100.00
+      }
+    ],
+    "billingResponsiblePersonId": 202,
+    "billingEvidenceRef": "HD-CN-2026-05"
+  }
+  ```
+  | Trường | Kiểu | Bắt buộc | Ràng buộc |
+  |---|---|---|---|
+  | `transferDate` | LocalDate | Có | `@NotNull`, `YYYY-MM-DD`, `<= today` (`Asia/Ho_Chi_Minh`), và phải `>` `validFrom` của toàn bộ `unit_ownership` và `billing_responsibility` hiện có trên căn. |
+  | `newOwners` | List | Có | `@NotEmpty`, danh sách chủ mới (nếu chuyển nhượng một phần giữa đồng sở hữu, phải gửi lại cả các đồng sở hữu cũ tiếp tục giữ phần). |
+  | `newOwners[].ownerPersonId` | Long | Có | `@NotNull`, không trùng lặp trong `newOwners`, tồn tại trong `identity`. |
+  | `newOwners[].sharePercentage` | BigDecimal | Không | Có thể `null`; nếu có phải trong `(0.0, 100.0]`, tổng không quá `100.00%`. |
+  | `billingResponsiblePersonId` | Long | Không | Nếu truyền, bắt buộc phải thuộc danh sách `newOwners`. |
+  | `billingEvidenceRef` | String | Không | Tối đa 255 ký tự (`@Size(max=255)`), lưu vào kỳ `billing_responsibility` mới nếu chỉ định người chịu phí. |
+
+- **Response (`200 OK` - `List<UnitOwnershipResponse>`):** Danh sách các bản ghi sở hữu **mới** vừa được tạo (`validFrom = transferDate`, `validTo = null`).
+- **Tác động nghiệp vụ:**
+  - Đóng kỳ `billing_responsibility` đang hiệu lực tại `transferDate` (nếu có) với `validTo = transferDate`, lưu `closedByAccountId`, `closedAt`.
+  - Đóng toàn bộ `unit_ownership` đang hiệu lực tại `transferDate` với `validTo = transferDate`, lưu `closedByAccountId`, `closedAt` trước khi thêm chủ mới.
+  - Tạo các bản ghi `unit_ownership` mới bắt đầu từ `transferDate`.
+  - Nếu có `billingResponsiblePersonId`, tự động tạo bản ghi `billing_responsibility` mới loại `OWNER` từ `transferDate`. Nếu bỏ trống (`null`), căn tạm chưa có người chịu phí từ `transferDate` cho tới khi gán sau.
+- **Lỗi:**
+  - `400 Bad Request`: `VALIDATION_FAILED`, `INVALID_REQUEST_BODY`, `TYPE_MISMATCH`.
+  - `401 Unauthorized` / `403 Forbidden`.
+  - `404 Not Found`: `NOT_FOUND` (unit hoặc bất kỳ `ownerPersonId` nào không tồn tại).
+  - `409 Conflict`: `UNIT_NOT_ACTIVE`, `NO_ACTIVE_OWNERSHIP_TO_TRANSFER` (`code: "INVALID_STATE"`), `INVALID_TRANSFER_DATE`, `OWNERSHIP_SHARE_EXCEEDS_100`.
+  - `422 Unprocessable Entity`: `EFFECTIVE_DATE_IN_FUTURE`, `DUPLICATE_NEW_OWNER`, `BILLING_REPRESENTATIVE_NOT_IN_NEW_OWNERS`.
+
+---
+
+## 4. BM-007 — Quản lý Đại diện Chịu phí & `BUILDING_TENANT` (`/api/v1/units/{unitId}/billing-responsibilities`)
+
+### 4.1. Gán người chịu phí (`POST /api/v1/units/{unitId}/billing-responsibilities`)
+Chỉ định đối tượng chịu trách nhiệm thanh toán phí/dịch vụ cho căn hộ theo một trong hai hình thức: đại diện chủ sở hữu (`OWNER`) hoặc khách thuê trực tiếp của tòa nhà (`BUILDING_TENANT`).
+
+- **Method / Path:** `POST /api/v1/units/{unitId}/billing-responsibilities`
+- **Quyền:** Account `ACTIVE` + `ROLE_MANAGER`
+- **Request Body (`AssignBillingResponsibilityRequest`):**
+
+  *Ví dụ trường hợp 1 — `OWNER`:*
   ```json
   {
     "responsiblePersonId": 101,
@@ -162,80 +414,218 @@ Mẫu `BillingResponsibilityResponse`:
     "evidenceRef": "Bien ban thong nhat dai dien chu so huu"
   }
   ```
-  - Tại mọi ngày `d`, mỗi căn chỉ có **tối đa 01** `billing_responsibility` hiệu lực (`409 BILLING_RESPONSIBILITY_OVERLAP` nếu chồng lấn).
-  - Nếu `responsibilityType = OWNER`:
-    - Bắt buộc có `ownershipId` của đúng `(unitId, responsiblePersonId)` (`OWNERSHIP_ID_REQUIRED` / `OWNERSHIP_MISMATCH`).
-    - Khoảng `[validFrom, validTo)` của `billing_responsibility` phải nằm gọn trong `[validFrom, validTo)` của `unit_ownership` (`409 RESPONSIBILITY_OUTSIDE_OWNERSHIP`).
-  - Nếu `responsibilityType = BUILDING_TENANT`:
-    - `ownershipId` phải là `null` (`BUILDING_TENANT_FORBIDS_OWNERSHIP`).
-    - Bắt buộc có `evidenceRef` không rỗng (`EVIDENCE_REQUIRED`).
-    - Căn **không được có bất kỳ `unit_ownership` nào giao với khoảng `[validFrom, validTo)`** (`409 UNIT_HAS_OWNER_IN_PERIOD` theo L-03).
 
-- **Xem người chịu phí:**
-  - `GET /api/v1/units/{unitId}/billing-responsibilities?effectiveOn=YYYY-MM-DD` (`200 OK`, `List<BillingResponsibilityResponse>`): khi truyền `effectiveOn`, trả bản ghi đang hiệu lực tại ngày `effectiveOn` (tối đa 1 phần tử); khi không truyền `effectiveOn`, trả toàn bộ lịch sử (`validFrom DESC, id DESC`).
-  - `GET /api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}` (`200 OK`, `BillingResponsibilityResponse`): xem chi tiết một kỳ chịu phí gắn với căn.
-
-- **Đóng kỳ chịu phí (đổi đại diện đồng sở hữu hoặc kết thúc `BUILDING_TENANT` trước khi bán căn):**
-  - `POST /api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}/close` (`200 OK`, body `ClosePeriodRequest {"validTo":"YYYY-MM-DD"}`) -> lưu `validTo`, `closedByAccountId`, `closedAt`; nếu đã kết thúc sớm hơn hoặc bằng `validTo` trả `409 BILLING_RESPONSIBILITY_ALREADY_CLOSED`.
-
-### 3.3. BM-007c — Chuyển nhượng quyền sở hữu giữ lịch sử
-
-- **Thực hiện chuyển nhượng:** `POST /api/v1/units/{unitId}/ownerships/transfer` (`200 OK`, `List<UnitOwnershipResponse>`)
+  *Ví dụ trường hợp 2 — `BUILDING_TENANT`:*
   ```json
   {
-    "transferDate": "2026-05-15",
-    "newOwners": [
-      { "ownerPersonId": 202, "sharePercentage": 100.00 }
-    ],
-    "billingResponsiblePersonId": 202,
-    "billingEvidenceRef": "HD-CN-2026-05"
+    "responsiblePersonId": 305,
+    "responsibilityType": "BUILDING_TENANT",
+    "ownershipId": null,
+    "validFrom": "2026-02-01",
+    "validTo": null,
+    "evidenceRef": "HD-THUE-2026-01"
   }
   ```
-  - Thực hiện nguyên tử trong 01 `@Transactional` với `units.lockById(unitId)`:
-    1. Phải có ít nhất một chủ sở hữu đang hiệu lực tại `transferDate` (`409 NO_ACTIVE_OWNERSHIP_TO_TRANSFER`); mọi bản ghi `unit_ownership` **và mọi bản ghi `billing_responsibility`** trên căn phải có `validFrom < transferDate` (`409 INVALID_TRANSFER_DATE`).
-    2. Đóng bản ghi `billing_responsibility` đang hiệu lực tại `transferDate` (nếu có) bằng `validTo = transferDate`, ghi `closedByAccountId`, `closedAt`, và `saveAndFlush`.
-    3. Đóng toàn bộ bản ghi `unit_ownership` cũ đang hiệu lực tại `transferDate` bằng `validTo = transferDate`, ghi `closedByAccountId`, `closedAt`, và `saveAllAndFlush` trước khi tạo mới (giữ nguyên lịch sử, không ghi đè).
-    4. Tạo các dòng `unit_ownership` mới có `validFrom = transferDate`, `validTo = null`.
-    5. Nếu truyền `billingResponsiblePersonId` (phải thuộc danh sách `newOwners`), tự động mở luôn bản ghi `billing_responsibility` (`OWNER`) từ `transferDate`. Nếu **không** truyền `billingResponsiblePersonId`: kỳ chịu phí cũ vẫn bị đóng tại `transferDate` và từ `transferDate` căn tạm chưa có người chịu phí cho tới khi được gán sau.
-  - *Lưu ý về chuyển nhượng một phần giữa các đồng sở hữu:* API đóng toàn bộ tập chủ cũ đang mở tại `transferDate`; các đồng sở hữu tiếp tục ở lại phải được gửi lại trong `newOwners`.
+
+  | Trường | Kiểu | Bắt buộc | Ràng buộc |
+  |---|---|---|---|
+  | `responsiblePersonId` | Long | Có | `@NotNull`, ID của `Person` hiện có trong `identity`. |
+  | `responsibilityType` | Enum | Có | `@NotNull`, giá trị: `OWNER`, `BUILDING_TENANT`. |
+  | `ownershipId` | Long | Theo loại | Bắt buộc khi `OWNER` (phải thuộc đúng `unitId` + `responsiblePersonId` và bao phủ `[validFrom, validTo)`). Bắt buộc **`null`** khi `BUILDING_TENANT`. |
+  | `validFrom` | LocalDate | Có | `@NotNull`, `YYYY-MM-DD`, `<= today` (`Asia/Ho_Chi_Minh`). |
+  | `validTo` | LocalDate | Không | `YYYY-MM-DD`, `null` nếu còn hiệu lực; nếu có phải `> validFrom`. |
+  | `evidenceRef` | String | Theo loại | Tối đa 255 ký tự (`@Size(max=255)`). Tùy chọn khi `OWNER`; **bắt buộc có nội dung** khi `BUILDING_TENANT`. |
+
+- **Response (`201 Created` - `BillingResponsibilityResponse`):**
+  - Header: `Location: /api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}`
+  ```json
+  {
+    "id": 22,
+    "unitId": 7,
+    "responsiblePersonId": 101,
+    "responsibilityType": "OWNER",
+    "ownershipId": 10,
+    "validFrom": "2026-01-01",
+    "validTo": null,
+    "evidenceRef": "Bien ban thong nhat dai dien chu so huu",
+    "recordedAt": "2026-01-02T03:05:00Z",
+    "closedByAccountId": null,
+    "closedAt": null
+  }
+  ```
+- **Quy tắc nghiệp vụ (L-03):**
+  - Tại mỗi ngày, mỗi căn chỉ có **tối đa 01** `billing_responsibility` hiệu lực.
+  - Khi `BUILDING_TENANT`, căn **không được có bất kỳ `unit_ownership` nào chồng lấn** trong khoảng `[validFrom, validTo)`.
+- **Lỗi:**
+  - `400 Bad Request`: `VALIDATION_FAILED`, `INVALID_REQUEST_BODY`, `TYPE_MISMATCH`.
+  - `401 Unauthorized` / `403 Forbidden`.
+  - `404 Not Found`: `NOT_FOUND` (`Unit`, `Person` hoặc `UnitOwnership`).
+  - `409 Conflict`: `UNIT_NOT_ACTIVE` (`INVALID_STATE`), `BILLING_RESPONSIBILITY_OVERLAP` (`DUPLICATE_RESOURCE`), `OWNERSHIP_MISMATCH`, `RESPONSIBILITY_OUTSIDE_OWNERSHIP`, `UNIT_HAS_OWNER_IN_PERIOD`.
+  - `422 Unprocessable Entity`: `EFFECTIVE_DATE_IN_FUTURE`, `INVALID_EFFECTIVE_PERIOD`, `OWNERSHIP_ID_REQUIRED`, `BUILDING_TENANT_FORBIDS_OWNERSHIP`, `EVIDENCE_REQUIRED`.
 
 ---
 
-## 4. Contract Công khai cho Module Khác (`residency`, `billing`)
-Các module khác chỉ gọi qua package công khai `property.api` (phần BM-007d hiện gọi qua `UnitOwnershipService`; không gọi qua `UnitRepository` nội bộ, không kiểm tra role HTTP bên trong):
-1. **`com.project.bluemoon.property.api.UnitLookup.findSummary(long unitId)` -> `UnitSummary`**
-   - Trả `(id, unitCode, unitType, billableAreaM2, status)` với `UnitType` / `UnitStatus` thuộc `property.api` cho `residency` và `billing`.
-   - *Chuyển tiếp:* `UnitService.findSummary(long unitId)` -> `UnitSummaryResponse` đã đánh dấu `@Deprecated(forRemoval = true)`, chỉ giữ tạm trong lúc `residency` đổi import sang `property.api`.
-2. **`UnitOwnershipService.findBillingRecipientForMonth(long unitId, YearMonth billingMonth)` / `findBillingRecipientAt(long unitId, LocalDate effectiveDate)` -> `Optional<BillingRecipientSnapshot>` (BM-007d)**
-   - Lấy mốc `billingMonth.atDay(1)` (ngày `01` của kỳ tháng theo L-04, không prorate chuyển nhượng giữa tháng).
-   - Trả snapshot gồm `(unitId, unitCode, unitType, billableAreaM2, responsibilityId, responsiblePersonId, responsibilityType, ownershipId, validFrom, validTo)` khi căn đang `ACTIVE` và có đúng 1 `billing_responsibility` hiệu lực tại ngày `01`.
+### 4.2. Xem danh sách / lịch sử người chịu phí (`GET /api/v1/units/{unitId}/billing-responsibilities`)
+- **Method / Path:** `GET /api/v1/units/{unitId}/billing-responsibilities?effectiveOn=2026-06-01`
+- **Quyền:** Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`)
+- **Query Parameters:**
+  | Tham số | Kiểu | Bắt buộc | Mặc định | Mô tả |
+  |---|---|---|---|---|
+  | `effectiveOn` | LocalDate | Không | — | Nếu truyền (`YYYY-MM-DD`): trả danh sách tối đa 01 phần tử đang hiệu lực tại ngày đó (hoặc `[]`). Nếu bỏ trống: trả toàn bộ lịch sử (`validFrom DESC, id DESC`, không phân trang). |
+
+- **Response (`200 OK` - `List<BillingResponsibilityResponse>`):**
+  ```json
+  [
+    {
+      "id": 22,
+      "unitId": 7,
+      "responsiblePersonId": 101,
+      "responsibilityType": "OWNER",
+      "ownershipId": 10,
+      "validFrom": "2026-01-01",
+      "validTo": null,
+      "evidenceRef": "Bien ban thong nhat dai dien chu so huu",
+      "recordedAt": "2026-01-02T03:05:00Z",
+      "closedByAccountId": null,
+      "closedAt": null
+    }
+  ]
+  ```
+- **Lỗi:** `400 TYPE_MISMATCH`, `401 Unauthorized`, `403 Forbidden`, `404 NOT_FOUND`.
+
 ---
 
-## 5. Bảng Mã Lỗi (`PropertyErrors` & `ProblemDetail`)
+### 4.3. Xem chi tiết một kỳ chịu phí (`GET /api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}`)
+- **Method / Path:** `GET /api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}`
+- **Quyền:** Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`)
+- **Response (`200 OK` - `BillingResponsibilityResponse`):** Chi tiết một bản ghi chịu phí.
+- **Lỗi:** `400 TYPE_MISMATCH`, `401 Unauthorized`, `403 Forbidden`, `404 NOT_FOUND`.
 
-Toàn bộ lỗi được xử lý tập trung qua `GlobalExceptionHandler` trả `ProblemDetail` (RFC 7807/9457). *(Lưu ý chuyển tiếp: trước PR `S-2`, `BusinessException` trả `422` với khóa `errorCode`, sau `S-2` trả `400` với khóa `code`; `ConflictException` trả `409`; `ResourceNotFoundException` trả `404`.)*
+---
 
-| Tình huống | Ngoại lệ | `code` |
-|---|---|---|
-| Dữ liệu đầu vào vi phạm Bean Validation (`@Valid`) | `MethodArgumentNotValidException` (`400`) | `VALIDATION_ERROR` (sau `S-2`) |
-| `page < 0` hoặc `size` ngoài `1..100` | `BusinessException` | `INVALID_PAGE` |
-| `unitCode` rỗng hoặc ngoài `[A-Z0-9_-]{1,40}` sau chuẩn hóa | `BusinessException` | `UNIT_CODE_INVALID` |
-| `validFrom`, `validTo` (khi đóng kỳ) hoặc `transferDate` ở tương lai (`> today` tại `Asia/Ho_Chi_Minh`) | `BusinessException` | `EFFECTIVE_DATE_IN_FUTURE` |
-| Khoảng ngày hiệu lực `validTo <= validFrom` | `BusinessException` | `INVALID_EFFECTIVE_PERIOD` |
-| Trùng `ownerPersonId` trong danh sách `newOwners` hoặc đại diện không thuộc `newOwners` | `BusinessException` | `DUPLICATE_NEW_OWNER` / `BILLING_REPRESENTATIVE_NOT_IN_NEW_OWNERS` |
-| `OWNER` thiếu `ownershipId` hoặc `BUILDING_TENANT` truyền `ownershipId` / thiếu `evidenceRef` | `BusinessException` | `OWNERSHIP_ID_REQUIRED` / `BUILDING_TENANT_FORBIDS_OWNERSHIP` / `EVIDENCE_REQUIRED` |
-| Không tìm thấy `Unit`, `Person`, `UnitOwnership` hoặc `BillingResponsibility` | `ResourceNotFoundException` (`404`) | `NOT_FOUND` (sau `S-2`) |
-| Mã `unitCode` đã tồn tại (`uq_unit_code`) | `ConflictException` (`409`) | `UNIT_CODE_ALREADY_EXISTS` |
-| Sửa `unitType` hoặc `billableAreaM2` khi unit đã `ACTIVE` | `ConflictException` (`409`) | `ACTIVE_UNIT_FIELDS_IMMUTABLE` |
-| Xóa unit đã `ACTIVE` | `ConflictException` (`409`) | `ONLY_DRAFT_UNIT_CAN_BE_DELETED` |
-| Kích hoạt unit không ở trạng thái `DRAFT` hoặc chưa có diện tích | `ConflictException` (`409`) | `UNIT_CANNOT_ACTIVATE` |
-| `version` gửi khi `PUT` không khớp `version` hiện tại của `Unit` | `ConflictException` (`409`) | `UNIT_VERSION_CONFLICT` |
-| Xóa `DRAFT` unit đang được bản ghi khác tham chiếu (FK) | `ConflictException` (`409`) | `UNIT_IN_USE` |
-| Vi phạm ràng buộc DB khác trên bảng `unit` | `ConflictException` (`409`) | `UNIT_CONSTRAINT` |
-| Ghi nhận / đóng sở hữu hoặc người chịu phí cho unit chưa `ACTIVE` | `ConflictException` (`409`) | `UNIT_NOT_ACTIVE` |
-| Tổng `sharePercentage` tại mốc biên vượt quá `100.00%` | `ConflictException` (`409`) | `OWNERSHIP_SHARE_EXCEEDS_100` |
-| Trùng/chồng lấn khoảng sở hữu hoặc khoảng chịu phí | `ConflictException` (`409`) | `OWNERSHIP_OVERLAP` / `BILLING_RESPONSIBILITY_OVERLAP` |
-| Sở hữu chồng lấn với `BUILDING_TENANT` hoặc ngược lại | `ConflictException` (`409`) | `BUILDING_TENANT_CONFLICT` / `UNIT_HAS_OWNER_IN_PERIOD` |
-| Khoảng chịu phí `OWNER` vượt ngoài khoảng sở hữu hoặc không khớp chủ | `ConflictException` (`409`) | `RESPONSIBILITY_OUTSIDE_OWNERSHIP` / `OWNERSHIP_MISMATCH` |
-| Đóng sở hữu còn kỳ chịu phí `OWNER` vượt quá `validTo`, hoặc đóng kỳ đã kết thúc sớm hơn/bằng `validTo` | `ConflictException` (`409`) | `OWNERSHIP_HAS_ACTIVE_BILLING_RESPONSIBILITY` / `OWNERSHIP_ALREADY_CLOSED` / `BILLING_RESPONSIBILITY_ALREADY_CLOSED` |
-| Chuyển nhượng khi chưa có chủ hiện tại hoặc `transferDate <= validFrom` của bất kỳ sở hữu/kỳ chịu phí nào trên căn | `ConflictException` (`409`) | `NO_ACTIVE_OWNERSHIP_TO_TRANSFER` / `INVALID_TRANSFER_DATE` |
+### 4.4. Đóng kỳ chịu phí (`POST /api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}/close`)
+Dùng để kết thúc kỳ chịu phí khi đổi đại diện trong nhóm đồng sở hữu hoặc kết thúc hợp đồng thuê `BUILDING_TENANT` trước khi bán căn.
+
+- **Method / Path:** `POST /api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}/close`
+- **Quyền:** Account `ACTIVE` + `ROLE_MANAGER`
+- **Request Body (`ClosePeriodRequest`):**
+  ```json
+  {
+    "validTo": "2026-04-01"
+  }
+  ```
+  | Trường | Kiểu | Bắt buộc | Ràng buộc |
+  |---|---|---|---|
+  | `validTo` | LocalDate | Có | `@NotNull`, `YYYY-MM-DD`, thỏa `validFrom < validTo <= today` (`Asia/Ho_Chi_Minh`). |
+
+- **Response (`200 OK` - `BillingResponsibilityResponse`):** Bản ghi đã cập nhật `validTo`, `closedByAccountId` và `closedAt`.
+- **Lỗi:**
+  - `400 Bad Request`: `VALIDATION_FAILED`, `INVALID_REQUEST_BODY`, `TYPE_MISMATCH`.
+  - `401 Unauthorized` / `403 Forbidden`.
+  - `404 Not Found`: `NOT_FOUND`.
+  - `409 Conflict`: `UNIT_NOT_ACTIVE`, `BILLING_RESPONSIBILITY_ALREADY_CLOSED` (`code: "INVALID_STATE"`).
+  - `422 Unprocessable Entity`: `EFFECTIVE_DATE_IN_FUTURE`, `INVALID_EFFECTIVE_PERIOD`.
+
+---
+
+## 5. Contract Giao tiếp Liên Module (`UnitLookup` & Billing Recipient)
+
+Tuân thủ kiến trúc phân tầng tại [architecture.md mục 3.1](../architecture.md#31-ranh-giới-module-tầng-package-api-và-shared) và `AGENTS.md` mục 7:
+- Các module tầng trên (`residency`, `billing`) **tuyệt đối không được import** `UnitRepository`, `UnitEntity`, hoặc service nội bộ của `property`.
+- Contract đọc thông tin căn trong `com.project.bluemoon.property.api` được tổ chức gồm **1 `public interface`** (`UnitLookup`), các DTO/enum công khai (`UnitSummary`, `UnitType`, `UnitStatus`) và **1 class cài đặt package-private** (`UnitLookupImpl`) gọi ủy quyền vào `UnitService` (không cho `UnitService` trực tiếp `implements UnitLookup`):
+
+```java
+package com.project.bluemoon.property.api;
+
+import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+
+public interface UnitLookup {
+
+    /**
+     * Đọc thông tin tóm tắt của một căn theo {@code unitId}.
+     * Ném {@link ResourceNotFoundException} (404) nếu không tồn tại. Không khóa dòng DB.
+     */
+    UnitSummary findSummary(long unitId);
+}
+```
+
+- Class `UnitLookupImpl` (package-private, đánh dấu `@Component` trong `com.project.bluemoon.property.api`) được Spring nạp tự động vào context và ủy quyền cho `UnitService.findSummary(unitId)`.
+- **Hợp đồng tra cứu người chịu phí (`BM-007d`):** `UnitOwnershipService.findBillingRecipientForMonth(long unitId, YearMonth billingMonth)` / `findBillingRecipientAt(long unitId, LocalDate effectiveDate)` trả `Optional<BillingRecipientSnapshot>` tại mốc ngày `01` của kỳ tháng (L-04, không prorate chuyển nhượng giữa tháng).
+
+---
+
+## 6. Cấu trúc Lỗi Chuẩn (`ProblemDetail`) & Bảng Tra cứu Mã Lỗi
+
+### 6.1. Định dạng JSON lỗi chuẩn (RFC 7807 / RFC 9457)
+Mọi response lỗi đều trả về Header `Content-Type: application/problem+json` qua `GlobalExceptionHandler`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "Unit code already exists",
+  "code": "DUPLICATE_RESOURCE",
+  "errorCode": "UNIT_CODE_ALREADY_EXISTS",
+  "timestamp": "2026-10-30T09:25:00.123456Z"
+}
+```
+
+Khi gặp lỗi Bean Validation (`400 Bad Request` do `@Valid`), response bổ sung object `errors`:
+```json
+{
+  "title": "Validation Failed",
+  "status": 400,
+  "detail": "Dữ liệu yêu cầu không hợp lệ",
+  "code": "VALIDATION_FAILED",
+  "errorCode": "VALIDATION_FAILED",
+  "timestamp": "2026-10-30T09:25:00.123456Z",
+  "errors": {
+    "unitCode": "Unit code must contain only letters, digits, '-' or '_'",
+    "floorNumber": "must be less than or equal to 200"
+  }
+}
+```
+
+> [!TIP]
+> Với lỗi `409 Conflict`, `GlobalExceptionHandler` có thể gom `code` thành 3 nhóm (`DUPLICATE_RESOURCE`, `CONCURRENCY_CONFLICT`, `INVALID_STATE`), trong khi `errorCode` **luôn giữ nguyên mã chi tiết**. Frontend nên đọc `const errorKey = err.errorCode ?? err.code;` để ánh xạ thông báo tiếng Việt chính xác theo từng tình huống. Các thông điệp lỗi ràng buộc hệ thống chỉ trả mô tả an toàn, không lộ chi tiết bảng/cột/SQL.
+
+### 6.2. Bảng tra cứu toàn bộ Mã lỗi của Module Property
+
+| Mã chi tiết (`errorCode`) | Mã nhóm (`code`) | HTTP Status | Điều kiện kích hoạt |
+|---|---|---|---|
+| `VALIDATION_FAILED` | `VALIDATION_FAILED` | `400 Bad Request` | Vi phạm `@Valid` trên Request DTO (kèm `errors` theo từng field). |
+| `INVALID_REQUEST_BODY` | `INVALID_REQUEST_BODY` | `400 Bad Request` | Body JSON hỏng cú pháp, sai kiểu dữ liệu, tràn `Short`, hoặc giá trị enum không hợp lệ. |
+| `TYPE_MISMATCH` | `TYPE_MISMATCH` | `400 Bad Request` | Tham số path/query sai kiểu (`id`, `unitId`, `effectiveOn`, `unitType`, `status`, `page`, `size`). |
+| — | — | `401 Unauthorized` | Thiếu Access Token, token hết hạn hoặc không hợp lệ. |
+| — | — | `403 Forbidden` | Tài khoản chưa `ACTIVE` hoặc không có role yêu cầu (`MANAGER` / `ACCOUNTANT`). |
+| `NOT_FOUND` | `NOT_FOUND` | `404 Not Found` | Không tìm thấy `Unit`, `Person`, `UnitOwnership` hoặc `BillingResponsibility`. |
+| `INVALID_PAGE` | `INVALID_PAGE` | `422 Unprocessable Entity` | `page < 0` hoặc `size` ngoài `1..100`. |
+| `UNIT_CODE_INVALID` | `UNIT_CODE_INVALID` | `422 Unprocessable Entity` | `unitCode` rỗng hoặc ngoài `[A-Z0-9_-]{1,40}` sau chuẩn hóa. |
+| `EFFECTIVE_DATE_IN_FUTURE` | `EFFECTIVE_DATE_IN_FUTURE` | `422 Unprocessable Entity` | `validFrom`, `validTo` (khi đóng kỳ), hoặc `transferDate` lớn hơn hôm nay (`Asia/Ho_Chi_Minh`). |
+| `INVALID_EFFECTIVE_PERIOD` | `INVALID_EFFECTIVE_PERIOD` | `422 Unprocessable Entity` | Khoảng ngày `validTo <= validFrom`. |
+| `OWNERSHIP_ID_REQUIRED` | `OWNERSHIP_ID_REQUIRED` | `422 Unprocessable Entity` | Gán chịu phí loại `OWNER` nhưng không truyền `ownershipId`. |
+| `BUILDING_TENANT_FORBIDS_OWNERSHIP` | `BUILDING_TENANT_FORBIDS_OWNERSHIP` | `422 Unprocessable Entity` | Gán loại `BUILDING_TENANT` nhưng lại truyền `ownershipId != null`. |
+| `EVIDENCE_REQUIRED` | `EVIDENCE_REQUIRED` | `422 Unprocessable Entity` | Gán loại `BUILDING_TENANT` nhưng thiếu hoặc rỗng `evidenceRef`. |
+| `DUPLICATE_NEW_OWNER` | `DUPLICATE_NEW_OWNER` | `422 Unprocessable Entity` | Chuyển nhượng có `ownerPersonId` bị lặp trong `newOwners`. |
+| `BILLING_REPRESENTATIVE_NOT_IN_NEW_OWNERS` | `BILLING_REPRESENTATIVE_NOT_IN_NEW_OWNERS` | `422 Unprocessable Entity` | `billingResponsiblePersonId` không thuộc danh sách `newOwners`. |
+| `UNIT_CODE_ALREADY_EXISTS` | `DUPLICATE_RESOURCE` | `409 Conflict` | Mã `unitCode` sau chuẩn hóa đã tồn tại. |
+| `OWNERSHIP_OVERLAP` | `DUPLICATE_RESOURCE` | `409 Conflict` | Cùng `ownerPersonId` đã có khoảng sở hữu chồng lấn trên căn. |
+| `BILLING_RESPONSIBILITY_OVERLAP` | `DUPLICATE_RESOURCE` | `409 Conflict` | Căn đã có người chịu phí khác trong khoảng ngày chồng lấn. |
+| `UNIT_VERSION_CONFLICT` | `CONCURRENCY_CONFLICT` | `409 Conflict` | `version` gửi khi `PUT` không khớp phiên bản hiện hành (cập nhật đồng thời). |
+| `UNIT_CANNOT_ACTIVATE` | `INVALID_STATE` | `409 Conflict` | Căn không ở trạng thái `DRAFT` hoặc chưa có diện tích `billableAreaM2`. |
+| `ACTIVE_UNIT_FIELDS_IMMUTABLE` | `INVALID_STATE` | `409 Conflict` | Căn đã `ACTIVE` nhưng request cố thay đổi `unitType` hoặc `billableAreaM2`. |
+| `UNIT_NOT_ACTIVE` | `INVALID_STATE` | `409 Conflict` | Thao tác ghi/đóng/chuyển nhượng sở hữu hoặc chịu phí trên căn chưa `ACTIVE`. |
+| `OWNERSHIP_ALREADY_CLOSED` | `INVALID_STATE` | `409 Conflict` | Kỳ sở hữu đã kết thúc sớm hơn hoặc bằng `validTo` yêu cầu. |
+| `OWNERSHIP_HAS_ACTIVE_BILLING_RESPONSIBILITY` | `INVALID_STATE` | `409 Conflict` | Còn kỳ chịu phí `OWNER` gắn với `ownershipId` vượt quá `validTo` đóng sở hữu. |
+| `BILLING_RESPONSIBILITY_ALREADY_CLOSED` | `INVALID_STATE` | `409 Conflict` | Kỳ chịu phí đã kết thúc sớm hơn hoặc bằng `validTo` yêu cầu. |
+| `NO_ACTIVE_OWNERSHIP_TO_TRANSFER` | `INVALID_STATE` | `409 Conflict` | Căn chưa có chủ sở hữu đang hiệu lực tại `transferDate`. |
+| `ONLY_DRAFT_UNIT_CAN_BE_DELETED` | `ONLY_DRAFT_UNIT_CAN_BE_DELETED` | `409 Conflict` | Cố xóa căn hộ đã ở trạng thái `ACTIVE`. |
+| `UNIT_IN_USE` | `UNIT_IN_USE` | `409 Conflict` | Xóa căn `DRAFT` đang được dữ liệu khác tham chiếu. |
+| `UNIT_CONSTRAINT` | `UNIT_CONSTRAINT` | `409 Conflict` | Dữ liệu căn hộ vi phạm ràng buộc toàn vẹn hệ thống. |
+| `BUILDING_TENANT_CONFLICT` | `BUILDING_TENANT_CONFLICT` | `409 Conflict` | Ghi nhận sở hữu chồng lấn với giai đoạn căn đang là `BUILDING_TENANT`. |
+| `OWNERSHIP_SHARE_EXCEEDS_100` | `OWNERSHIP_SHARE_EXCEEDS_100` | `409 Conflict` | Tổng tỷ lệ `sharePercentage` tại một mốc biên vượt quá `100.00%`. |
+| `OWNERSHIP_MISMATCH` | `OWNERSHIP_MISMATCH` | `409 Conflict` | `ownershipId` không thuộc đúng cặp `(unitId, responsiblePersonId)`. |
+| `RESPONSIBILITY_OUTSIDE_OWNERSHIP` | `RESPONSIBILITY_OUTSIDE_OWNERSHIP` | `409 Conflict` | Khoảng `[validFrom, validTo)` của kỳ chịu phí vượt ngoài khoảng sở hữu tương ứng. |
+| `UNIT_HAS_OWNER_IN_PERIOD` | `UNIT_HAS_OWNER_IN_PERIOD` | `409 Conflict` | Gán `BUILDING_TENANT` trong khoảng căn đã có chủ sở hữu. |
+| `INVALID_TRANSFER_DATE` | `INVALID_TRANSFER_DATE` | `409 Conflict` | `transferDate <= validFrom` của một bản ghi sở hữu hoặc chịu phí đã có trên căn. |

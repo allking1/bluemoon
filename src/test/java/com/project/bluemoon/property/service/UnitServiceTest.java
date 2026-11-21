@@ -257,9 +257,9 @@ class UnitServiceTest {
 
         assertEquals(7L, summary.id());
         assertEquals("A-101", summary.unitCode());
-        assertEquals(UnitType.APARTMENT, summary.unitType());
+        assertEquals(com.project.bluemoon.property.api.UnitType.APARTMENT, summary.unitType());
         assertEquals(new BigDecimal("75.50"), summary.billableAreaM2());
-        assertEquals(UnitStatus.ACTIVE, summary.status());
+        assertEquals(com.project.bluemoon.property.api.UnitStatus.ACTIVE, summary.status());
         verify(currentAccount, never()).requireActiveManager();
         verify(currentAccount, never()).requireActiveViewer();
     }

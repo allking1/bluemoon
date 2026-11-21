@@ -1,10 +1,10 @@
 package com.project.bluemoon.property.service;
 
 import com.project.bluemoon.shared.api.PageResponse;
+import com.project.bluemoon.property.api.UnitSummary;
 import com.project.bluemoon.property.dto.request.SaveDraftUnitRequest;
 import com.project.bluemoon.property.dto.request.UpdateUnitRequest;
 import com.project.bluemoon.property.dto.response.UnitResponse;
-import com.project.bluemoon.property.dto.response.UnitSummaryResponse;
 import com.project.bluemoon.property.entity.UnitEntity;
 import com.project.bluemoon.property.entity.UnitStatus;
 import com.project.bluemoon.property.repository.UnitRepository;
@@ -22,6 +22,8 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.hibernate.exception.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -30,7 +32,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class UnitService  {
+public class UnitService {
+    private static final Logger log = LoggerFactory.getLogger(UnitService.class);
     private static final Pattern NORMALIZED_CODE_PATTERN = Pattern.compile("^[A-Z0-9_-]{1,40}$");
 
     private final UnitRepository units;
@@ -65,10 +68,9 @@ public class UnitService  {
      * Không kiểm tra role HTTP bên trong.
      */
     @Transactional(readOnly = true)
-    @Deprecated(forRemoval = true)
-    public UnitSummaryResponse findSummary(long id) {
+    public UnitSummary findSummary(long id) {
         UnitEntity unit = units.findById(id).orElseThrow(() -> notFound(id));
-        return toSummaryResponse(unit);
+        return toSummary(unit);
     }
 
     @Transactional(readOnly = true)
@@ -158,6 +160,7 @@ public class UnitService  {
             units.delete(unit);
             units.flush();
         } catch (DataIntegrityViolationException ex) {
+            log.warn("Failed to delete draft unit due to integrity constraint", ex);
             throw new ConflictException(
                     PropertyErrors.UNIT_IN_USE,
                     "Unit cannot be deleted because it is referenced by other records");
@@ -172,8 +175,10 @@ public class UnitService  {
                 throw new ConflictException(
                         PropertyErrors.UNIT_CODE_ALREADY_EXISTS, "Unit code already exists");
             }
+            log.warn("Failed to save unit due to integrity constraint", ex);
             throw new ConflictException(
-                    PropertyErrors.UNIT_CONSTRAINT, "Unit conflicts with database rule");
+                    PropertyErrors.UNIT_CONSTRAINT,
+                    "Unit data conflicts with system integrity constraints");
         }
     }
 
@@ -233,12 +238,12 @@ public class UnitService  {
                 unit.getVersion());
     }
 
-    private UnitSummaryResponse toSummaryResponse(UnitEntity unit) {
-        return new UnitSummaryResponse(
+    private UnitSummary toSummary(UnitEntity unit) {
+        return new UnitSummary(
                 unit.getId(),
                 unit.getUnitCode(),
-                unit.getUnitType(),
+                com.project.bluemoon.property.api.UnitType.valueOf(unit.getUnitType().name()),
                 unit.getBillableAreaM2(),
-                unit.getStatus());
+                com.project.bluemoon.property.api.UnitStatus.valueOf(unit.getStatus().name()));
     }
 }
