@@ -110,6 +110,21 @@ public class PersonService {
     }
 
     @Transactional(readOnly = true)
+    public boolean existsById(Long personId) {
+        if (personId == null || personId <= 0) {
+            return false;
+        }
+        return personRepository.existsById(personId);
+    }
+
+    @Transactional(readOnly = true)
+    public void requireExists(Long personId) {
+        if (!existsById(personId)) {
+            throw new ResourceNotFoundException("Hồ sơ cư dân", "id", personId);
+        }
+    }
+
+    @Transactional(readOnly = true)
     public PersonResponse getPerson(Long personId) {
         Person person = personRepository.findById(personId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hồ sơ cư dân", "id", personId));
