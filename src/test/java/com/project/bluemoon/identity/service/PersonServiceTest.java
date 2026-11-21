@@ -246,4 +246,61 @@ class PersonServiceTest {
         assertEquals(1, result.getTotalElements());
         verify(personRepository).findAll(pageable);
     }
+
+    @Test
+    @DisplayName("existsById trả về true khi Person tồn tại")
+    void testExistsById_True() {
+        when(personRepository.existsById(15L)).thenReturn(true);
+
+        assertTrue(personService.existsById(15L));
+        verify(personRepository).existsById(15L);
+    }
+
+    @Test
+    @DisplayName("existsById trả về false khi Person không tồn tại")
+    void testExistsById_False() {
+        when(personRepository.existsById(20L)).thenReturn(false);
+
+        assertFalse(personService.existsById(20L));
+        verify(personRepository).existsById(20L);
+    }
+
+    @Test
+    @DisplayName("existsById trả về false khi ID null hoặc âm mà không gọi repository")
+    void testExistsById_NullOrNegativeId() {
+        assertFalse(personService.existsById(null));
+        assertFalse(personService.existsById(0L));
+        assertFalse(personService.existsById(-1L));
+
+        verify(personRepository, never()).existsById(any());
+    }
+
+    @Test
+    @DisplayName("requireExists thành công khi Person tồn tại")
+    void testRequireExists_Success() {
+        when(personRepository.existsById(10L)).thenReturn(true);
+
+        assertDoesNotThrow(() -> personService.requireExists(10L));
+        verify(personRepository).existsById(10L);
+    }
+
+    @Test
+    @DisplayName("requireExists ném ResourceNotFoundException khi Person không tồn tại")
+    void testRequireExists_NotFound() {
+        when(personRepository.existsById(99L)).thenReturn(false);
+
+        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
+                () -> personService.requireExists(99L));
+        assertTrue(ex.getMessage().contains("Hồ sơ cư dân"));
+    }
+
+    @Test
+    @DisplayName("requireExists ném ResourceNotFoundException khi personId null hoặc âm")
+    void testRequireExists_NullOrNegativeId() {
+        assertThrows(ResourceNotFoundException.class, () -> personService.requireExists(null));
+        assertThrows(ResourceNotFoundException.class, () -> personService.requireExists(0L));
+        assertThrows(ResourceNotFoundException.class, () -> personService.requireExists(-5L));
+
+        verify(personRepository, never()).existsById(any());
+    }
 }
