@@ -18,6 +18,7 @@ import com.project.bluemoon.property.entity.UnitStatus;
 import com.project.bluemoon.property.entity.UnitType;
 import com.project.bluemoon.property.repository.UnitRepository;
 import com.project.bluemoon.property.repository.UnitSearchCriteria;
+import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
@@ -39,14 +40,14 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 class UnitServiceTest {
     private final UnitRepository units = mock(UnitRepository.class);
-    private final PropertyActor actor = mock(PropertyActor.class);
+    private final CurrentAccount currentAccount = mock(CurrentAccount.class);
     private final Clock clock = Clock.fixed(Instant.parse("2026-10-30T00:00:00Z"), ZoneOffset.UTC);
-    private final UnitService service = new UnitService(units, actor, clock);
+    private final UnitService service = new UnitService(units, currentAccount, clock);
 
     @BeforeEach
     void setUpActor() {
-        when(actor.requireManagerAccountId()).thenReturn(42L);
-        when(actor.requireUnitViewerAccountId()).thenReturn(42L);
+        when(currentAccount.requireActiveManager()).thenReturn(42L);
+        when(currentAccount.requireActiveViewer()).thenReturn(42L);
     }
 
     @Test
@@ -259,8 +260,8 @@ class UnitServiceTest {
         assertEquals(UnitType.APARTMENT, summary.unitType());
         assertEquals(new BigDecimal("75.50"), summary.billableAreaM2());
         assertEquals(UnitStatus.ACTIVE, summary.status());
-        verify(actor, never()).requireManagerAccountId();
-        verify(actor, never()).requireUnitViewerAccountId();
+        verify(currentAccount, never()).requireActiveManager();
+        verify(currentAccount, never()).requireActiveViewer();
     }
 
     @Test

@@ -12,9 +12,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.project.bluemoon.identity.service.PersonService;
 import com.project.bluemoon.property.dto.request.AssignBillingResponsibilityRequest;
 import com.project.bluemoon.property.dto.request.ClosePeriodRequest;
+import com.project.bluemoon.security.CurrentAccount;
+import com.project.bluemoon.identity.api.PersonDirectory;
 import com.project.bluemoon.property.dto.request.RecordOwnershipRequest;
 import com.project.bluemoon.property.dto.request.TransferOwnershipRequest;
 import com.project.bluemoon.property.entity.BillingResponsibilityEntity;
@@ -48,17 +49,17 @@ class UnitOwnershipServiceTest {
     private final UnitOwnershipRepository ownerships = mock(UnitOwnershipRepository.class);
     private final BillingResponsibilityRepository responsibilities =
             mock(BillingResponsibilityRepository.class);
-    private final PersonService personService = mock(PersonService.class);
-    private final PropertyActor actor = mock(PropertyActor.class);
+    private final PersonDirectory personDirectory = mock(PersonDirectory.class);
+    private final CurrentAccount currentAccount = mock(CurrentAccount.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
 
     private final UnitOwnershipService service = new UnitOwnershipService(
-            units, ownerships, responsibilities, personService, actor, clock);
+            units, ownerships, responsibilities, personDirectory, currentAccount, clock);
 
     @BeforeEach
     void setUp() {
-        when(actor.requireManagerAccountId()).thenReturn(42L);
-        when(actor.requireUnitViewerAccountId()).thenReturn(42L);
+        when(currentAccount.requireActiveManager()).thenReturn(42L);
+        when(currentAccount.requireActiveViewer()).thenReturn(42L);
     }
 
     @Test

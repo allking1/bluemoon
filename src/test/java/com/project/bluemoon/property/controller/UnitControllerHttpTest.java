@@ -16,7 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.project.bluemoon.property.dto.request.SaveDraftUnitRequest;
 import com.project.bluemoon.property.dto.request.UpdateUnitRequest;
-import com.project.bluemoon.property.dto.response.PageResponse;
+import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.property.dto.response.UnitResponse;
 import com.project.bluemoon.property.entity.UnitStatus;
 import com.project.bluemoon.property.entity.UnitType;

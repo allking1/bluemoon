@@ -1,6 +1,5 @@
 package com.project.bluemoon.property.service;
 
-import com.project.bluemoon.identity.service.PersonService;
 import com.project.bluemoon.property.dto.request.AssignBillingResponsibilityRequest;
 import com.project.bluemoon.property.dto.request.ClosePeriodRequest;
 import com.project.bluemoon.property.dto.request.RecordOwnershipRequest;
@@ -19,12 +18,14 @@ import com.project.bluemoon.property.repository.UnitRepository;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import com.project.bluemoon.identity.api.PersonDirectory;
+import com.project.bluemoon.shared.time.TimeConstants;
+import com.project.bluemoon.security.CurrentAccount;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -35,34 +36,33 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class UnitOwnershipService {
-    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final BigDecimal HUNDRED = new BigDecimal("100.00");
 
     private final UnitRepository units;
     private final UnitOwnershipRepository ownerships;
     private final BillingResponsibilityRepository responsibilities;
-    private final PersonService personService;
-    private final PropertyActor actor;
+    private final PersonDirectory personDirectory;
+    private final CurrentAccount currentAccount;
     private final Clock clock;
 
     public UnitOwnershipService(
             UnitRepository units,
             UnitOwnershipRepository ownerships,
             BillingResponsibilityRepository responsibilities,
-            PersonService personService,
-            PropertyActor actor,
+            PersonDirectory personDirectory,
+            CurrentAccount currentAccount,
             Clock clock) {
         this.units = units;
         this.ownerships = ownerships;
         this.responsibilities = responsibilities;
-        this.personService = personService;
-        this.actor = actor;
+        this.personDirectory = personDirectory;
+        this.currentAccount = currentAccount;
         this.clock = clock;
     }
 
     @Transactional
     public UnitOwnershipResponse recordOwnership(long unitId, RecordOwnershipRequest request) {
-        long actorId = actor.requireManagerAccountId();
+        long actorId = currentAccount.requireActiveManager();
         validateEffectiveDates(request.validFrom(), request.validTo());
 
         UnitEntity unit = lockRequiredActiveUnit(unitId);
@@ -105,7 +105,7 @@ public class UnitOwnershipService {
 
     @Transactional(readOnly = true)
     public List<UnitOwnershipResponse> listOwnerships(long unitId, LocalDate effectiveOn) {
-        actor.requireUnitViewerAccountId();
+        currentAccount.requireActiveViewer();
         if (!units.existsById(unitId)) {
             throw new ResourceNotFoundException("Unit", "id", unitId);
         }
@@ -117,7 +117,7 @@ public class UnitOwnershipService {
 
     @Transactional(readOnly = true)
     public UnitOwnershipResponse getOwnership(long unitId, long ownershipId) {
-        actor.requireUnitViewerAccountId();
+        currentAccount.requireActiveViewer();
         UnitOwnershipEntity entity = ownerships.findById(ownershipId)
                 .filter(o -> o.getUnitId().equals(unitId))
                 .orElseThrow(() -> new ResourceNotFoundException("UnitOwnership", "id", ownershipId));
@@ -127,7 +127,7 @@ public class UnitOwnershipService {
     @Transactional
     public UnitOwnershipResponse closeOwnership(
             long unitId, long ownershipId, ClosePeriodRequest request) {
-        long actorId = actor.requireManagerAccountId();
+        long actorId = currentAccount.requireActiveManager();
         LocalDate validTo = request.validTo();
         if (validTo.isAfter(todayInBusinessZone())) {
             throw new BusinessException(
@@ -161,8 +161,8 @@ public class UnitOwnershipService {
 
     @Transactional
     public BillingResponsibilityResponse assignBillingResponsibility(
-            long unitId, AssignBillingResponsibilityRequest request) {
-        long actorId = actor.requireManagerAccountId();
+        long unitId, AssignBillingResponsibilityRequest request) {
+        long actorId = currentAccount.requireActiveManager();
         validateEffectiveDates(request.validFrom(), request.validTo());
 
         UnitEntity unit = lockRequiredActiveUnit(unitId);
@@ -234,7 +234,7 @@ public class UnitOwnershipService {
     @Transactional(readOnly = true)
     public List<BillingResponsibilityResponse> listBillingResponsibilities(
             long unitId, LocalDate effectiveOn) {
-        actor.requireUnitViewerAccountId();
+        currentAccount.requireActiveViewer();
         if (!units.existsById(unitId)) {
             throw new ResourceNotFoundException("Unit", "id", unitId);
         }
@@ -251,7 +251,7 @@ public class UnitOwnershipService {
     @Transactional(readOnly = true)
     public BillingResponsibilityResponse getBillingResponsibility(
             long unitId, long responsibilityId) {
-        actor.requireUnitViewerAccountId();
+        currentAccount.requireActiveViewer();
         BillingResponsibilityEntity entity = responsibilities.findById(responsibilityId)
                 .filter(r -> r.getUnitId().equals(unitId))
                 .orElseThrow(() -> new ResourceNotFoundException(
@@ -262,7 +262,7 @@ public class UnitOwnershipService {
     @Transactional
     public BillingResponsibilityResponse closeBillingResponsibility(
             long unitId, long responsibilityId, ClosePeriodRequest request) {
-        long actorId = actor.requireManagerAccountId();
+        long actorId = currentAccount.requireActiveManager();
         LocalDate validTo = request.validTo();
         if (validTo.isAfter(todayInBusinessZone())) {
             throw new BusinessException(
@@ -293,7 +293,7 @@ public class UnitOwnershipService {
     @Transactional
     public List<UnitOwnershipResponse> transferOwnership(
             long unitId, TransferOwnershipRequest request) {
-        long actorId = actor.requireManagerAccountId();
+        long actorId = currentAccount.requireActiveManager();
         LocalDate transferDate = request.transferDate();
         if (transferDate.isAfter(todayInBusinessZone())) {
             throw new BusinessException(
@@ -423,7 +423,7 @@ public class UnitOwnershipService {
     }
 
     private void requirePersonExists(Long personId) {
-        personService.getPerson(personId);
+        personDirectory.requireExists(personId);
     }
 
     private void validateEffectiveDates(LocalDate validFrom, LocalDate validTo) {
@@ -503,7 +503,7 @@ public class UnitOwnershipService {
     }
 
     private LocalDate todayInBusinessZone() {
-        return LocalDate.now(clock.withZone(BUSINESS_ZONE));
+        return LocalDate.now(clock.withZone(TimeConstants.BUSINESS_ZONE));
     }
 
     private static String normalizeNullableText(String value) {

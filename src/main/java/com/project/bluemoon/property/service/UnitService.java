@@ -1,8 +1,8 @@
 package com.project.bluemoon.property.service;
 
+import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.property.dto.request.SaveDraftUnitRequest;
 import com.project.bluemoon.property.dto.request.UpdateUnitRequest;
-import com.project.bluemoon.property.dto.response.PageResponse;
 import com.project.bluemoon.property.dto.response.UnitResponse;
 import com.project.bluemoon.property.dto.response.UnitSummaryResponse;
 import com.project.bluemoon.property.entity.UnitEntity;
@@ -10,6 +10,7 @@ import com.project.bluemoon.property.entity.UnitStatus;
 import com.project.bluemoon.property.repository.UnitRepository;
 import com.project.bluemoon.property.repository.UnitSearchCriteria;
 import com.project.bluemoon.property.repository.UnitSpecifications;
+import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
@@ -33,18 +34,18 @@ public class UnitService {
     private static final Pattern NORMALIZED_CODE_PATTERN = Pattern.compile("^[A-Z0-9_-]{1,40}$");
 
     private final UnitRepository units;
-    private final PropertyActor actor;
+    private final CurrentAccount currentAccount;
     private final Clock clock;
 
-    public UnitService(UnitRepository units, PropertyActor actor, Clock clock) {
+    public UnitService(UnitRepository units, CurrentAccount currentAccount, Clock clock) {
         this.units = units;
-        this.actor = actor;
+        this.currentAccount = currentAccount;
         this.clock = clock;
     }
 
     @Transactional
     public UnitResponse create(SaveDraftUnitRequest request) {
-        long actorId = actor.requireManagerAccountId();
+        long actorId = currentAccount.requireActiveManager();
         String code = normalizedCode(request.unitCode());
         if (units.existsByUnitCode(code)) {
             throw new ConflictException(PropertyErrors.UNIT_CODE_ALREADY_EXISTS, "Unit code already exists");
@@ -72,13 +73,13 @@ public class UnitService {
 
     @Transactional(readOnly = true)
     public UnitResponse get(long id) {
-        actor.requireUnitViewerAccountId();
+        currentAccount.requireActiveViewer();
         return toResponse(units.findById(id).orElseThrow(() -> notFound(id)));
     }
 
     @Transactional(readOnly = true)
     public PageResponse<UnitResponse> search(UnitSearchCriteria filter, int page, int size) {
-        actor.requireUnitViewerAccountId();
+        currentAccount.requireActiveViewer();
         if (page < 0 || size < 1 || size > 100) {
             throw new BusinessException(PropertyErrors.INVALID_PAGE, "Page or size is invalid");
         }
@@ -101,7 +102,7 @@ public class UnitService {
 
     @Transactional
     public UnitResponse activate(long id) {
-        actor.requireManagerAccountId();
+        currentAccount.requireActiveManager();
         UnitEntity unit = units.lockById(id).orElseThrow(() -> notFound(id));
         if (unit.getStatus() != UnitStatus.DRAFT || unit.getBillableAreaM2() == null) {
             throw new ConflictException(PropertyErrors.UNIT_CANNOT_ACTIVATE, "Draft unit with area required");
@@ -112,7 +113,7 @@ public class UnitService {
 
     @Transactional
     public UnitResponse update(long id, UpdateUnitRequest request) {
-        actor.requireManagerAccountId();
+        currentAccount.requireActiveManager();
         UnitEntity unit = units.lockById(id).orElseThrow(() -> notFound(id));
         if(!Objects.equals(unit.getVersion(), request.version())){
             throw new ConflictException(
@@ -147,7 +148,7 @@ public class UnitService {
 
     @Transactional
     public void deleteDraft(long id) {
-        actor.requireManagerAccountId();
+        currentAccount.requireActiveManager();
         UnitEntity unit = units.lockById(id).orElseThrow(() -> notFound(id));
         if (unit.getStatus() != UnitStatus.DRAFT) {
             throw new ConflictException(
