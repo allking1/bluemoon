@@ -29,6 +29,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -39,10 +44,15 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class HouseholdService {
 
+    private static final Logger log = LoggerFactory.getLogger(HouseholdService.class);
+    private static final String MEMBERSHIP_ACTIVE_PERSON_CONSTRAINT = "uq_membership_active_person";
+
     private final HouseholdRepository households;
     private final HouseholdMembershipRepository memberships;
     private final HouseholdChangeRepository changes;
     private final HouseholdOccupancyRepository occupancies;
+    private final ResidencyLockCoordinator lockCoordinator;
+    private final ResidencyDeadlockRetryExecutor writeExecutor;
     private final PersonDirectory persons;
     private final CurrentAccount currentAccount;
     private final Clock clock;
@@ -51,6 +61,8 @@ public class HouseholdService {
                             HouseholdMembershipRepository memberships,
                             HouseholdChangeRepository changes,
                             HouseholdOccupancyRepository occupancies,
+                            ResidencyLockCoordinator lockCoordinator,
+                            ResidencyDeadlockRetryExecutor writeExecutor,
                             PersonDirectory persons,
                             CurrentAccount currentAccount,
                             Clock clock) {
@@ -58,23 +70,30 @@ public class HouseholdService {
         this.memberships = memberships;
         this.changes = changes;
         this.occupancies = occupancies;
+        this.lockCoordinator = lockCoordinator;
+        this.writeExecutor = writeExecutor;
         this.persons = persons;
         this.currentAccount = currentAccount;
         this.clock = clock;
     }
 
-    @Transactional
     public HouseholdResponse create(CreateHouseholdRequest request) {
+        return writeExecutor.executeReadCommitted(() -> createInTx(request));
+    }
+
+    private HouseholdResponse createInTx(CreateHouseholdRequest request) {
         long actorAccountId = currentAccount.requireActiveManager();
         String code = request.householdCode().trim();
 
         // Identity owns Person; Residency only checks the public API contract.
         persons.requireExists(request.headPersonId());
+        lockCoordinator.lockPerson(request.headPersonId());
 
         if (households.existsByCodeIgnoreCase(code)) {
             throw new ConflictException("HOUSEHOLD_CODE_EXISTS", "Household code already exists");
         }
-        if (memberships.hasMembershipOverlappingOpenEndedPeriod(request.headPersonId(), request.validFrom())) {
+        if (!memberships.findOverlappingOpenEndedPeriodIds(
+                request.headPersonId(), request.validFrom()).isEmpty()) {
             throw new ConflictException(
                     "PERSON_MEMBERSHIP_OVERLAP",
                     "Person already belongs to a household in an overlapping period");
@@ -106,12 +125,26 @@ public class HouseholdService {
             String householdCode, HouseholdStatus status, int page, int size) {
         currentAccount.requireActiveManagerOrAccountant();
         validatePageBounds(page, size);
-        String normalizedCode = normalizeNullableText(householdCode);
+        String codePattern = toContainsLikePattern(normalizeNullableText(householdCode));
         Page<Household> result = households.search(
-                normalizedCode,
+                codePattern,
                 status,
                 PageRequest.of(page, size, Sort.by("id").ascending()));
-        return PageResponse.from(result, this::toHouseholdResponse);
+        List<Long> activeIds = result.getContent().stream()
+                .filter(h -> h.getStatus() == HouseholdStatus.ACTIVE)
+                .map(Household::getId)
+                .toList();
+        Map<Long, List<HouseholdMembership>> headsByHouseholdId = activeIds.isEmpty()
+                ? Map.of()
+                : memberships.findByHouseholdIdsAndRoleOrdered(activeIds, MemberRole.HEAD).stream()
+                        .collect(Collectors.groupingBy(m -> m.getHousehold().getId()));
+        LocalDate today = LocalDate.now(clock.withZone(TimeConstants.BUSINESS_ZONE));
+        return PageResponse.from(result, household -> {
+            HouseholdMembership head = household.getStatus() == HouseholdStatus.ACTIVE
+                    ? pickDisplayHead(headsByHouseholdId.getOrDefault(household.getId(), List.of()), today)
+                    : null;
+            return toHouseholdResponse(household, head);
+        });
     }
 
     @Transactional(readOnly = true)
@@ -137,11 +170,15 @@ public class HouseholdService {
         return PageResponse.from(result, this::toChangeResponse);
     }
 
-    @Transactional
     public HouseholdMembershipResponse addMember(long householdId, AddHouseholdMemberRequest request) {
+        return writeExecutor.executeReadCommitted(() -> addMemberInTx(householdId, request));
+    }
+
+    private HouseholdMembershipResponse addMemberInTx(long householdId, AddHouseholdMemberRequest request) {
         long actorAccountId = currentAccount.requireActiveManager();
         Household household = findActiveHouseholdForUpdate(householdId);
         persons.requireExists(request.personId());
+        lockCoordinator.lockPerson(request.personId());
         HouseholdMembership head = memberships
                 .findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(householdId, MemberRole.HEAD)
                 .stream().findFirst()
@@ -151,8 +188,8 @@ public class HouseholdService {
             throw new ConflictException("MEMBER_BEFORE_HEAD",
                     "Member start date cannot be before the first head start date");
         }
-        if (memberships.hasMembershipOverlappingOpenEndedPeriod(
-                request.personId(), request.validFrom())) {
+        if (!memberships.findOverlappingOpenEndedPeriodIds(
+                request.personId(), request.validFrom()).isEmpty()) {
             throw new ConflictException("PERSON_MEMBERSHIP_OVERLAP",
                     "Person already belongs to a household in an overlapping period");
         }
@@ -193,27 +230,34 @@ public class HouseholdService {
         return toMembershipResponse(member, householdId);
     }
 
-    @Transactional
     public HouseholdChangeResponse cancelLeave(long householdId, long membershipId) {
+        return writeExecutor.executeReadCommitted(() -> cancelLeaveInTx(householdId, membershipId));
+    }
+
+    private HouseholdChangeResponse cancelLeaveInTx(long householdId, long membershipId) {
         long actorAccountId = currentAccount.requireActiveManager();
         findActiveHouseholdForUpdate(householdId);
-        HouseholdMembership member = memberships.findByIdAndHouseholdIdForUpdate(membershipId, householdId)
+        HouseholdMembership snapshotMember = memberships.findByIdAndHousehold_Id(membershipId, householdId)
                 .orElseThrow(() -> new ResourceNotFoundException("Household membership not found"));
-        if (member.getRole() != MemberRole.MEMBER || member.getValidTo() == null) {
+        if (snapshotMember.getRole() != MemberRole.MEMBER || snapshotMember.getValidTo() == null) {
             throw new ConflictException("CANCELLATION_NOT_SCHEDULED", "No scheduled leave found to cancel");
         }
-        requireFutureCancellationDate(member.getValidTo());
+        requireFutureCancellationDate(snapshotMember.getValidTo());
         HouseholdChange change = changes
                 .findByHousehold_IdAndTypeAndSourceMembershipIdAndCancelledAtIsNull(
                         householdId, HouseholdChangeType.LEAVE, membershipId)
                 .orElseThrow(() -> new ConflictException(
                         "CANCELLATION_NOT_SCHEDULED", "No scheduled leave found to cancel"));
-        if (!change.getEffectiveOn().equals(member.getValidTo())) {
+        if (!change.getEffectiveOn().equals(snapshotMember.getValidTo())) {
             throw new ConflictException(
                     "CANCELLATION_NOT_SCHEDULED", "Scheduled leave does not match current membership state");
         }
-        if (memberships.hasOtherMembershipOverlappingOpenEndedPeriod(
-                member.getPersonId(), member.getId(), member.getValidFrom())) {
+        // Acquire Person lock before locking the membership row to keep HOUSEHOLD -> PERSON -> MEMBERSHIP order.
+        lockCoordinator.lockPerson(snapshotMember.getPersonId());
+        HouseholdMembership member = memberships.findByIdAndHouseholdIdForUpdate(membershipId, householdId)
+                .orElseThrow(() -> new ResourceNotFoundException("Household membership not found"));
+        if (!memberships.findOtherOverlappingOpenEndedPeriodIds(
+                member.getPersonId(), member.getId(), member.getValidFrom()).isEmpty()) {
             throw new ConflictException("CANCELLATION_CONFLICTS_MEMBERSHIP",
                     "Person already has another membership overlapping the restored period");
         }
@@ -223,8 +267,14 @@ public class HouseholdService {
             memberships.flush();
             changes.flush();
         } catch (DataIntegrityViolationException ex) {
-            throw new ConflictException("CANCELLATION_CONFLICTS_MEMBERSHIP",
-                    "Person already has another membership overlapping the restored period");
+            if (ResidencyConstraintMatcher.isUniqueConstraintViolation(
+                    ex, MEMBERSHIP_ACTIVE_PERSON_CONSTRAINT)) {
+                throw new ConflictException("CANCELLATION_CONFLICTS_MEMBERSHIP",
+                        "Person already has another membership overlapping the restored period");
+            }
+            log.warn("Failed to cancel leave for household {} membership {} due to integrity constraint",
+                    householdId, membershipId, ex);
+            throw ex;
         }
         return toChangeResponse(change);
     }
@@ -380,19 +430,41 @@ public class HouseholdService {
         return value == null || value.isBlank() ? null : value.trim();
     }
 
+    private static String toContainsLikePattern(String value) {
+        if (value == null) {
+            return null;
+        }
+        String escaped = value.toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
+    }
+
     private HouseholdResponse toHouseholdResponse(Household household) {
         HouseholdMembership head = null;
         if (household.getStatus() == HouseholdStatus.ACTIVE) {
             LocalDate today = LocalDate.now(clock.withZone(TimeConstants.BUSINESS_ZONE));
             List<HouseholdMembership> heads = memberships
                     .findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(household.getId(), MemberRole.HEAD);
-            head = heads.stream()
-                    .filter(m -> !m.getValidFrom().isAfter(today)
-                            && (m.getValidTo() == null || m.getValidTo().isAfter(today)))
-                    .findFirst()
-                    .orElseGet(() -> heads.stream().filter(m -> m.getValidFrom().isAfter(today))
-                            .findFirst().orElse(null));
+            head = pickDisplayHead(heads, today);
         }
+        return toHouseholdResponse(household, head);
+    }
+
+    private static HouseholdMembership pickDisplayHead(
+            List<HouseholdMembership> heads, LocalDate today) {
+        return heads.stream()
+                .filter(m -> !m.getValidFrom().isAfter(today)
+                        && (m.getValidTo() == null || m.getValidTo().isAfter(today)))
+                .findFirst()
+                .orElseGet(() -> heads.stream()
+                        .filter(m -> m.getValidFrom().isAfter(today))
+                        .findFirst()
+                        .orElse(null));
+    }
+
+    private HouseholdResponse toHouseholdResponse(Household household, HouseholdMembership head) {
         return new HouseholdResponse(household.getId(), household.getCode(), household.getStatus(),
                 head != null ? head.getId() : null,
                 head != null ? head.getPersonId() : null,

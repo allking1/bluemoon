@@ -3,16 +3,16 @@ package com.project.bluemoon.residency.repository;
 import com.project.bluemoon.residency.entity.HouseholdMembership;
 import com.project.bluemoon.residency.entity.MemberRole;
 import jakarta.persistence.LockModeType;
-import java.util.Optional;
+import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-
-import java.time.LocalDate;
 
 public interface HouseholdMembershipRepository extends JpaRepository<HouseholdMembership, Long> {
 
@@ -23,8 +23,21 @@ public interface HouseholdMembershipRepository extends JpaRepository<HouseholdMe
 
     List<HouseholdMembership> findByHousehold_IdOrderByValidFromAscIdAsc(Long householdId);
 
+    List<HouseholdMembership> findByHousehold_IdIn(Collection<Long> householdIds);
+
     List<HouseholdMembership> findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(
             Long householdId, MemberRole role);
+
+    @Query("""
+            select m
+            from HouseholdMembership m
+            where m.household.id in :householdIds
+              and m.role = :role
+            order by m.household.id asc, m.validFrom asc, m.id asc
+            """)
+    List<HouseholdMembership> findByHouseholdIdsAndRoleOrdered(
+            @Param("householdIds") Collection<Long> householdIds,
+            @Param("role") MemberRole role);
 
     Optional<HouseholdMembership> findByIdAndHousehold_Id(Long id, Long householdId);
 
@@ -36,24 +49,24 @@ public interface HouseholdMembershipRepository extends JpaRepository<HouseholdMe
     List<HouseholdMembership> findByOriginChangeId(Long originChangeId);
 
     @Query("""
-            select (count(m) > 0)
+            select m.id
             from HouseholdMembership m
             where m.personId = :personId
               and m.id <> :excludedMembershipId
               and (m.validTo is null or m.validTo > :validFrom)
             """)
-    boolean hasOtherMembershipOverlappingOpenEndedPeriod(
+    List<Long> findOtherOverlappingOpenEndedPeriodIds(
             @Param("personId") Long personId,
             @Param("excludedMembershipId") Long excludedMembershipId,
             @Param("validFrom") LocalDate validFrom);
 
     @Query("""
-            select (count(m) > 0)
+            select m.id
             from HouseholdMembership m
             where m.personId = :personId
               and (m.validTo is null or m.validTo > :validFrom)
             """)
-    boolean hasMembershipOverlappingOpenEndedPeriod(
+    List<Long> findOverlappingOpenEndedPeriodIds(
             @Param("personId") Long personId,
             @Param("validFrom") LocalDate validFrom);
 }

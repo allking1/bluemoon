@@ -3,39 +3,31 @@ package com.project.bluemoon.residency.controller;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.project.bluemoon.identity.dto.request.LoginRequest;
-import com.project.bluemoon.identity.entity.AccountStatus;
-import com.project.bluemoon.identity.entity.Person;
-import com.project.bluemoon.identity.entity.RoleCode;
-import com.project.bluemoon.identity.entity.UserAccount;
-import com.project.bluemoon.identity.repository.AppRoleRepository;
-import com.project.bluemoon.identity.repository.AuditLogRepository;
-import com.project.bluemoon.identity.repository.PersonRepository;
-import com.project.bluemoon.identity.repository.RefreshTokenRepository;
-import com.project.bluemoon.identity.repository.UserAccountRepository;
-import com.project.bluemoon.identity.service.AuthService;
 import com.project.bluemoon.residency.dto.request.AddHouseholdMemberRequest;
-import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
 import com.project.bluemoon.residency.dto.request.CloseHouseholdRequest;
+import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
 import com.project.bluemoon.residency.dto.request.LeaveHouseholdMemberRequest;
 import com.project.bluemoon.residency.dto.request.TransferHouseholdHeadRequest;
 import com.project.bluemoon.residency.entity.HouseholdMembership;
 import com.project.bluemoon.residency.entity.MemberRole;
-import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
 import com.project.bluemoon.residency.repository.HouseholdChangeRepository;
+import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
+import com.project.bluemoon.residency.repository.HouseholdOccupancyChangeRepository;
+import com.project.bluemoon.residency.repository.HouseholdOccupancyRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
+import com.project.bluemoon.residency.repository.ResidencyLockRepository;
+import com.project.bluemoon.residency.support.ResidencyTestFixtures;
+import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -46,11 +38,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -60,67 +53,39 @@ class HouseholdMySqlIntegrationTest {
 
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
-    @Autowired private PersonRepository persons;
-    @Autowired private UserAccountRepository accounts;
-    @Autowired private AppRoleRepository roles;
-    @Autowired private AuditLogRepository auditLogs;
-    @Autowired private RefreshTokenRepository refreshTokens;
+    @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private Clock clock;
     @Autowired private HouseholdRepository households;
     @Autowired private HouseholdMembershipRepository memberships;
     @Autowired private HouseholdChangeRepository changes;
-    @Autowired private AuthService authService;
-    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private HouseholdOccupancyRepository occupancies;
+    @Autowired private HouseholdOccupancyChangeRepository occupancyChanges;
+    @Autowired private ResidencyLockRepository residencyLocks;
 
-    private final List<Long> personIds = new ArrayList<>();
     private final List<String> householdCodes = new ArrayList<>();
+    private ResidencyTestFixtures fixtures;
     private Long managerAccountId;
     private Long headPersonId;
     private String token;
     private String codePrefix;
 
     @BeforeEach
-    void setUp() {
-        String suffix = UUID.randomUUID().toString().replace("-", "");
-        codePrefix = "BM8-" + suffix.substring(0, 8);
-        Long managerPersonId = newPerson("BM-008 manager " + suffix);
-        headPersonId = newPerson("BM-008 head " + suffix);
-        String password = UUID.randomUUID().toString();
-        UserAccount manager = new UserAccount("bm008_" + suffix,
-                passwordEncoder.encode(password), AccountStatus.ACTIVE);
-        manager.setPerson(persons.findById(managerPersonId).orElseThrow());
-        manager.addRole(roles.findByRoleCode(RoleCode.MANAGER).orElseThrow(), null);
-        managerAccountId = accounts.saveAndFlush(manager).getId();
-        token = authService.login(new LoginRequest(manager.getUsername(), password), null)
-                .getAccessToken();
+    void setUp() throws Exception {
+        fixtures = new ResidencyTestFixtures(
+                mvc, mapper, jdbcTemplate, passwordEncoder, transactionTemplate, clock,
+                households, memberships, changes, occupancies, occupancyChanges, residencyLocks);
+        codePrefix = "BM8-" + fixtures.suffix().substring(0, 8);
+        var manager = fixtures.createActiveAccount("MANAGER", "bm008");
+        managerAccountId = manager.accountId();
+        token = manager.token();
+        headPersonId = fixtures.createPerson(token, "BM-008 head " + fixtures.suffix());
     }
 
     @AfterEach
     void tearDown() {
-        Set<Long> testPersonIds = Set.copyOf(personIds);
-        List<Long> membershipIds = memberships.findAll().stream()
-                .filter(membership -> testPersonIds.contains(membership.getPersonId()))
-                .map(HouseholdMembership::getId)
-                .toList();
-        memberships.deleteAllByIdInBatch(membershipIds);
-        changes.deleteAllByIdInBatch(changes.findAllByHousehold_CodeIn(householdCodes).stream()
-                .map(change -> change.getId()).toList());
-        households.deleteAllByIdInBatch(households.findAll().stream()
-                .filter(household -> householdCodes.contains(household.getCode()))
-                .map(household -> household.getId())
-                .toList());
-        if (managerAccountId != null) {
-            auditLogs.deleteAllByIdInBatch(auditLogs
-                    .findByActorAccountIdOrderByOccurredAtDesc(
-                            managerAccountId, Pageable.unpaged())
-                    .stream().map(auditLog -> auditLog.getId()).toList());
-            refreshTokens.deleteAllByIdInBatch(refreshTokens.findAll().stream()
-                    .filter(refreshToken -> managerAccountId.equals(
-                            refreshToken.getAccount().getId()))
-                    .map(refreshToken -> refreshToken.getId())
-                    .toList());
-            accounts.deleteById(managerAccountId);
-        }
-        persons.deleteAllById(personIds);
+        fixtures.cleanup();
     }
 
     @Test
@@ -131,6 +96,7 @@ class HouseholdMySqlIntegrationTest {
         assertEquals(201, result.getResponse().getStatus());
         var body = mapper.readTree(result.getResponse().getContentAsString());
         long householdId = body.path("householdId").asLong();
+        fixtures.trackHousehold(householdId);
         long membershipId = body.path("headMembershipId").asLong();
         var household = households.findById(householdId).orElseThrow();
         var head = memberships.findById(membershipId).orElseThrow();
@@ -267,7 +233,7 @@ class HouseholdMySqlIntegrationTest {
         assertEquals(transferDate.plusDays(1),
                 memberships.findById(oldHeadAsMemberId).orElseThrow().getValidTo());
 
-        LocalDate closedOn = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        LocalDate closedOn = fixtures.today();
         MvcResult close = mvc.perform(post("/api/v1/households/{id}/close", householdId)
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -306,7 +272,7 @@ class HouseholdMySqlIntegrationTest {
         assertEquals(200, cancelLeave.getResponse().getStatus());
         assertEquals(managerAccountId, mapper.readTree(cancelLeave.getResponse().getContentAsString())
                 .path("cancelledByAccountId").asLong());
-        assertEquals(null, memberships.findById(memberId).orElseThrow().getValidTo());
+        assertNull(memberships.findById(memberId).orElseThrow().getValidTo());
 
         MvcResult transfer = mvc.perform(post("/api/v1/households/{id}/head-transfers", householdId)
                         .header("Authorization", "Bearer " + token)
@@ -332,8 +298,7 @@ class HouseholdMySqlIntegrationTest {
         MvcResult close = mvc.perform(post("/api/v1/households/{id}/close", householdId)
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(mapper.writeValueAsString(new CloseHouseholdRequest(
-                                LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"))))))
+                        .content(mapper.writeValueAsString(new CloseHouseholdRequest(fixtures.today()))))
                 .andReturn();
         assertEquals(200, close.getResponse().getStatus());
     }
@@ -381,11 +346,21 @@ class HouseholdMySqlIntegrationTest {
                 throw new IllegalStateException("Requests did not become ready");
             }
             startBoth.countDown();
-            List<Integer> statuses = List.of(
-                    cancel.get(30, TimeUnit.SECONDS).getResponse().getStatus(),
-                    join.get(30, TimeUnit.SECONDS).getResponse().getStatus());
+            List<MvcResult> results = List.of(
+                    cancel.get(30, TimeUnit.SECONDS),
+                    join.get(30, TimeUnit.SECONDS));
+            List<Integer> statuses = results.stream()
+                    .map(result -> result.getResponse().getStatus())
+                    .toList();
             assertEquals(1, statuses.stream().filter(status -> status == 409).count());
             assertEquals(1, statuses.stream().filter(status -> status == 200 || status == 201).count());
+            MvcResult conflict = results.stream()
+                    .filter(result -> result.getResponse().getStatus() == 409)
+                    .findFirst().orElseThrow();
+            var conflictJson = mapper.readTree(conflict.getResponse().getContentAsString());
+            assertTrue(Set.of("CANCELLATION_CONFLICTS_MEMBERSHIP", "PERSON_MEMBERSHIP_OVERLAP", "HOUSEHOLD_CONSTRAINT")
+                    .contains(conflictJson.path("errorCode").asText()));
+            assertFalse(conflictJson.path("detail").asText().isBlank());
         }
         var personMemberships = memberships.findAll().stream()
                 .filter(m -> memberPerson.equals(m.getPersonId())).toList();
@@ -406,12 +381,17 @@ class HouseholdMySqlIntegrationTest {
     }
 
     private MvcResult create(String householdCode, Long personId, LocalDate validFrom) throws Exception {
-        return mvc.perform(post("/api/v1/households")
+        MvcResult result = mvc.perform(post("/api/v1/households")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(new CreateHouseholdRequest(
                                 householdCode, personId, validFrom))))
                 .andReturn();
+        if (result.getResponse().getStatus() == 201) {
+            fixtures.trackHousehold(mapper.readTree(result.getResponse().getContentAsString())
+                    .path("householdId").asLong());
+        }
+        return result;
     }
 
     private MvcResult addMember(long householdId, Long personId, LocalDate validFrom)
@@ -426,14 +406,14 @@ class HouseholdMySqlIntegrationTest {
 
     private long householdId(MvcResult result) throws Exception {
         assertEquals(201, result.getResponse().getStatus());
-        return mapper.readTree(result.getResponse().getContentAsString())
+        long id = mapper.readTree(result.getResponse().getContentAsString())
                 .path("householdId").asLong();
+        fixtures.trackHousehold(id);
+        return id;
     }
 
-    private Long newPerson(String name) {
-        Long id = persons.saveAndFlush(new Person(name)).getId();
-        personIds.add(id);
-        return id;
+    private Long newPerson(String name) throws Exception {
+        return fixtures.createPerson(token, name);
     }
 
     private String code(String suffix) {

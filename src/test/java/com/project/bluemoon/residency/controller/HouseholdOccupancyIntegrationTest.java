@@ -7,21 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.project.bluemoon.identity.dto.request.LoginRequest;
-import com.project.bluemoon.identity.entity.AccountStatus;
-import com.project.bluemoon.identity.entity.AppRole;
-import com.project.bluemoon.identity.entity.Person;
-import com.project.bluemoon.identity.entity.RoleCode;
-import com.project.bluemoon.identity.entity.UserAccount;
-import com.project.bluemoon.identity.repository.AccountVerificationRequestRepository;
-import com.project.bluemoon.identity.repository.AppRoleRepository;
-import com.project.bluemoon.identity.repository.AuditLogRepository;
-import com.project.bluemoon.identity.repository.PersonRepository;
-import com.project.bluemoon.identity.repository.RefreshTokenRepository;
-import com.project.bluemoon.identity.repository.UserAccountRepository;
-import com.project.bluemoon.property.entity.UnitEntity;
-import com.project.bluemoon.property.entity.UnitType;
-import com.project.bluemoon.property.repository.UnitRepository;
+import com.project.bluemoon.property.api.UnitType;
 import com.project.bluemoon.residency.dto.request.CloseHouseholdRequest;
 import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
 import com.project.bluemoon.residency.dto.request.LeaveOccupancyRequest;
@@ -32,77 +18,66 @@ import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
 import com.project.bluemoon.residency.repository.HouseholdOccupancyChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdOccupancyRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
-import jakarta.servlet.Filter;
-import java.math.BigDecimal;
-import java.time.Instant;
+import com.project.bluemoon.residency.repository.ResidencyLockRepository;
+import com.project.bluemoon.residency.support.ResidencyTestFixtures;
+import java.time.Clock;
 import java.time.LocalDate;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 class HouseholdOccupancyIntegrationTest {
-    @Autowired private WebApplicationContext context;
-    @Autowired private Filter springSecurityFilterChain;
+    @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
+    @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private Clock clock;
     @Autowired private HouseholdOccupancyRepository occupancies;
     @Autowired private HouseholdOccupancyChangeRepository occupancyChanges;
     @Autowired private HouseholdMembershipRepository memberships;
     @Autowired private HouseholdChangeRepository householdChanges;
     @Autowired private HouseholdRepository households;
-    @Autowired private UnitRepository units;
-    @Autowired private AuditLogRepository auditLogs;
-    @Autowired private RefreshTokenRepository refreshTokens;
-    @Autowired private AccountVerificationRequestRepository verificationRequests;
-    @Autowired private UserAccountRepository accounts;
-    @Autowired private PersonRepository persons;
-    @Autowired private AppRoleRepository roles;
-    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private ResidencyLockRepository residencyLocks;
 
-    private MockMvc mvc;
+    private ResidencyTestFixtures fixtures;
+    private String adminToken;
     private String managerToken;
     private String accountantToken;
     private String userToken;
     private long managerId;
+    private final AtomicInteger unitSequence = new AtomicInteger();
 
     @BeforeEach
     void setUp() throws Exception {
-        mvc = MockMvcBuilders.webAppContextSetup(context).addFilter(springSecurityFilterChain).build();
-        clean();
-        AppRole managerRole = findOrCreateRole(RoleCode.MANAGER, "Manager");
-        AppRole accountantRole = findOrCreateRole(RoleCode.ACCOUNTANT, "Accountant");
-        AppRole userRole = findOrCreateRole(RoleCode.USER, "User");
-        UserAccount manager = new UserAccount("occupancy_manager", passwordEncoder.encode("password"),
-                AccountStatus.ACTIVE);
-        manager.setPerson(persons.save(new Person("Manager")));
-        manager.addRole(managerRole, null);
-        managerId = accounts.save(manager).getId();
-        UserAccount accountant = new UserAccount("occupancy_accountant", passwordEncoder.encode("password"),
-                AccountStatus.ACTIVE);
-        accountant.setPerson(persons.save(new Person("Accountant")));
-        accountant.addRole(accountantRole, null);
-        accounts.save(accountant);
-        UserAccount user = new UserAccount("occupancy_user", passwordEncoder.encode("password"),
-                AccountStatus.ACTIVE);
-        user.setPerson(persons.save(new Person("User")));
-        user.addRole(userRole, null);
-        accounts.save(user);
-        managerToken = login("occupancy_manager");
-        accountantToken = login("occupancy_accountant");
-        userToken = login("occupancy_user");
+        fixtures = new ResidencyTestFixtures(
+                mvc, mapper, jdbcTemplate, passwordEncoder, transactionTemplate, clock,
+                households, memberships, householdChanges, occupancies, occupancyChanges, residencyLocks);
+
+        adminToken = fixtures.createActiveAccount("ADMIN", "occ_admin").token();
+        var manager = fixtures.createActiveAccount("MANAGER", "occ_mgr");
+        managerId = manager.accountId();
+        managerToken = manager.token();
+        accountantToken = fixtures.createActiveAccount("ACCOUNTANT", "occ_acc").token();
+        userToken = fixtures.createActiveAccount("USER", "occ_usr").token();
     }
 
     @AfterEach
     void tearDown() {
-        clean();
+        fixtures.cleanup();
     }
 
     @Test
@@ -175,13 +150,13 @@ class HouseholdOccupancyIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements", is(4)))
                 .andExpect(jsonPath("$.items[0].cancelledAt").isNotEmpty());
-        if (occupancies.count() != 1) {
+        if (occupancies.findByHousehold_IdIn(java.util.List.of(household)).size() != 1) {
             throw new AssertionError("Only the effective move-in should remain");
         }
     }
 
     @Test
-    void futureTransferMustBeCancelledAfterDependentLeave() throws Exception {
+    void futureTransferMustBeCancelledAfterDependentLeaveIsCancelled() throws Exception {
         long household = createHousehold("OCC-CHAIN", LocalDate.of(2020, 1, 1));
         long firstUnit = createUnit(UnitType.APARTMENT, true);
         long secondUnit = createUnit(UnitType.PENTHOUSE, true);
@@ -195,6 +170,44 @@ class HouseholdOccupancyIntegrationTest {
         long leaveChange = occupancies.findById(targetId).orElseThrow().getEndedByChangeId();
         cancel(household, leaveChange).andExpect(status().isOk());
         cancel(household, transferChange).andExpect(status().isOk());
+    }
+
+    @Test
+    void rejectsCancellationWhenRestoringOccupancyWouldOverlapHouseholdOrUnit() throws Exception {
+        long household = createHousehold("OCC-OVERLAP-A", LocalDate.of(2020, 1, 1));
+        long otherHousehold = createHousehold("OCC-OVERLAP-B", LocalDate.of(2020, 1, 1));
+        long unitA = createUnit(UnitType.APARTMENT, true);
+        long unitB = createUnit(UnitType.PENTHOUSE, true);
+
+        long occA = id(moveIn(household, unitA, "2020-01-01").andExpect(status().isCreated()), "occupancyId");
+        leave(household, occA, "2100-01-01").andExpect(status().isOk());
+        long leaveChange = occupancies.findById(occA).orElseThrow().getEndedByChangeId();
+
+        moveIn(otherHousehold, unitA, "2100-01-01").andExpect(status().isCreated());
+        cancel(household, leaveChange)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code", is("DUPLICATE_RESOURCE")))
+                .andExpect(jsonPath("$.errorCode", is("OCCUPANCY_OVERLAP")))
+                .andExpect(jsonPath("$.detail",
+                        is("Cannot restore occupancy because it overlaps an existing occupancy period")));
+
+        long thirdHousehold = createHousehold("OCC-OVERLAP-C", LocalDate.of(2020, 1, 1));
+        long occB = id(moveIn(household, unitB, "2100-02-01").andExpect(status().isCreated()), "occupancyId");
+        long unitC = createUnit(UnitType.APARTMENT, true);
+        long transferTarget = id(transfer(household, unitC, "2100-03-01"), "occupancyId");
+        long transferChange = occupancies.findById(transferTarget).orElseThrow().getOriginChangeId();
+        moveIn(thirdHousehold, unitB, "2100-03-01").andExpect(status().isCreated());
+
+        cancel(household, transferChange)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code", is("DUPLICATE_RESOURCE")))
+                .andExpect(jsonPath("$.errorCode", is("OCCUPANCY_OVERLAP")))
+                .andExpect(jsonPath("$.detail",
+                        is("Cannot restore occupancy because it overlaps an existing occupancy period")));
+        if (occupancies.findById(transferTarget).isEmpty()
+                || occupancies.findById(occB).orElseThrow().getValidTo() == null) {
+            throw new AssertionError("Failed transfer cancellation must roll back target deletion and source reopen");
+        }
     }
 
     @Test
@@ -220,18 +233,21 @@ class HouseholdOccupancyIntegrationTest {
                         .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isForbidden());
 
-        UserAccount manager = accounts.findById(managerId).orElseThrow();
-        manager.setStatus(AccountStatus.PENDING_VERIFICATION);
-        accounts.saveAndFlush(manager);
+        String pendingToken = fixtures.createPendingAccountToken();
         mvc.perform(get("/api/v1/households/{id}/occupancies", household)
-                        .header("Authorization", bearer()))
+                        .header("Authorization", "Bearer " + pendingToken))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/units/{id}/occupancies", unit)
-                        .header("Authorization", bearer()))
+                        .header("Authorization", "Bearer " + pendingToken))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/households/{id}/occupancy-changes", household)
-                        .header("Authorization", bearer()))
+                        .header("Authorization", "Bearer " + pendingToken))
                 .andExpect(status().isForbidden());
+
+        fixtures.disableAccount(adminToken, managerId);
+        mvc.perform(get("/api/v1/households/{id}/occupancies", household)
+                        .header("Authorization", bearer()))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -443,88 +459,57 @@ class HouseholdOccupancyIntegrationTest {
     }
 
     private long createHousehold(String code, LocalDate from) throws Exception {
-        Long personId = persons.save(new Person(code + " head")).getId();
+        long personId = fixtures.createPerson(managerToken, code + " head");
         MvcResult result = mvc.perform(post("/api/v1/households")
                         .header("Authorization", bearer()).contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(new CreateHouseholdRequest(code, personId, from))))
                 .andExpect(status().isCreated()).andReturn();
-        return mapper.readTree(result.getResponse().getContentAsString()).path("householdId").asLong();
+        long householdId = mapper.readTree(result.getResponse().getContentAsString())
+                .path("householdId").asLong();
+        fixtures.trackHousehold(householdId);
+        return householdId;
     }
 
-    private long createUnit(UnitType type, boolean active) {
-        String code = type.name() + "-" + (units.count() + 1);
-        UnitEntity unit = new UnitEntity(code, (short) 1, type, new BigDecimal("70.00"),
-                managerId, Instant.now());
-        if (active) unit.activate(Instant.now());
-        return units.saveAndFlush(unit).getId();
+    private long createUnit(UnitType type, boolean active) throws Exception {
+        String code = type.name() + "-" + fixtures.suffix().substring(0, 6) + "-"
+                + unitSequence.incrementAndGet();
+        return fixtures.createUnit(managerToken, code, type, active);
     }
 
-    private org.springframework.test.web.servlet.ResultActions moveIn(long householdId, long unitId,
-                                                                         String on) throws Exception {
+    private ResultActions moveIn(long householdId, long unitId, String on) throws Exception {
         return mvc.perform(post("/api/v1/households/{id}/occupancies", householdId)
                 .header("Authorization", bearer()).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(new MoveInRequest(unitId, LocalDate.parse(on)))));
     }
 
-    private org.springframework.test.web.servlet.ResultActions transfer(long householdId, long unitId,
-                                                                          String on) throws Exception {
+    private ResultActions transfer(long householdId, long unitId, String on) throws Exception {
         return mvc.perform(post("/api/v1/households/{id}/occupancies/transfer", householdId)
                 .header("Authorization", bearer()).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(new TransferOccupancyRequest(unitId, LocalDate.parse(on)))))
                 .andExpect(status().isOk());
     }
 
-    private org.springframework.test.web.servlet.ResultActions leave(long householdId, long occupancyId,
-                                                                       String on) throws Exception {
+    private ResultActions leave(long householdId, long occupancyId, String on) throws Exception {
         return mvc.perform(post("/api/v1/households/{id}/occupancies/{oid}/leave", householdId, occupancyId)
                 .header("Authorization", bearer()).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(new LeaveOccupancyRequest(LocalDate.parse(on)))));
     }
 
-    private org.springframework.test.web.servlet.ResultActions close(long householdId,
-                                                                       String on) throws Exception {
+    private ResultActions close(long householdId, String on) throws Exception {
         return mvc.perform(post("/api/v1/households/{id}/close", householdId)
                 .header("Authorization", bearer()).contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(new CloseHouseholdRequest(LocalDate.parse(on)))));
     }
 
-    private org.springframework.test.web.servlet.ResultActions cancel(long householdId,
-                                                                        long changeId) throws Exception {
+    private ResultActions cancel(long householdId, long changeId) throws Exception {
         return mvc.perform(post("/api/v1/households/{id}/occupancy-changes/{cid}/cancel",
                 householdId, changeId).header("Authorization", bearer()));
     }
 
-    private long id(org.springframework.test.web.servlet.ResultActions action, String field) throws Exception {
+    private long id(ResultActions action, String field) throws Exception {
         MvcResult result = action.andReturn();
         return mapper.readTree(result.getResponse().getContentAsString()).path(field).asLong();
     }
 
     private String bearer() { return "Bearer " + managerToken; }
-
-    private String login(String username) throws Exception {
-        MvcResult result = mvc.perform(post("/api/v1/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(mapper.writeValueAsString(new LoginRequest(username, "password"))))
-                .andExpect(status().isOk()).andReturn();
-        return mapper.readTree(result.getResponse().getContentAsString()).path("accessToken").asText();
-    }
-
-    private void clean() {
-        occupancies.deleteAll();
-        occupancyChanges.deleteAll();
-        memberships.deleteAll();
-        householdChanges.deleteAll();
-        households.deleteAll();
-        units.deleteAll();
-        auditLogs.deleteAll();
-        refreshTokens.deleteAll();
-        verificationRequests.deleteAll();
-        accounts.deleteAll();
-        persons.deleteAll();
-    }
-
-    private AppRole findOrCreateRole(RoleCode code, String name) {
-        return roles.findByRoleCode(code)
-                .orElseGet(() -> roles.save(new AppRole(code, name)));
-    }
 }

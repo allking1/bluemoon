@@ -8,35 +8,21 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.project.bluemoon.identity.dto.request.LoginRequest;
-import com.project.bluemoon.identity.entity.AccountStatus;
-import com.project.bluemoon.identity.entity.Person;
-import com.project.bluemoon.identity.entity.RoleCode;
-import com.project.bluemoon.identity.entity.UserAccount;
-import com.project.bluemoon.identity.repository.AppRoleRepository;
-import com.project.bluemoon.identity.repository.AuditLogRepository;
-import com.project.bluemoon.identity.repository.PersonRepository;
-import com.project.bluemoon.identity.repository.RefreshTokenRepository;
-import com.project.bluemoon.identity.repository.UserAccountRepository;
-import com.project.bluemoon.identity.service.AuthService;
-import com.project.bluemoon.property.entity.UnitEntity;
-import com.project.bluemoon.property.entity.UnitType;
-import com.project.bluemoon.property.repository.UnitRepository;
+import com.project.bluemoon.property.api.UnitType;
+import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
+import com.project.bluemoon.residency.dto.request.LeaveOccupancyRequest;
 import com.project.bluemoon.residency.dto.request.MoveInRequest;
 import com.project.bluemoon.residency.dto.request.TransferOccupancyRequest;
-import com.project.bluemoon.residency.dto.request.LeaveOccupancyRequest;
-import com.project.bluemoon.residency.entity.Household;
-import com.project.bluemoon.residency.entity.HouseholdMembership;
+import com.project.bluemoon.residency.repository.HouseholdChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
 import com.project.bluemoon.residency.repository.HouseholdOccupancyChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdOccupancyRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
-import java.math.BigDecimal;
-import java.time.Instant;
+import com.project.bluemoon.residency.repository.ResidencyLockRepository;
+import com.project.bluemoon.residency.support.ResidencyTestFixtures;
+import java.time.Clock;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -47,77 +33,43 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
 class HouseholdOccupancyMySqlIntegrationTest {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
-    @Autowired private AuthService authService;
+    @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private PasswordEncoder passwordEncoder;
-    @Autowired private PersonRepository persons;
-    @Autowired private UserAccountRepository accounts;
-    @Autowired private AppRoleRepository roles;
-    @Autowired private AuditLogRepository auditLogs;
-    @Autowired private RefreshTokenRepository refreshTokens;
-    @Autowired private UnitRepository units;
+    @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private Clock clock;
     @Autowired private HouseholdRepository households;
     @Autowired private HouseholdMembershipRepository memberships;
+    @Autowired private HouseholdChangeRepository householdChanges;
     @Autowired private HouseholdOccupancyRepository occupancies;
     @Autowired private HouseholdOccupancyChangeRepository changes;
+    @Autowired private ResidencyLockRepository residencyLocks;
 
-    private final List<Long> personIds = new ArrayList<>();
-    private final List<Long> householdIds = new ArrayList<>();
-    private final List<Long> unitIds = new ArrayList<>();
-    private Long managerId;
+    private ResidencyTestFixtures fixtures;
     private String token;
-    private String suffix;
 
     @BeforeEach
-    void setUp() {
-        suffix = UUID.randomUUID().toString().replace("-", "");
-        Person managerPerson = persons.save(new Person("BM-009 manager " + suffix));
-        personIds.add(managerPerson.getId());
-        String password = UUID.randomUUID().toString();
-        UserAccount account = new UserAccount("bm009_" + suffix,
-                passwordEncoder.encode(password), AccountStatus.ACTIVE);
-        account.setPerson(managerPerson);
-        account.addRole(roles.findByRoleCode(RoleCode.MANAGER).orElseThrow(), null);
-        managerId = accounts.saveAndFlush(account).getId();
-        token = authService.login(new LoginRequest(account.getUsername(), password), null)
-                .getAccessToken();
+    void setUp() throws Exception {
+        fixtures = new ResidencyTestFixtures(
+                mvc, mapper, jdbcTemplate, passwordEncoder, transactionTemplate, clock,
+                households, memberships, householdChanges, occupancies, changes, residencyLocks);
+        token = fixtures.createActiveAccount("MANAGER", "bm009").token();
     }
 
     @AfterEach
     void tearDown() {
-        for (Long householdId : householdIds) {
-            occupancies.findAll().stream()
-                    .filter(o -> o.getHousehold().getId().equals(householdId))
-                    .forEach(occupancies::delete);
-        }
-        occupancies.flush();
-        for (Long householdId : householdIds) {
-            changes.findByHousehold_Id(householdId, Pageable.unpaged())
-                    .forEach(changes::delete);
-            memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId)
-                    .forEach(memberships::delete);
-        }
-        changes.flush();
-        memberships.flush();
-        householdIds.forEach(households::deleteById);
-        unitIds.forEach(units::deleteById);
-        auditLogs.deleteAllByIdInBatch(auditLogs.findByActorAccountIdOrderByOccurredAtDesc(
-                managerId, Pageable.unpaged()).stream().map(log -> log.getId()).toList());
-        refreshTokens.deleteAllByIdInBatch(refreshTokens.findAll().stream()
-                .filter(refresh -> managerId.equals(refresh.getAccount().getId()))
-                .map(refresh -> refresh.getId()).toList());
-        accounts.deleteById(managerId);
-        persons.deleteAllById(personIds);
+        fixtures.cleanup();
     }
 
     @Test
@@ -214,24 +166,26 @@ class HouseholdOccupancyMySqlIntegrationTest {
                 household, changeId).header("Authorization", bearer())).andReturn();
     }
 
-    private long newHousehold(String code) {
-        Person head = persons.save(new Person("BM-009 head " + code + suffix));
-        personIds.add(head.getId());
-        Household household = households.saveAndFlush(Household.create(
-                "BM9-" + code + suffix.substring(0, 8), managerId, Instant.now()));
-        householdIds.add(household.getId());
-        memberships.saveAndFlush(HouseholdMembership.createHead(household, head.getId(),
-                LocalDate.of(2020, 1, 1), managerId, Instant.now()));
-        return household.getId();
+    private long newHousehold(String code) throws Exception {
+        long headPersonId = fixtures.createPerson(token, "BM-009 head " + code + fixtures.suffix());
+        MvcResult result = mvc.perform(post("/api/v1/households")
+                        .header("Authorization", bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(new CreateHouseholdRequest(
+                                "BM9-" + code + fixtures.suffix().substring(0, 8),
+                                headPersonId,
+                                LocalDate.of(2020, 1, 1)))))
+                .andReturn();
+        assertEquals(201, result.getResponse().getStatus());
+        long householdId = mapper.readTree(result.getResponse().getContentAsString())
+                .path("householdId").asLong();
+        fixtures.trackHousehold(householdId);
+        return householdId;
     }
 
-    private long newUnit(String code) {
-        UnitEntity unit = new UnitEntity("BM9-" + code + suffix.substring(0, 8),
-                (short) 1, UnitType.APARTMENT, new BigDecimal("70.00"), managerId, Instant.now());
-        unit.activate(Instant.now());
-        long id = units.saveAndFlush(unit).getId();
-        unitIds.add(id);
-        return id;
+    private long newUnit(String code) throws Exception {
+        return fixtures.createUnit(token, "BM9-" + code + fixtures.suffix().substring(0, 8),
+                UnitType.APARTMENT, true);
     }
 
     private long id(MvcResult result, String field) throws Exception {

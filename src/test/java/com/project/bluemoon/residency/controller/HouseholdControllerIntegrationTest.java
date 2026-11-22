@@ -1,69 +1,72 @@
 package com.project.bluemoon.residency.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.project.bluemoon.identity.dto.request.LoginRequest;
-import com.project.bluemoon.identity.entity.AccountStatus;
-import com.project.bluemoon.identity.entity.AppRole;
-import com.project.bluemoon.identity.entity.Person;
-import com.project.bluemoon.identity.entity.RoleCode;
-import com.project.bluemoon.identity.entity.UserAccount;
-import com.project.bluemoon.identity.repository.AccountVerificationRequestRepository;
-import com.project.bluemoon.identity.repository.AppRoleRepository;
-import com.project.bluemoon.identity.repository.AuditLogRepository;
-import com.project.bluemoon.identity.repository.PersonRepository;
-import com.project.bluemoon.identity.repository.RefreshTokenRepository;
-import com.project.bluemoon.identity.repository.UserAccountRepository;
-import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
 import com.project.bluemoon.residency.dto.request.AddHouseholdMemberRequest;
 import com.project.bluemoon.residency.dto.request.CloseHouseholdRequest;
+import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
 import com.project.bluemoon.residency.dto.request.LeaveHouseholdMemberRequest;
 import com.project.bluemoon.residency.dto.request.TransferHouseholdHeadRequest;
-import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
+import com.project.bluemoon.residency.entity.MemberRole;
 import com.project.bluemoon.residency.repository.HouseholdChangeRepository;
+import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
+import com.project.bluemoon.residency.repository.HouseholdOccupancyChangeRepository;
+import com.project.bluemoon.residency.repository.HouseholdOccupancyRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
-import jakarta.servlet.Filter;
+import com.project.bluemoon.residency.repository.ResidencyLockRepository;
+import com.project.bluemoon.residency.support.ResidencyTestFixtures;
+import jakarta.persistence.EntityManagerFactory;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.List;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
-
-import java.time.LocalDate;
-import java.time.ZoneId;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 class HouseholdControllerIntegrationTest {
 
-    @Autowired private WebApplicationContext context;
-    @Autowired private Filter springSecurityFilterChain;
+    @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private TransactionTemplate transactionTemplate;
+    @Autowired private Clock clock;
+    @Autowired private EntityManagerFactory entityManagerFactory;
     @Autowired private HouseholdMembershipRepository memberships;
     @Autowired private HouseholdChangeRepository changes;
+    @Autowired private HouseholdOccupancyRepository occupancies;
+    @Autowired private HouseholdOccupancyChangeRepository occupancyChanges;
     @Autowired private HouseholdRepository households;
-    @Autowired private AuditLogRepository auditLogs;
-    @Autowired private RefreshTokenRepository refreshTokens;
-    @Autowired private AccountVerificationRequestRepository verificationRequests;
-    @Autowired private UserAccountRepository accounts;
-    @Autowired private PersonRepository persons;
-    @Autowired private AppRoleRepository roles;
-    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private ResidencyLockRepository residencyLocks;
 
-    private MockMvc mvc;
+    private ResidencyTestFixtures fixtures;
+    private long managerAccountId;
+    private String adminToken;
     private String managerToken;
     private String accountantToken;
     private String userToken;
@@ -71,56 +74,27 @@ class HouseholdControllerIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        mvc = MockMvcBuilders.webAppContextSetup(context).addFilter(springSecurityFilterChain).build();
-        clean();
+        fixtures = new ResidencyTestFixtures(
+                mvc, objectMapper, jdbcTemplate, passwordEncoder, transactionTemplate, clock,
+                households, memberships, changes, occupancies, occupancyChanges, residencyLocks);
 
-        AppRole managerRole = findOrCreateRole(RoleCode.MANAGER, "Ban quản lý");
-        AppRole accountantRole = findOrCreateRole(RoleCode.ACCOUNTANT, "Kế toán");
-        AppRole userRole = findOrCreateRole(RoleCode.USER, "Cư dân");
-        Person managerPerson = persons.save(new Person("Manager"));
-        Person accountantPerson = persons.save(new Person("Accountant"));
-        Person userPerson = persons.save(new Person("User"));
-        headPersonId = persons.save(new Person("Head")).getId();
-
-        UserAccount manager = new UserAccount("residency_manager", passwordEncoder.encode("password"), AccountStatus.ACTIVE);
-        manager.setPerson(managerPerson);
-        manager.addRole(managerRole, null);
-        accounts.save(manager);
-
-        UserAccount accountant = new UserAccount("residency_accountant", passwordEncoder.encode("password"), AccountStatus.ACTIVE);
-        accountant.setPerson(accountantPerson);
-        accountant.addRole(accountantRole, null);
-        accounts.save(accountant);
-
-        UserAccount user = new UserAccount("residency_user", passwordEncoder.encode("password"), AccountStatus.ACTIVE);
-        user.setPerson(userPerson);
-        user.addRole(userRole, null);
-        accounts.save(user);
-
-        managerToken = login("residency_manager");
-        accountantToken = login("residency_accountant");
-        userToken = login("residency_user");
+        adminToken = fixtures.createActiveAccount("ADMIN", "admin").token();
+        var manager = fixtures.createActiveAccount("MANAGER", "manager");
+        managerAccountId = manager.accountId();
+        managerToken = manager.token();
+        accountantToken = fixtures.createActiveAccount("ACCOUNTANT", "accountant").token();
+        userToken = fixtures.createActiveAccount("USER", "user").token();
+        headPersonId = fixtures.createPerson(managerToken, "Head " + fixtures.suffix());
     }
 
     @AfterEach
     void tearDown() {
-        clean();
-    }
-
-    private void clean() {
-        memberships.deleteAll();
-        changes.deleteAll();
-        households.deleteAll();
-        auditLogs.deleteAll();
-        refreshTokens.deleteAll();
-        verificationRequests.deleteAll();
-        accounts.deleteAll();
-        persons.deleteAll();
+        fixtures.cleanup();
     }
 
     @Test
     void createsHouseholdAndHeadTogether() throws Exception {
-        mvc.perform(post("/api/v1/households")
+        MvcResult result = mvc.perform(post("/api/v1/households")
                         .header("Authorization", "Bearer " + managerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(request("H-001", headPersonId)))
@@ -129,24 +103,33 @@ class HouseholdControllerIntegrationTest {
                 .andExpect(jsonPath("$.headMembershipId", notNullValue()))
                 .andExpect(jsonPath("$.householdCode", is("H-001")))
                 .andExpect(jsonPath("$.headPersonId", is(headPersonId.intValue())))
-                .andExpect(jsonPath("$.status", is("ACTIVE")));
-        assertEquals(1, households.count());
-        assertEquals(1, memberships.count());
+                .andExpect(jsonPath("$.status", is("ACTIVE")))
+                .andReturn();
+        long householdId = objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("householdId").asLong();
+        fixtures.trackHousehold(householdId);
+        assertEquals(1, householdsCreatedByTestCount());
+        assertEquals(1, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
     }
 
     @Test
     void acceptsPastAndFutureHeadStartDates() throws Exception {
-        create("H-PAST", headPersonId, LocalDate.of(2000, 1, 1))
+        MvcResult pastResult = create("H-PAST", headPersonId, LocalDate.of(2000, 1, 1))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.validFrom", is("2000-01-01")));
+                .andExpect(jsonPath("$.validFrom", is("2000-01-01")))
+                .andReturn();
+        long pastId = householdIdOf(pastResult);
 
-        Long futureHeadId = persons.save(new Person("Future head")).getId();
-        create("H-FUTURE", futureHeadId, LocalDate.of(2100, 1, 1))
+        Long futureHeadId = fixtures.createPerson(managerToken, "Future head");
+        MvcResult futureResult = create("H-FUTURE", futureHeadId, LocalDate.of(2100, 1, 1))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.validFrom", is("2100-01-01")));
+                .andExpect(jsonPath("$.validFrom", is("2100-01-01")))
+                .andReturn();
+        long futureId = householdIdOf(futureResult);
 
-        assertEquals(2, households.count());
-        assertEquals(2, memberships.count());
+        assertEquals(2, householdsCreatedByTestCount());
+        assertEquals(1, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(pastId).size());
+        assertEquals(1, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(futureId).size());
     }
 
     @Test
@@ -160,7 +143,7 @@ class HouseholdControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(request("H-001", headPersonId)))
                 .andExpect(status().isForbidden());
-        assertEquals(0, households.count());
+        assertEquals(0, householdsCreatedByTestCount());
     }
 
     @Test
@@ -170,20 +153,21 @@ class HouseholdControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(request("H-001", Long.MAX_VALUE)))
                 .andExpect(status().isNotFound());
-        assertEquals(0, households.count());
+        assertEquals(0, householdsCreatedByTestCount());
     }
 
     @Test
     void rejectsDuplicateCodeAndOverlappingHeadMembership() throws Exception {
-        create("H-001", headPersonId).andExpect(status().isCreated());
-        create(" h-001 ", persons.save(new Person("Another head")).getId())
+        long householdId = createdHouseholdId("H-001", headPersonId);
+        long otherPersonId = fixtures.createPerson(managerToken, "Another head");
+        create(" h-001 ", otherPersonId)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode", is("HOUSEHOLD_CODE_EXISTS")));
         create("H-002", headPersonId)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode", is("PERSON_MEMBERSHIP_OVERLAP")));
-        assertEquals(1, households.count());
-        assertEquals(1, memberships.count());
+        assertEquals(1, householdsCreatedByTestCount());
+        assertEquals(1, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
     }
 
     @Test
@@ -195,15 +179,15 @@ class HouseholdControllerIntegrationTest {
                         .content("{\"householdCode\":\"H-001\",\"headPersonId\":" + headPersonId
                                 + ",\"validFrom\":null}"))
                 .andExpect(status().isBadRequest());
-        assertEquals(0, households.count());
+        assertEquals(0, householdsCreatedByTestCount());
     }
 
     @Test
     void managerReadsHouseholdAndPagedMembershipHistory() throws Exception {
         long householdId = createdHouseholdId(
                 "H-READ", headPersonId, LocalDate.of(1990, 1, 1));
-        Long pastMemberId = persons.save(new Person("Past member")).getId();
-        Long futureMemberId = persons.save(new Person("Future member")).getId();
+        Long pastMemberId = fixtures.createPerson(managerToken, "Past member");
+        Long futureMemberId = fixtures.createPerson(managerToken, "Future member");
         addMember(householdId, pastMemberId, LocalDate.of(2000, 1, 1), managerToken)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role", is("MEMBER")))
@@ -239,7 +223,7 @@ class HouseholdControllerIntegrationTest {
     @Test
     void rejectsAnonymousNonManagerAndDisabledManager() throws Exception {
         long householdId = createdHouseholdId("H-AUTH", headPersonId);
-        Long memberId = persons.save(new Person("Member")).getId();
+        Long memberId = fixtures.createPerson(managerToken, "Member");
         mvc.perform(get("/api/v1/households/{id}", householdId))
                 .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/households/{id}/memberships", householdId)
@@ -252,29 +236,28 @@ class HouseholdControllerIntegrationTest {
                         .content(objectMapper.writeValueAsString(new AddHouseholdMemberRequest(
                                 memberId, LocalDate.of(2026, 11, 11)))))
                 .andExpect(status().isUnauthorized());
-        UserAccount manager = accounts.findWithRolesByUsername("residency_manager")
-                .orElseThrow();
-        manager.setStatus(AccountStatus.PENDING_VERIFICATION);
-        manager = accounts.saveAndFlush(manager);
+
+        String pendingToken = fixtures.createPendingAccountToken();
         mvc.perform(get("/api/v1/households/{id}", householdId)
-                        .header("Authorization", "Bearer " + managerToken))
+                        .header("Authorization", "Bearer " + pendingToken))
                 .andExpect(status().isForbidden());
-        addMember(householdId, memberId, LocalDate.of(2026, 11, 11), managerToken)
+        addMember(householdId, memberId, LocalDate.of(2026, 11, 11), pendingToken)
                 .andExpect(status().isForbidden());
-        manager.setStatus(AccountStatus.DISABLED);
-        accounts.saveAndFlush(manager);
+
+        var secondManager = fixtures.createActiveAccount("MANAGER", "mgr2");
+        fixtures.disableAccount(adminToken, secondManager.accountId());
         mvc.perform(get("/api/v1/households/{id}", householdId)
-                        .header("Authorization", "Bearer " + managerToken))
+                        .header("Authorization", "Bearer " + secondManager.token()))
                 .andExpect(status().isUnauthorized());
-        assertEquals(1, memberships.count());
+        assertEquals(1, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
     }
 
     @Test
     void missingResourcesAndOverlappingMemberReturnErrorsWithoutWriting() throws Exception {
         long householdId = createdHouseholdId("H-FIRST", headPersonId);
-        Long secondHeadId = persons.save(new Person("Second head")).getId();
+        Long secondHeadId = fixtures.createPerson(managerToken, "Second head");
         long secondHouseholdId = createdHouseholdId("H-SECOND", secondHeadId);
-        Long memberId = persons.save(new Person("Shared member")).getId();
+        Long memberId = fixtures.createPerson(managerToken, "Shared member");
 
         mvc.perform(get("/api/v1/households/{id}", Long.MAX_VALUE)
                         .header("Authorization", "Bearer " + managerToken))
@@ -295,13 +278,14 @@ class HouseholdControllerIntegrationTest {
         addMember(secondHouseholdId, memberId, LocalDate.of(2100, 1, 1), managerToken)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode", is("PERSON_MEMBERSHIP_OVERLAP")));
-        assertEquals(3, memberships.count());
+        assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
+        assertEquals(1, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(secondHouseholdId).size());
     }
 
     @Test
     void validatesMembershipBodyAndPageBounds() throws Exception {
         long householdId = createdHouseholdId("H-VALIDATION", headPersonId);
-        Long memberId = persons.save(new Person("Boundary member")).getId();
+        Long memberId = fixtures.createPerson(managerToken, "Boundary member");
         mvc.perform(get("/api/v1/households/{id}/memberships", householdId)
                         .param("page", "-1")
                         .header("Authorization", "Bearer " + managerToken))
@@ -323,13 +307,13 @@ class HouseholdControllerIntegrationTest {
                 .andExpect(jsonPath("$.errorCode", is("MEMBER_BEFORE_HEAD")));
         addMember(householdId, memberId, LocalDate.of(2026, 11, 11), managerToken)
                 .andExpect(status().isCreated());
-        assertEquals(2, memberships.count());
+        assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
     }
 
     @Test
     void memberCanLeaveOnPastOrFutureDateAndHistoryIsPreserved() throws Exception {
         long householdId = createdHouseholdId("H-LEAVE", headPersonId, LocalDate.of(2020, 1, 1));
-        Long memberPersonId = persons.save(new Person("Leaving member")).getId();
+        Long memberPersonId = fixtures.createPerson(managerToken, "Leaving member");
         MvcResult added = addMember(householdId, memberPersonId,
                 LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
         long membershipId = objectMapper.readTree(added.getResponse().getContentAsString())
@@ -344,11 +328,11 @@ class HouseholdControllerIntegrationTest {
         leave(householdId, membershipId, LocalDate.of(2022, 1, 1), managerToken)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode", is("MEMBERSHIP_ALREADY_ENDED")));
-        assertEquals(2, memberships.count());
+        assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
         assertEquals(LocalDate.of(2100, 1, 1), memberships.findById(membershipId).orElseThrow().getValidTo());
         assertNotNull(memberships.findById(membershipId).orElseThrow().getEndedByAccountId());
 
-        Long anotherPersonId = persons.save(new Person("Past leaver")).getId();
+        Long anotherPersonId = fixtures.createPerson(managerToken, "Past leaver");
         MvcResult another = addMember(householdId, anotherPersonId,
                 LocalDate.of(2021, 2, 1), managerToken).andExpect(status().isCreated()).andReturn();
         long anotherMembershipId = objectMapper.readTree(another.getResponse().getContentAsString())
@@ -361,7 +345,7 @@ class HouseholdControllerIntegrationTest {
     @Test
     void headTransferKeepsBothRoleHistoriesAndFutureTransferKeepsCurrentHead() throws Exception {
         long householdId = createdHouseholdId("H-TRANSFER", headPersonId, LocalDate.of(2020, 1, 1));
-        Long nextHeadId = persons.save(new Person("Next head")).getId();
+        Long nextHeadId = fixtures.createPerson(managerToken, "Next head");
         MvcResult added = addMember(householdId, nextHeadId,
                 LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
         long memberMembershipId = objectMapper.readTree(added.getResponse().getContentAsString())
@@ -378,15 +362,15 @@ class HouseholdControllerIntegrationTest {
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.headPersonId", is(headPersonId.intValue())));
-        assertEquals(4, memberships.count());
+        assertEquals(4, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
         assertEquals(2, memberships.findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(
-                householdId, com.project.bluemoon.residency.entity.MemberRole.HEAD).size());
+                householdId, MemberRole.HEAD).size());
         assertEquals(LocalDate.of(2100, 1, 1),
                 memberships.findById(memberMembershipId).orElseThrow().getValidTo());
-        Long laterMemberId = persons.save(new Person("Member before scheduled transfer")).getId();
+        Long laterMemberId = fixtures.createPerson(managerToken, "Member before scheduled transfer");
         addMember(householdId, laterMemberId, LocalDate.of(2022, 1, 1), managerToken)
                 .andExpect(status().isCreated());
-        close(householdId, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), managerToken)
+        close(householdId, fixtures.today(), managerToken)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode", is("CLOSE_CONFLICTS_HISTORY")));
         mvc.perform(get("/api/v1/households/{id}/memberships", householdId)
@@ -398,10 +382,10 @@ class HouseholdControllerIntegrationTest {
     @Test
     void closesHouseholdAtomicallyAndRejectsHistoryConflicts() throws Exception {
         long householdId = createdHouseholdId("H-CLOSE", headPersonId, LocalDate.of(2020, 1, 1));
-        Long memberPersonId = persons.save(new Person("Member to close")).getId();
+        Long memberPersonId = fixtures.createPerson(managerToken, "Member to close");
         addMember(householdId, memberPersonId, LocalDate.of(2021, 1, 1), managerToken)
                 .andExpect(status().isCreated());
-        LocalDate today = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        LocalDate today = fixtures.today();
         close(householdId, today.plusDays(1), managerToken)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode", is("INVALID_CLOSE_DATE")));
@@ -430,7 +414,7 @@ class HouseholdControllerIntegrationTest {
                 .andExpect(jsonPath("$.errorCode", is("MEMBERSHIP_NOT_MEMBER")));
         leave(householdId, Long.MAX_VALUE, LocalDate.of(2027, 1, 1), managerToken)
                 .andExpect(status().isNotFound());
-        close(householdId, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), userToken)
+        close(householdId, fixtures.today(), userToken)
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/v1/households/{id}/close", householdId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -454,7 +438,7 @@ class HouseholdControllerIntegrationTest {
     void cancelsFutureLeaveAndKeepsWhoScheduledAndCancelledIt() throws Exception {
         long householdId = createdHouseholdId("H-CANCEL-LEAVE", headPersonId,
                 LocalDate.of(2020, 1, 1));
-        Long personId = persons.save(new Person("Scheduled leaver")).getId();
+        Long personId = fixtures.createPerson(managerToken, "Scheduled leaver");
         MvcResult added = addMember(householdId, personId,
                 LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
         long memberId = objectMapper.readTree(added.getResponse().getContentAsString())
@@ -470,8 +454,8 @@ class HouseholdControllerIntegrationTest {
                 .andExpect(jsonPath("$.cancelledByAccountId", notNullValue()))
                 .andExpect(jsonPath("$.cancelledAt", notNullValue()));
         var reopened = memberships.findById(memberId).orElseThrow();
-        assertEquals(null, reopened.getValidTo());
-        assertEquals(null, reopened.getEndedAt());
+        assertNull(reopened.getValidTo());
+        assertNull(reopened.getEndedAt());
         mvc.perform(get("/api/v1/households/{id}/changes", householdId)
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
@@ -480,7 +464,7 @@ class HouseholdControllerIntegrationTest {
         cancelLeave(householdId, memberId, managerToken)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode", is("CANCELLATION_NOT_SCHEDULED")));
-        close(householdId, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), managerToken)
+        close(householdId, fixtures.today(), managerToken)
                 .andExpect(status().isOk());
     }
 
@@ -488,7 +472,7 @@ class HouseholdControllerIntegrationTest {
     void cancelsFutureTransferOnlyAfterDependentLeaveIsCancelled() throws Exception {
         long householdId = createdHouseholdId("H-CANCEL-TRANSFER", headPersonId,
                 LocalDate.of(2020, 1, 1));
-        Long nextHead = persons.save(new Person("Scheduled head")).getId();
+        Long nextHead = fixtures.createPerson(managerToken, "Scheduled head");
         MvcResult added = addMember(householdId, nextHead,
                 LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
         long memberId = objectMapper.readTree(added.getResponse().getContentAsString())
@@ -499,13 +483,11 @@ class HouseholdControllerIntegrationTest {
         long changeId = objectMapper.readTree(scheduledTransfer.getResponse().getContentAsString())
                 .path("changeId").asLong();
         var scheduled = memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId);
-        long promotedId = scheduled.stream().filter(m -> m.getRole()
-                == com.project.bluemoon.residency.entity.MemberRole.HEAD
-                && m.getValidFrom().equals(LocalDate.of(2100, 1, 1)))
+        long promotedId = scheduled.stream().filter(m -> m.getRole() == MemberRole.HEAD
+                        && m.getValidFrom().equals(LocalDate.of(2100, 1, 1)))
                 .findFirst().orElseThrow().getId();
-        long demotedId = scheduled.stream().filter(m -> m.getRole()
-                == com.project.bluemoon.residency.entity.MemberRole.MEMBER
-                && m.getPersonId().equals(headPersonId))
+        long demotedId = scheduled.stream().filter(m -> m.getRole() == MemberRole.MEMBER
+                        && m.getPersonId().equals(headPersonId))
                 .findFirst().orElseThrow().getId();
         leave(householdId, demotedId, LocalDate.of(2101, 1, 1), managerToken)
                 .andExpect(status().isOk());
@@ -519,7 +501,7 @@ class HouseholdControllerIntegrationTest {
                 .andExpect(jsonPath("$.changeId", is((int) changeId)))
                 .andExpect(jsonPath("$.cancelledAt", notNullValue()));
         assertEquals(2, memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId).size());
-        assertEquals(null, memberships.findById(promotedId).orElse(null));
+        assertNull(memberships.findById(promotedId).orElse(null));
         mvc.perform(get("/api/v1/households/{id}", householdId)
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
@@ -534,24 +516,25 @@ class HouseholdControllerIntegrationTest {
     void headTransferCancellationRejectsAnotherHouseholdAndLeaveChange() throws Exception {
         long first = createdHouseholdId("H-CHANGE-FIRST", headPersonId,
                 LocalDate.of(2020, 1, 1));
-        long secondHead = persons.save(new Person("Other household head")).getId();
+        long secondHead = fixtures.createPerson(managerToken, "Other household head");
         long second = createdHouseholdId("H-CHANGE-SECOND", secondHead,
                 LocalDate.of(2020, 1, 1));
-        long memberPerson = persons.save(new Person("Scheduled leaver")).getId();
+        long memberPerson = fixtures.createPerson(managerToken, "Scheduled leaver");
         MvcResult added = addMember(first, memberPerson, LocalDate.of(2021, 1, 1), managerToken)
                 .andExpect(status().isCreated()).andReturn();
         long membershipId = objectMapper.readTree(added.getResponse().getContentAsString())
                 .path("membershipId").asLong();
         leave(first, membershipId, LocalDate.of(2100, 1, 1), managerToken)
                 .andExpect(status().isOk());
-        long leaveChangeId = changes.findAll().getFirst().getId();
+        long leaveChangeId = changes.findByHousehold_Id(first, Pageable.unpaged())
+                .getContent().getFirst().getId();
 
         cancelTransfer(second, leaveChangeId, managerToken)
                 .andExpect(status().isNotFound());
         cancelTransfer(first, leaveChangeId, managerToken)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode", is("CANCELLATION_NOT_SCHEDULED")));
-        assertEquals(null, changes.findById(leaveChangeId).orElseThrow().getCancelledAt());
+        assertNull(changes.findById(leaveChangeId).orElseThrow().getCancelledAt());
     }
 
     @Test
@@ -559,7 +542,7 @@ class HouseholdControllerIntegrationTest {
             throws Exception {
         long first = createdHouseholdId("H-CANCEL-BOUND-A", headPersonId,
                 LocalDate.of(2020, 1, 1));
-        Long leaver = persons.save(new Person("Past leaver")).getId();
+        Long leaver = fixtures.createPerson(managerToken, "Past leaver");
         MvcResult added = addMember(first, leaver,
                 LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
         long memberId = objectMapper.readTree(added.getResponse().getContentAsString())
@@ -567,12 +550,15 @@ class HouseholdControllerIntegrationTest {
         leave(first, memberId, LocalDate.of(2022, 1, 1), managerToken).andExpect(status().isOk());
         cancelLeave(first, memberId, managerToken)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.errorCode", is("CANCELLATION_ALREADY_EFFECTIVE")));
+                .andExpect(jsonPath("$.code", is("CANCELLATION_ALREADY_EFFECTIVE")))
+                .andExpect(jsonPath("$.errorCode", is("CANCELLATION_ALREADY_EFFECTIVE")))
+                .andExpect(jsonPath("$.detail",
+                        is("Only scheduled changes with a future effective date can be cancelled")));
 
-        Long secondHead = persons.save(new Person("Other head")).getId();
+        Long secondHead = fixtures.createPerson(managerToken, "Other head");
         long second = createdHouseholdId("H-CANCEL-BOUND-B", secondHead,
                 LocalDate.of(2020, 1, 1));
-        Long futureLeaver = persons.save(new Person("Future leaver")).getId();
+        Long futureLeaver = fixtures.createPerson(managerToken, "Future leaver");
         MvcResult futureAdded = addMember(first, futureLeaver,
                 LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
         long futureMemberId = objectMapper.readTree(futureAdded.getResponse().getContentAsString())
@@ -582,14 +568,24 @@ class HouseholdControllerIntegrationTest {
                 .andExpect(status().isCreated());
         cancelLeave(first, futureMemberId, managerToken)
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.errorCode", is("CANCELLATION_CONFLICTS_MEMBERSHIP")));
+                .andExpect(jsonPath("$.code", is("CANCELLATION_CONFLICTS_MEMBERSHIP")))
+                .andExpect(jsonPath("$.errorCode", is("CANCELLATION_CONFLICTS_MEMBERSHIP")))
+                .andExpect(jsonPath("$.detail",
+                        is("Person already has another membership overlapping the restored period")));
+
+        mvc.perform(post("/api/v1/households/{id}/memberships/{mid}/leave/cancel",
+                        "not-a-number", futureMemberId)
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code", is("TYPE_MISMATCH")))
+                .andExpect(jsonPath("$.errorCode", is("TYPE_MISMATCH")));
     }
 
     @Test
     void chainedFutureHeadTransfersMustBeCancelledInReverseOrder() throws Exception {
         long householdId = createdHouseholdId("H-CHAIN", headPersonId,
                 LocalDate.of(2020, 1, 1));
-        Long nextHead = persons.save(new Person("Chain next head")).getId();
+        Long nextHead = fixtures.createPerson(managerToken, "Chain next head");
         MvcResult added = addMember(householdId, nextHead,
                 LocalDate.of(2021, 1, 1), managerToken).andExpect(status().isCreated()).andReturn();
         long nextHeadMemberId = objectMapper.readTree(added.getResponse().getContentAsString())
@@ -600,9 +596,8 @@ class HouseholdControllerIntegrationTest {
         long firstChangeId = objectMapper.readTree(firstTransfer.getResponse().getContentAsString())
                 .path("changeId").asLong();
         var firstSchedule = memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId);
-        long firstDemotedId = firstSchedule.stream().filter(m -> m.getRole()
-                == com.project.bluemoon.residency.entity.MemberRole.MEMBER
-                && m.getPersonId().equals(headPersonId))
+        long firstDemotedId = firstSchedule.stream().filter(m -> m.getRole() == MemberRole.MEMBER
+                        && m.getPersonId().equals(headPersonId))
                 .findFirst().orElseThrow().getId();
         MvcResult secondTransfer = transfer(householdId, firstDemotedId,
                 LocalDate.of(2101, 1, 1), managerToken)
@@ -622,12 +617,12 @@ class HouseholdControllerIntegrationTest {
     @Test
     void searchesHouseholdsSavesRelationshipToHeadAndGrantsAccountantReadOnlyAccess() throws Exception {
         long activeId = createdHouseholdId("H-ALPHA-1", headPersonId, LocalDate.of(2020, 1, 1));
-        Long secondHeadId = persons.save(new Person("Second Head")).getId();
+        Long secondHeadId = fixtures.createPerson(managerToken, "Second Head");
         long closedId = createdHouseholdId("H-BETA-2", secondHeadId, LocalDate.of(2020, 1, 1));
-        close(closedId, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), managerToken)
+        close(closedId, fixtures.today(), managerToken)
                 .andExpect(status().isOk());
 
-        Long spouseId = persons.save(new Person("Spouse Member")).getId();
+        Long spouseId = fixtures.createPerson(managerToken, "Spouse Member");
         mvc.perform(post("/api/v1/households/{id}/memberships", activeId)
                         .header("Authorization", "Bearer " + managerToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -677,57 +672,109 @@ class HouseholdControllerIntegrationTest {
                         .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isForbidden());
 
-        Long thirdHeadId = persons.save(new Person("Third Head")).getId();
+        Long thirdHeadId = fixtures.createPerson(managerToken, "Third Head");
         mvc.perform(post("/api/v1/households")
                         .header("Authorization", "Bearer " + accountantToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(request("H-FORBID", thirdHeadId)))
                 .andExpect(status().isForbidden());
 
-        Long extraMemberId = persons.save(new Person("Extra Member")).getId();
+        Long extraMemberId = fixtures.createPerson(managerToken, "Extra Member");
         addMember(activeId, extraMemberId, LocalDate.of(2022, 1, 1), accountantToken)
                 .andExpect(status().isForbidden());
-        close(activeId, LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")), accountantToken)
+        close(activeId, fixtures.today(), accountantToken)
                 .andExpect(status().isForbidden());
     }
 
-    private org.springframework.test.web.servlet.ResultActions cancelLeave(
+    @Test
+    void searchesHouseholdsEscapingLikeSpecialCharsAndBatchesHeadQueries() throws Exception {
+        createdHouseholdId("ESC_1%A", headPersonId, LocalDate.of(2020, 1, 1));
+        createdHouseholdId("ESC-11A", fixtures.createPerson(managerToken, "Wildcard decoy 1"),
+                LocalDate.of(2020, 1, 1));
+        createdHouseholdId("ESC\\SLASH", fixtures.createPerson(managerToken, "Slash match"),
+                LocalDate.of(2020, 1, 1));
+        createdHouseholdId("ESCXSLASH", fixtures.createPerson(managerToken, "Slash decoy"),
+                LocalDate.of(2020, 1, 1));
+
+        mvc.perform(get("/api/v1/households")
+                        .param("householdCode", "_1%")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.items[0].householdCode", is("ESC_1%A")));
+
+        mvc.perform(get("/api/v1/households")
+                        .param("householdCode", "\\slash")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.items[0].householdCode", is("ESC\\SLASH")));
+
+        for (int i = 1; i <= 12; i++) {
+            Long batchHead = fixtures.createPerson(managerToken, "Batch head " + i);
+            createdHouseholdId("BATCH-" + i, batchHead, LocalDate.of(2021, 1, 1));
+        }
+
+        Statistics stats = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        boolean previouslyEnabled = stats.isStatisticsEnabled();
+        stats.setStatisticsEnabled(true);
+        stats.clear();
+        try {
+            mvc.perform(get("/api/v1/households")
+                            .param("householdCode", "BATCH-")
+                            .param("status", "ACTIVE")
+                            .param("size", "20")
+                            .header("Authorization", "Bearer " + managerToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements", is(12)))
+                    .andExpect(jsonPath("$.items[0].headPersonId", notNullValue()))
+                    .andExpect(jsonPath("$.items[11].headPersonId", notNullValue()));
+            long statementCount = stats.getPrepareStatementCount();
+            assertTrue(statementCount <= 5,
+                    "Expected constant query count (auth + page + batch head lookup) for 12 ACTIVE households, got "
+                            + statementCount);
+        } finally {
+            stats.setStatisticsEnabled(previouslyEnabled);
+        }
+    }
+
+    private ResultActions cancelLeave(
             long householdId, long membershipId, String accessToken) throws Exception {
         return mvc.perform(post("/api/v1/households/{id}/memberships/{mid}/leave/cancel",
                         householdId, membershipId)
                 .header("Authorization", "Bearer " + accessToken));
     }
 
-    private org.springframework.test.web.servlet.ResultActions cancelTransfer(
+    private ResultActions cancelTransfer(
             long householdId, long changeId, String accessToken) throws Exception {
         return mvc.perform(post("/api/v1/households/{id}/changes/{cid}/cancel",
                         householdId, changeId)
                 .header("Authorization", "Bearer " + accessToken));
     }
 
-    private org.springframework.test.web.servlet.ResultActions leave(
+    private ResultActions leave(
             long householdId, long membershipId, LocalDate on, String accessToken) throws Exception {
         return mvc.perform(post("/api/v1/households/{id}/memberships/{mid}/leave",
                         householdId, membershipId)
                 .header("Authorization", "Bearer " + accessToken)
-                .contentType(MediaType.APPLICATION_JSON)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new LeaveHouseholdMemberRequest(on))));
     }
 
-    private org.springframework.test.web.servlet.ResultActions transfer(
+    private ResultActions transfer(
             long householdId, long membershipId, LocalDate on, String accessToken) throws Exception {
         return mvc.perform(post("/api/v1/households/{id}/head-transfers", householdId)
                 .header("Authorization", "Bearer " + accessToken)
-                .contentType(MediaType.APPLICATION_JSON)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(
                         new TransferHouseholdHeadRequest(membershipId, on))));
     }
 
-    private org.springframework.test.web.servlet.ResultActions close(
+    private ResultActions close(
             long householdId, LocalDate on, String accessToken) throws Exception {
         return mvc.perform(post("/api/v1/households/{id}/close", householdId)
                 .header("Authorization", "Bearer " + accessToken)
-                .contentType(MediaType.APPLICATION_JSON)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new CloseHouseholdRequest(on))));
     }
 
@@ -739,29 +786,39 @@ class HouseholdControllerIntegrationTest {
             throws Exception {
         MvcResult result = create(code, personId, validFrom)
                 .andExpect(status().isCreated()).andReturn();
-        return objectMapper.readTree(result.getResponse().getContentAsString())
-                .path("householdId").asLong();
+        return householdIdOf(result);
     }
 
-    private org.springframework.test.web.servlet.ResultActions addMember(
+    private long householdIdOf(MvcResult result) throws Exception {
+        long householdId = objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("householdId").asLong();
+        fixtures.trackHousehold(householdId);
+        return householdId;
+    }
+
+    private long householdsCreatedByTestCount() {
+        return households.findByCreatedByAccountIdIn(List.of(managerAccountId)).size();
+    }
+
+    private ResultActions addMember(
             long householdId, Long personId, LocalDate validFrom, String accessToken)
             throws Exception {
         return mvc.perform(post("/api/v1/households/{id}/memberships", householdId)
                 .header("Authorization", "Bearer " + accessToken)
-                .contentType(MediaType.APPLICATION_JSON)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(
                         new AddHouseholdMemberRequest(personId, validFrom))));
     }
 
-    private org.springframework.test.web.servlet.ResultActions create(String code, Long personId) throws Exception {
+    private ResultActions create(String code, Long personId) throws Exception {
         return create(code, personId, LocalDate.of(2026, 11, 11));
     }
 
-    private org.springframework.test.web.servlet.ResultActions create(
+    private ResultActions create(
             String code, Long personId, LocalDate validFrom) throws Exception {
         return mvc.perform(post("/api/v1/households")
                 .header("Authorization", "Bearer " + managerToken)
-                .contentType(MediaType.APPLICATION_JSON)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                 .content(request(code, personId, validFrom)));
     }
 
@@ -772,20 +829,5 @@ class HouseholdControllerIntegrationTest {
     private String request(String code, Long personId, LocalDate validFrom) throws Exception {
         return objectMapper.writeValueAsString(
                 new CreateHouseholdRequest(code, personId, validFrom));
-    }
-
-    private String login(String username) throws Exception {
-        MvcResult result = mvc.perform(post("/api/v1/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new LoginRequest(username, "password"))))
-                .andExpect(status().isOk())
-                .andReturn();
-        return objectMapper.readTree(result.getResponse().getContentAsString())
-                .get("accessToken").asText();
-    }
-
-    private AppRole findOrCreateRole(RoleCode code, String name) {
-        return roles.findByRoleCode(code)
-                .orElseGet(() -> roles.save(new AppRole(code, name)));
     }
 }

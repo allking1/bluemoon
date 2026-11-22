@@ -28,6 +28,8 @@ import com.project.bluemoon.shared.time.TimeConstants;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -37,10 +39,16 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class HouseholdOccupancyService {
+    private static final Logger log = LoggerFactory.getLogger(HouseholdOccupancyService.class);
+    private static final String OCCUPANCY_ACTIVE_HOUSEHOLD_CONSTRAINT = "uq_occupancy_active_household";
+    private static final String OCCUPANCY_ACTIVE_UNIT_CONSTRAINT = "uq_occupancy_active_unit";
+
     private final HouseholdRepository households;
     private final HouseholdMembershipRepository memberships;
     private final HouseholdOccupancyRepository occupancies;
     private final HouseholdOccupancyChangeRepository changes;
+    private final ResidencyLockCoordinator lockCoordinator;
+    private final ResidencyDeadlockRetryExecutor writeExecutor;
     private final UnitLookup unitLookup;
     private final CurrentAccount currentAccount;
     private final Clock clock;
@@ -49,6 +57,8 @@ public class HouseholdOccupancyService {
                                      HouseholdMembershipRepository memberships,
                                      HouseholdOccupancyRepository occupancies,
                                      HouseholdOccupancyChangeRepository changes,
+                                     ResidencyLockCoordinator lockCoordinator,
+                                     ResidencyDeadlockRetryExecutor writeExecutor,
                                      UnitLookup unitLookup,
                                      CurrentAccount currentAccount,
                                      Clock clock) {
@@ -56,22 +66,28 @@ public class HouseholdOccupancyService {
         this.memberships = memberships;
         this.occupancies = occupancies;
         this.changes = changes;
+        this.lockCoordinator = lockCoordinator;
+        this.writeExecutor = writeExecutor;
         this.unitLookup = unitLookup;
         this.currentAccount = currentAccount;
         this.clock = clock;
     }
 
-    @Transactional
     public OccupancyResponse moveIn(long householdId, MoveInRequest request) {
+        return writeExecutor.executeReadCommitted(() -> moveInInTx(householdId, request));
+    }
+
+    private OccupancyResponse moveInInTx(long householdId, MoveInRequest request) {
         long actorId = currentAccount.requireActiveManager();
         Household household = activeHouseholdForUpdate(householdId);
         UnitSummary unit = eligibleUnitForRead(request.unitId());
+        lockCoordinator.lockUnit(unit.id());
         requireAfterHeadStart(householdId, request.validFrom());
-        if (occupancies.householdOverlapsOpenEnd(householdId, request.validFrom())) {
+        if (!occupancies.findHouseholdOverlappingOpenEndIds(householdId, request.validFrom()).isEmpty()) {
             throw new ConflictException(
                     "HOUSEHOLD_OCCUPANCY_OVERLAP", "Household already has an overlapping occupancy period");
         }
-        if (occupancies.unitOverlapsOpenEnd(unit.id(), request.validFrom())) {
+        if (!occupancies.findUnitOverlappingOpenEndIds(unit.id(), request.validFrom()).isEmpty()) {
             throw new ConflictException(
                     "UNIT_OCCUPANCY_OVERLAP", "Unit already has an overlapping occupancy period");
         }
@@ -91,8 +107,11 @@ public class HouseholdOccupancyService {
         }
     }
 
-    @Transactional
     public OccupancyResponse transfer(long householdId, TransferOccupancyRequest request) {
+        return writeExecutor.executeReadCommitted(() -> transferInTx(householdId, request));
+    }
+
+    private OccupancyResponse transferInTx(long householdId, TransferOccupancyRequest request) {
         long actorId = currentAccount.requireActiveManager();
         Household household = activeHouseholdForUpdate(householdId);
         HouseholdOccupancy source = occupancies.findByHousehold_IdAndValidToIsNull(householdId)
@@ -107,7 +126,8 @@ public class HouseholdOccupancyService {
             throw new ConflictException("SAME_UNIT", "Target unit must differ from current unit");
         }
         UnitSummary targetUnit = eligibleUnitForRead(request.unitId());
-        if (occupancies.unitOverlapsOpenEnd(targetUnit.id(), on)) {
+        lockCoordinator.lockUnit(targetUnit.id());
+        if (!occupancies.findUnitOverlappingOpenEndIds(targetUnit.id(), on).isEmpty()) {
             throw new ConflictException(
                     "UNIT_OCCUPANCY_OVERLAP", "Target unit already has an overlapping occupancy period");
         }
@@ -182,8 +202,11 @@ public class HouseholdOccupancyService {
         return PageResponse.from(result, this::toChangeResponse);
     }
 
-    @Transactional
     public OccupancyChangeResponse cancel(long householdId, long changeId) {
+        return writeExecutor.executeReadCommitted(() -> cancelInTx(householdId, changeId));
+    }
+
+    private OccupancyChangeResponse cancelInTx(long householdId, long changeId) {
         long actorId = currentAccount.requireActiveManager();
         activeHouseholdForUpdate(householdId);
         HouseholdOccupancyChange change = changes.findByIdAndHousehold_Id(changeId, householdId)
@@ -219,27 +242,35 @@ public class HouseholdOccupancyService {
         HouseholdOccupancy source = findOccupancy(householdId, change.getSourceOccupancyId());
         requireUnchangedTarget(target, change);
         requireEndedByChange(source, change);
+        lockCoordinator.lockUnit(source.getUnitId());
         occupancies.delete(target);
         occupancies.flush();
         requireNoOverlapForReopen(source);
-        reopenWithOverlapGuard(source);
+        reopenWithOverlapGuard(householdId, source);
     }
 
     private void cancelLeave(long householdId, HouseholdOccupancyChange change) {
         HouseholdOccupancy source = findOccupancy(householdId, change.getSourceOccupancyId());
         requireEndedByChange(source, change);
+        lockCoordinator.lockUnit(source.getUnitId());
         requireNoOverlapForReopen(source);
-        reopenWithOverlapGuard(source);
+        reopenWithOverlapGuard(householdId, source);
     }
 
-    private void reopenWithOverlapGuard(HouseholdOccupancy source) {
+    private void reopenWithOverlapGuard(long householdId, HouseholdOccupancy source) {
         try {
             source.reopen();
             occupancies.flush();
         } catch (DataIntegrityViolationException ex) {
-            throw new ConflictException(
-                    "OCCUPANCY_OVERLAP",
-                    "Cannot restore occupancy because it overlaps an existing occupancy period");
+            if (ResidencyConstraintMatcher.isUniqueConstraintViolation(
+                    ex, OCCUPANCY_ACTIVE_HOUSEHOLD_CONSTRAINT, OCCUPANCY_ACTIVE_UNIT_CONSTRAINT)) {
+                throw new ConflictException(
+                        "OCCUPANCY_OVERLAP",
+                        "Cannot restore occupancy because it overlaps an existing occupancy period");
+            }
+            log.warn("Failed to reopen occupancy {} for household {} due to integrity constraint",
+                    source.getId(), householdId, ex);
+            throw ex;
         }
     }
 
@@ -259,10 +290,10 @@ public class HouseholdOccupancyService {
     }
 
     private void requireNoOverlapForReopen(HouseholdOccupancy source) {
-        if (occupancies.householdOverlapsOpenEndExcept(source.getHousehold().getId(),
-                source.getId(), source.getValidFrom())
-                || occupancies.unitOverlapsOpenEndExcept(source.getUnitId(),
-                source.getId(), source.getValidFrom())) {
+        if (!occupancies.findHouseholdOverlappingOpenEndExceptIds(source.getHousehold().getId(),
+                source.getId(), source.getValidFrom()).isEmpty()
+                || !occupancies.findUnitOverlappingOpenEndExceptIds(source.getUnitId(),
+                source.getId(), source.getValidFrom()).isEmpty()) {
             throw new ConflictException(
                     "OCCUPANCY_OVERLAP",
                     "Cannot restore occupancy because it overlaps an existing occupancy period");

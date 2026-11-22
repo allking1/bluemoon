@@ -2,6 +2,8 @@ package com.project.bluemoon.residency.repository;
 
 import com.project.bluemoon.residency.entity.HouseholdOccupancy;
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -12,6 +14,7 @@ import org.springframework.data.repository.query.Param;
 public interface HouseholdOccupancyRepository extends JpaRepository<HouseholdOccupancy, Long> {
     Optional<HouseholdOccupancy> findByHousehold_IdAndValidToIsNull(Long householdId);
     Optional<HouseholdOccupancy> findByIdAndHousehold_Id(Long id, Long householdId);
+    List<HouseholdOccupancy> findByHousehold_IdIn(Collection<Long> householdIds);
 
     @Query("""
             select o from HouseholdOccupancy o
@@ -30,39 +33,39 @@ public interface HouseholdOccupancyRepository extends JpaRepository<HouseholdOcc
                                           @Param("on") LocalDate on, Pageable pageable);
 
     @Query("""
-            select (count(o) > 0) from HouseholdOccupancy o
+            select o.id from HouseholdOccupancy o
             where o.household.id = :householdId
               and (o.validTo is null or o.validTo > :fromDate)
             """)
-    boolean householdOverlapsOpenEnd(@Param("householdId") long householdId,
-                                      @Param("fromDate") LocalDate fromDate);
+    List<Long> findHouseholdOverlappingOpenEndIds(@Param("householdId") long householdId,
+                                                  @Param("fromDate") LocalDate fromDate);
 
     @Query("""
-            select (count(o) > 0) from HouseholdOccupancy o
+            select o.id from HouseholdOccupancy o
             where o.unitId = :unitId
               and o.id <> :excludedId
               and (o.validTo is null or o.validTo > :fromDate)
             """)
-    boolean unitOverlapsOpenEndExcept(@Param("unitId") long unitId,
-                                       @Param("excludedId") long excludedId,
-                                       @Param("fromDate") LocalDate fromDate);
+    List<Long> findUnitOverlappingOpenEndExceptIds(@Param("unitId") long unitId,
+                                                   @Param("excludedId") long excludedId,
+                                                   @Param("fromDate") LocalDate fromDate);
 
     @Query("""
-            select (count(o) > 0) from HouseholdOccupancy o
+            select o.id from HouseholdOccupancy o
             where o.unitId = :unitId
               and (o.validTo is null or o.validTo > :fromDate)
             """)
-    boolean unitOverlapsOpenEnd(@Param("unitId") long unitId,
-                                 @Param("fromDate") LocalDate fromDate);
+    List<Long> findUnitOverlappingOpenEndIds(@Param("unitId") long unitId,
+                                             @Param("fromDate") LocalDate fromDate);
 
     @Query("""
-            select (count(o) > 0) from HouseholdOccupancy o
+            select o.id from HouseholdOccupancy o
             where o.household.id = :householdId and o.id <> :excludedId
               and (o.validTo is null or o.validTo > :fromDate)
             """)
-    boolean householdOverlapsOpenEndExcept(@Param("householdId") long householdId,
-                                            @Param("excludedId") long excludedId,
-                                            @Param("fromDate") LocalDate fromDate);
+    List<Long> findHouseholdOverlappingOpenEndExceptIds(@Param("householdId") long householdId,
+                                                        @Param("excludedId") long excludedId,
+                                                        @Param("fromDate") LocalDate fromDate);
 
     @Query("""
             select (count(o) > 0) from HouseholdOccupancy o
