@@ -1,6 +1,6 @@
 # Kiến trúc backend
 
-**Trạng thái:** BASELINE kỹ thuật v0.2; chi tiết schema/contract còn refine theo [domain.md](domain.md). Đã có khung thư mục, chưa có lớp nghiệp vụ. Xem [sơ đồ package](../src/main/java/com/project/bluemoon/README.md).
+**Trạng thái:** BASELINE kỹ thuật v0.2; chi tiết schema/contract còn refine theo [domain.md](domain.md). Đã có code cho `identity`, `property`, `residency` trên nhánh tích hợp `residency` (chưa merge vào `main`). Xem [sơ đồ package](../src/main/java/com/project/bluemoon/README.md).
 
 ## 1. Các quyết định nền
 
@@ -25,11 +25,13 @@ HTTP Client
 src/main/java/com/project/bluemoon/
   BluemoonApplication.java
   config/
-  security/                   # tích hợp Spring Security, current actor
+  security/                   # tích hợp Spring Security, CurrentAccount (kiểm tra ACTIVE + role)
   shared/
+    api/                      # PageResponse<T> và helper phân trang
     exception/                # ProblemDetail/advice, mã lỗi dùng chung thực sự
     time/                     # Clock/zone configuration khi cần
   identity/
+    api/                      # phần công khai cho module khác (xem mục 3.1)
     controller/
     service/
     repository/
@@ -45,8 +47,8 @@ src/main/java/com/project/bluemoon/
   reporting/
 
 src/main/resources/
-  application.properties
-  db/migration/               # chỉ tạo khi triển khai Flyway
+  application.yaml
+  db/migration/               # Flyway, nguồn schema duy nhất
 
 src/test/java/com/project/bluemoon/
   identity/                   # phản chiếu module đang kiểm thử
@@ -54,7 +56,7 @@ src/test/java/com/project/bluemoon/
 src/test/resources/           # fixture/config cho môi trường test
 ```
 
-Theo yêu cầu chuẩn bị khung cho nhóm, bảy module đã có `controller`, `service`, `repository`, `entity`, `dto/request`, `dto/response`; thư mục rỗng được giữ bằng `.gitkeep`. Chưa tạo class/CRUD hoặc `mapper`. Phần migration và cây test trong sơ đồ là cấu trúc đích. Schema/ERD được viết cùng thiết kế chức năng trong `docs/`; SQL thực thi chỉ có một nguồn tại `src/main/resources/db/migration/`, không tạo thư mục SQL song song ở root.
+Theo yêu cầu chuẩn bị khung cho nhóm, bảy module đã có `controller`, `service`, `repository`, `entity`, `dto/request`, `dto/response`; thư mục rỗng được giữ bằng `.gitkeep`. Thư mục `api/` của mỗi module và `shared/api/` là cấu trúc đích theo mục 3.1, chưa có trong code. Schema/ERD được viết cùng thiết kế chức năng trong `docs/`; SQL thực thi chỉ có một nguồn tại `src/main/resources/db/migration/`, không tạo thư mục SQL song song ở root.
 
 ## 3. Trách nhiệm và hướng phụ thuộc
 
@@ -81,6 +83,71 @@ Dependency liên module đề xuất:
 
 Person thuộc `identity` theo baseline tổ chức code; module khác tham chiếu hồ sơ chuẩn qua contract. Schema và nguồn bootstrap cần refine ở O-04, quyền endpoint ở O-01. Nếu reporting cần join liên bảng, tạo read-model repository chuyên biệt có phạm vi/owner rõ; SQL vẫn ở repository, không chuyển vào service/report DTO.
 
+### 3.1 Ranh giới module: tầng, package `api` và `shared`
+
+Mục này biến "dependency liên module" ở trên thành luật kiểm tra được. Mục đích: mỗi người sửa module của mình mà không phải sửa file của người khác, và không tạo phụ thuộc vòng khi thêm billing/collection.
+
+**Tầng và chiều import.** Chỉ được import module ở tầng **thấp hơn**. Không import lên trên, không import ngang tầng.
+
+| Tầng | Package | Được import |
+|---|---|---|
+| 0 | `shared` | Không import module nghiệp vụ nào |
+| 1 | `identity` + `security` (cùng người sở hữu, coi như một khối) | `shared` |
+| 2 | `property` | `shared`, `security.CurrentAccount`, `identity.api` |
+| 3 | `residency` | như tầng 2, thêm `property.api` |
+| 4 | `billing` | như tầng 2, thêm `property.api`, `residency.api` |
+| 5 | `contribution` | như tầng 2, thêm `residency.api`; không gọi `collection` |
+| 6 | `collection` | như tầng 2, thêm `billing.api`, `contribution.api` |
+| 7 | `reporting` | các tầng dưới qua `api` hoặc read-model repository riêng; không module nào import `reporting` |
+
+`config` chỉ chứa cấu hình kỹ thuật; module nghiệp vụ không import `config`.
+
+**Package `api` của mỗi module.** Đây là phần duy nhất module khác được dùng.
+
+```text
+property/
+  api/          # UnitLookup (service công khai), UnitSummary (record), UnitType, UnitStatus
+  controller/ service/ repository/ entity/ dto/   # nội bộ
+```
+
+- `api` chỉ chứa: service hoặc facade công khai, record DTO, enum mà module khác thật sự cần. Không chứa entity, repository hoặc logic HTTP.
+- Module khác **không được** import `entity`, `repository`, `dto` hoặc `service` nội bộ của module này. Không truyền entity qua ranh giới module, kể cả enum nằm trong package `entity`.
+- Hàm trong `api` trả record của chính `api`, không trả `ResponseDTO` của controller. Như vậy người sở hữu đổi contract HTTP mà không làm vỡ module khác.
+- Bảng DB vẫn được tham chiếu bằng FK giữa module (ví dụ `household_occupancy.unit_id -> unit`). Ranh giới này áp dụng cho code Java, không cấm FK.
+
+**Contract trước khi dùng.** Khi module A cần hàm mới của module B:
+
+1. Người làm A nhắn người sở hữu B: tên hàm, tham số, kết quả, lỗi, có khóa dòng hay không.
+2. Người sở hữu B thêm chữ ký và javadoc vào `B.api`, commit riêng (`feat(<B>): expose ... for <A>`).
+3. Sau đó hai bên làm tiếp. Người làm A không tự thêm hàm vào package của B.
+
+**`shared` và `security` dùng chung.** Danh sách đầy đủ; muốn thêm mục mới phải được nhóm đồng ý.
+
+| Thành phần | Vị trí | Module dùng thế nào |
+|---|---|---|
+| Exception có `code` | `shared/exception`: `BusinessException`, `ConflictException`, `ResourceNotFoundException` | Ném exception; không viết `@RestControllerAdvice` riêng |
+| Xử lý lỗi tập trung | `shared/exception/GlobalExceptionHandler` | Không thêm handler cho module |
+| Phân trang | `shared/api/PageResponse<T>` | Service trả `PageResponse`, không trả `Page` của Spring, không tạo record phân trang riêng |
+| Thời gian | `shared/time`: bean `Clock` (đã có, `TimeConfiguration`) và hằng múi giờ `Asia/Ho_Chi_Minh` (chưa có) | Inject `Clock`; không gọi `Instant.now()`/`LocalDate.now()` mà không truyền `Clock`; không tự khai báo `ZoneId` riêng |
+| Quyền | `security/CurrentAccount`: kiểm tra account ACTIVE + role, trả account id | Gọi trong service ở mọi API nghiệp vụ; không tự đọc `SecurityContextHolder`/`UserPrincipal` |
+| Hạ tầng test | `src/test/resources/application.yaml` (đã có, còn dùng H2) và base test chung trong `src/test/java/.../shared` (chưa có, ví dụ `IntegrationTestBase`) | Kế thừa base khi đã có; fixture đặt ở `src/test/resources/<module>/` |
+
+- `shared` không chứa entity, DTO hoặc rule nghiệp vụ.
+- Sửa `shared`/`security` chỉ theo kiểu **thêm**: không đổi hoặc xóa chữ ký đang dùng. Muốn bỏ thì đánh dấu `@Deprecated`, đợi mọi module chuyển xong mới xóa.
+- Mỗi thay đổi `shared`/`security` là một commit riêng (`refactor(shared): ...`), báo nhóm trước khi push.
+
+**Phần code hiện tại chưa theo mục này** (kiểm tra trên `residency` tại commit `ce5c0f8`, 14/11/2026). Code mới phải theo luật ngay; phần cũ do người sở hữu chuyển dần, theo thứ tự: bên cung cấp thêm bản mới trước, bên dùng đổi sau, cuối cùng mới xóa bản cũ.
+
+| Chỗ vi phạm | Chuyển thành | Người làm |
+|---|---|---|
+| `PageResponse` nằm ở `property/dto/response`; `HouseholdService`, `HouseholdOccupancyService` và 3 controller residency import nó | `shared/api/PageResponse` | Phuc tạo; property và residency đổi import; thanhnguyen4079 xóa bản cũ |
+| identity trả `Page<...>` ở `PersonController`, `VerificationController` | `PageResponse` | Phuc |
+| Kiểm tra ACTIVE + role có 3 bản: `property/service/SecurityPropertyActor` (kèm interface `PropertyActor`), `requireManagerAccountId` trong `HouseholdService` và trong `HouseholdOccupancyService` | `security/CurrentAccount` | Phuc tạo; property và residency thay bản riêng |
+| property, residency import `security.UserPrincipal`; residency import `security.SecurityUtils` | `security/CurrentAccount` | Như dòng trên |
+| property, residency import `identity.entity.AccountStatus` và `identity.service.PersonService` | `identity.api` (ví dụ kiểm tra Person tồn tại) | Phuc tạo; property và residency đổi |
+| residency import `property.entity.UnitStatus`, `property.entity.UnitType`, `property.service.UnitService`, `property.dto.response.UnitSummaryResponse` | `property.api` | thanhnguyen4079 tạo; residency đổi |
+| `UnitOwnershipService`, `HouseholdService`, `HouseholdOccupancyService` mỗi lớp tự khai báo `ZoneId BUSINESS_ZONE` | Hằng trong `shared/time` | Phuc tạo; property và residency đổi |
+
 ## 4. Persistence và database migration
 
 ### Khi nào phải có SQL
@@ -98,7 +165,7 @@ Person thuộc `identity` theo baseline tổ chức code; module khác tham chi�
 
 ### Nơi lưu và version
 
-- Nguồn schema duy nhất: SQL Flyway tại `src/main/resources/db/migration/`. Ví dụ tên file: `V001__init_identity.sql`, `V002__add_phone_to_user_account.sql`; đây chỉ là minh họa, chưa tạo migration thật.
+- Nguồn schema duy nhất: SQL Flyway tại `src/main/resources/db/migration/`. Tên file dạng `V<số>__<mô_tả>.sql`, ví dụ `V6__create_household_membership.sql`; cách chọn số và comment đầu file theo `docs/conventions.md` mục 5 và 9.
 - Dùng version số nguyên tăng dần, duy nhất trong repo. Chọn version kế tiếp sau khi cập nhật `main`, kiểm tra lại trước merge; một migration có thể chứa nhiều thay đổi liên quan của chức năng.
 - Migration đã merge hoặc áp dụng vào DB dùng chung là bất biến. Sửa sai bằng migration mới; không đổi checksum/history hoặc bật cơ chế bỏ qua để che lỗi.
 - Khi hai nhánh trùng version hoặc bản nháp bị đứng trước version mới trên `main`, điều chỉnh version **bản nháp chưa merge/chưa áp dụng dùng chung** rồi chạy lại trên DB test mới. Không sửa lịch sử DB dùng chung để khớp nhánh cá nhân.
@@ -109,7 +176,7 @@ Person thuộc `identity` theo baseline tổ chức code; module khác tham chi�
 - Không giả định toàn bộ SQL file được rollback khi lỗi: MySQL có DDL gây implicit commit. Nếu migration thất bại, kiểm tra trạng thái thực tế và lập cách sửa tiến/khôi phục; không mặc định chạy lại, `clean`, `repair` hoặc xóa schema history.
 - Chạy chuỗi migration trên MySQL từ DB trống; nếu có version trước, kiểm tra thêm đường nâng cấp với dữ liệu giả đại diện. Xác nhận dữ liệu, constraint/index cần thiết và JPA mapping sau nâng cấp. Chạy migrate lần nữa không được làm phát sinh thay đổi/trùng dữ liệu; không cần thêm `IF NOT EXISTS` để che schema sai.
 - PR ghi version/file migration, tác động dữ liệu, điều kiện triển khai và bằng chứng test; không cần migration thì ghi lý do. Đây là điều kiện Done, không phải việc để sau khi merge.
-- Flyway phải được thiết lập trong BM-001 trước chức năng có DB. Khi triển khai, dùng `ddl-auto=validate`, `open-in-view=false`; không để Hibernate tự tạo/cập nhật schema hoặc dùng `schema.sql`/`data.sql` làm nguồn khởi tạo song song. Hiện chưa thay cấu hình runtime.
+- Flyway phải được thiết lập trong BM-001 trước chức năng có DB. Dùng `ddl-auto=validate`, `open-in-view=false` (đã cấu hình trong `src/main/resources/application.yaml` trên nhánh `residency`); không để Hibernate tự tạo/cập nhật schema hoặc dùng `schema.sql`/`data.sql` làm nguồn khởi tạo song song. Test hiện còn chạy H2 `create-drop`, phải chuyển sang MySQL + Flyway theo `docs/conventions.md` mục 1.
 
 ### Tính nhất quán nghiệp vụ
 

@@ -1,0 +1,127 @@
+package com.project.bluemoon.identity.service;
+
+import com.project.bluemoon.identity.dto.response.UserProfileResponse;
+import com.project.bluemoon.identity.entity.AccountStatus;
+import com.project.bluemoon.identity.entity.AppRole;
+import com.project.bluemoon.identity.entity.RoleCode;
+import com.project.bluemoon.identity.entity.UserAccount;
+import com.project.bluemoon.identity.repository.AppRoleRepository;
+import com.project.bluemoon.identity.repository.AuditLogRepository;
+import com.project.bluemoon.identity.repository.RefreshTokenRepository;
+import com.project.bluemoon.identity.repository.UserAccountRepository;
+import com.project.bluemoon.shared.exception.BusinessException;
+import com.project.bluemoon.shared.exception.ConflictException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.Instant;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class AccountAdminServiceTest {
+
+    @Mock
+    private UserAccountRepository accountRepository;
+
+    @Mock
+    private AppRoleRepository appRoleRepository;
+
+    @Mock
+    private RefreshTokenRepository refreshTokenRepository;
+
+    @Mock
+    private AuditLogRepository auditLogRepository;
+
+    @Mock
+    private AuthService authService;
+
+    private AccountAdminService accountAdminService;
+
+    @BeforeEach
+    void setUp() {
+        accountAdminService = new AccountAdminService(
+                accountRepository,
+                appRoleRepository,
+                refreshTokenRepository,
+                auditLogRepository,
+                authService
+        );
+    }
+
+    @Test
+    @DisplayName("ADMIN gán role cho nhân viên: tăng credentials_version và thu hồi phiên cũ")
+    void testAssignRole_Success() {
+        UserAccount target = new UserAccount("staff1", "pass", AccountStatus.ACTIVE);
+        target.setId(10L);
+        target.setCredentialsVersion(1L);
+
+        UserAccount admin = new UserAccount("admin", "pass", AccountStatus.ACTIVE);
+        admin.setId(1L);
+
+        AppRole managerRole = new AppRole(RoleCode.MANAGER, "Ban quản lý");
+
+        when(accountRepository.findWithRolesById(10L)).thenReturn(Optional.of(target));
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(appRoleRepository.findByRoleCode(RoleCode.MANAGER)).thenReturn(Optional.of(managerRole));
+        when(accountRepository.save(any(UserAccount.class))).thenReturn(target);
+
+        accountAdminService.assignRole(10L, RoleCode.MANAGER, 1L);
+
+        assertTrue(target.hasRole(RoleCode.MANAGER));
+        assertEquals(2L, target.getCredentialsVersion());
+        verify(refreshTokenRepository).revokeAllByAccountId(eq(10L), eq("ROLE_ASSIGNED"), any(Instant.class));
+        verify(auditLogRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("Chặn ADMIN tự gán role hoặc tự sửa quyền của chính mình")
+    void testAssignRole_SelfModificationBlocked() {
+        assertThrows(BusinessException.class, () ->
+                accountAdminService.assignRole(1L, RoleCode.MANAGER, 1L));
+    }
+
+    @Test
+    @DisplayName("Chặn gán vai trò cho tài khoản chưa ở trạng thái ACTIVE (PENDING_VERIFICATION)")
+    void testAssignRole_TargetAccountNotActive_ThrowsConflictException() {
+        UserAccount pendingTarget = new UserAccount("pending_staff", "pass", AccountStatus.PENDING_VERIFICATION);
+        pendingTarget.setId(15L);
+
+        when(accountRepository.findWithRolesById(15L)).thenReturn(Optional.of(pendingTarget));
+
+        ConflictException ex = assertThrows(ConflictException.class, () ->
+                accountAdminService.assignRole(15L, RoleCode.MANAGER, 1L));
+        assertEquals("ACCOUNT_NOT_ACTIVE", ex.getCode());
+        verify(accountRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Vô hiệu hóa tài khoản: đặt DISABLED, tăng credentials_version, thu hồi toàn bộ token")
+    void testDisableAccount_Success() {
+        UserAccount target = new UserAccount("user2", "pass", AccountStatus.ACTIVE);
+        target.setId(20L);
+        target.setCredentialsVersion(0L);
+
+        UserAccount admin = new UserAccount("admin", "pass", AccountStatus.ACTIVE);
+        admin.setId(1L);
+
+        when(accountRepository.findByIdWithLock(20L)).thenReturn(Optional.of(target));
+        when(accountRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(accountRepository.save(any(UserAccount.class))).thenReturn(target);
+
+        accountAdminService.disableAccount(20L, "Vi phạm quy chế", 1L);
+
+        assertEquals(AccountStatus.DISABLED, target.getStatus());
+        assertEquals(1L, target.getCredentialsVersion());
+        verify(refreshTokenRepository).revokeAllByAccountId(eq(20L), eq("ACCOUNT_DISABLED"), any(Instant.class));
+        verify(auditLogRepository).save(any());
+    }
+}

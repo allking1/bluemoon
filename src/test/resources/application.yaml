@@ -1,0 +1,26 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:mysql://localhost:${TEST_DB_PORT:3306}/bluemoon_test?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${TEST_DB_USERNAME:${SPRING_DATASOURCE_USERNAME:root}}
+    password: ${TEST_DB_PASSWORD:${SPRING_DATASOURCE_PASSWORD:}}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    open-in-view: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: 0
+
+bluemoon:
+  jwt:
+    secret: bluemoon-test-secret-key-must-be-at-least-256-bits-long-for-hmac-sha-256
+    issuer: bluemoon-backend
+    audience: bluemoon-api
+    expiration-minutes: 15
