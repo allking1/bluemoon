@@ -55,20 +55,27 @@ Cần **Node 24+** và **Docker** (có `docker compose`). Không cần cài JDK 
 | `npm run dev` | Chạy dev server ở cổng 5173 |
 | `npm run build` | Kiểm tra kiểu (gồm đủ khóa dịch) rồi build vào `dist/` |
 | `npm run lint` | Chạy oxlint |
+| `npm run preview` | Chạy thử bản trong `dist/` ở cổng 4173 (cần `npm run build` trước; vẫn chuyển `/api` sang backend) |
 
 ## Cấu trúc
 
 ```text
 src/
-  api/        client gọi API (token, refresh, lỗi) và kiểu dữ liệu theo contract
-  auth/       AuthProvider, useAuth, RequireAuth (chặn route theo phiên/trạng thái/vai trò)
-  app/        router và danh sách menu theo vai trò
-  layout/     khung ứng dụng (header, sidebar)
-  pages/      các màn hình
-  components/ thành phần dùng chung (Alert, LanguageSwitcher, icon)
-  i18n/       khởi tạo i18next và bản dịch (locales/vi.ts là bản gốc)
-  lib/        hàm tiện ích (ánh xạ lỗi, tiêu đề trang)
-  styles/     tokens.css (token màu/kích thước) và base.css
+  api/          client.ts (gắn token, refresh, ApiError), page.ts (chuẩn hóa phân trang)
+                và kiểu dữ liệu + hàm gọi theo từng module: auth, identity, property, residency
+  auth/         AuthProvider, useAuth, RequireAuth (chặn route theo phiên/trạng thái/vai trò), useRoles
+  app/          router và danh sách menu theo vai trò (navigation.ts)
+  layout/       AppShell: header, sidebar, badge số đơn chờ duyệt
+  pages/        các màn hình; màn có nhiều phần tách thư mục riêng:
+                persons/, verifications/, accounts/, units/, households/
+  components/   thành phần dùng chung: form (TextField, DateField, SelectField), Dialog/FormDialog,
+                Badge/PeriodBadge, Pagination, Tabs, PageHeader, QueryStates, EffectiveDateControl,
+                EntityPicker + pickers (chọn người/căn), refs (tên người, mã căn, mã hộ), Alert, icons
+  i18n/         khởi tạo i18next, kiểu khóa dịch (keys.ts) và bản dịch (locales/vi.ts là bản gốc)
+  lib/          tiện ích: dates (ngày hiệu lực, giờ Việt Nam), format, decimal (số gửi dạng chuỗi),
+                validation, errors (ánh xạ lỗi API), useQuery, lookups, events, usePageTitle
+  styles/       tokens.css (token màu/kích thước) và base.css
+dev/            docker compose cho backend + MySQL dev và script tạo tài khoản dev
 ```
 
 ## Quy ước khi code
