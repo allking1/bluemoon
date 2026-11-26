@@ -28,6 +28,7 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 | BM-018 | Tra cứu/tổng hợp hộ và cư trú theo filter đã chốt | Story | 7 | Trung bình | Draft |
 | BM-019 | Kịch bản dùng API tích hợp và hướng dẫn bàn giao | Enabler | 7 | Trung bình | Draft |
 | BM-020 | Hướng dẫn triển khai/backup/restore tối thiểu đã kiểm chứng | Enabler | 7 | Trung bình | Draft |
+| BM-021 | Giao diện web cho các API đã có (identity, property, residency) | Story | — | Cao | In Review (`NhatMinh0311`) |
 
 BM-007/BM-008/BM-009 chưa đủ nhỏ để mặc định đưa nguyên item vào sprint. Phải tách thành các hành vi độc lập, ví dụ xem sở hữu -> ghi nhận -> chuyển nhượng; không tách kiểu entity sprint này, service sprint sau.
 

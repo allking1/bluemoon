@@ -6,7 +6,7 @@ Bản 0.2, ngày 2026-10-24. Đây là baseline nghiệp vụ để bàn giao; c
 
 | ID | Quyết định | Trạng thái |
 |---|---|---|
-| C-01 | Repo chỉ chứa backend Spring Boot REST API | CONFIRMED |
+| C-01 | Repo chứa backend Spring Boot REST API và web frontend tại `frontend/`; frontend chỉ dùng API công khai `/api/v1` | CONFIRMED |
 | C-02 | Viết mới từ khung hiện tại, không chuyển code/lịch sử Git cũ | CONFIRMED |
 | C-03 | Đợt chuẩn bị tạo tài liệu và khung package; chưa giao triển khai nghiệp vụ | CONFIRMED |
 | C-04 | Làm Agile theo sprint; cadence/ngày/nhân sự chốt tại Planning | CONFIRMED |
@@ -109,4 +109,4 @@ Chốt và cập nhật đáp án tại đây/ADR khi giao story; chỉ dừng p
 
 ## 7. Ngoài V1
 
-Frontend/JavaFX/Android trong repo này; chủ sở hữu tổ chức; hợp đồng thuê; grants xem phí; payment gateway/đối soát tự động; refund/prepayment/chi tiền; sửa/lịch sử diện tích sau ACTIVE; multi-tenant/microservices. Parking, điện/nước/internet và notification mở rộng để backlog V2 khi được yêu cầu.
+JavaFX/Android trong repo này; chủ sở hữu tổ chức; hợp đồng thuê; grants xem phí; payment gateway/đối soát tự động; refund/prepayment/chi tiền; sửa/lịch sử diện tích sau ACTIVE; multi-tenant/microservices. Parking, điện/nước/internet và notification mở rộng để backlog V2 khi được yêu cầu.

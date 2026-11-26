@@ -114,6 +114,7 @@ Mọi API nghiệp vụ đều yêu cầu account **ACTIVE** (kiểm tra qua hà
 | `property/`, `docs/api/property.md`, `src/test/resources/property/` | thanhnguyen4079 | Nhắn người làm |
 | `residency/`, `docs/api/residency.md`, `src/test/resources/residency/` | hunganh | Nhắn người làm |
 | Module mới (`billing/`, `collection/`…) | Người nhận item trong backlog | Nhắn người làm |
+| `frontend/` | NhatMinh0311 | Nhắn người làm |
 | `pom.xml`, `src/main/resources/application.yaml` | Ai cần thì sửa, nhưng phải ghi lý do trong PR | — |
 | `src/main/resources/db/migration/` | Mỗi người chỉ thêm file mới của module mình; không sửa file của người khác (mục 5, 9) | — |
 | `docs/backlog.md` | Mỗi người chỉ sửa dòng item của mình | — |
