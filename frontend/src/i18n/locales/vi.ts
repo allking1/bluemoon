@@ -214,6 +214,9 @@ const vi = {
     reviewReason: 'Ghi chú khi duyệt',
     rejectReason: 'Lý do từ chối',
     rejectReasonHint: 'Cư dân sẽ thấy lý do này để sửa và gửi lại.',
+    noPersonYet: 'Người này chưa có hồ sơ?',
+    createPerson: 'Tạo hồ sơ mới với tên "{{name}}"',
+    defaultReviewReason: 'Đã đối chiếu thông tin tự khai với hồ sơ cư dân',
     approveEffect: 'Khi duyệt, tài khoản được liên kết với hồ sơ đã chọn, chuyển sang hoạt động và có vai trò Cư dân. Cư dân cần đăng nhập lại.',
   },
   accounts: {

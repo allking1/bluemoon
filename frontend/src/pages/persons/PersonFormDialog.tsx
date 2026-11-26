@@ -12,9 +12,20 @@ const GENDERS: readonly Gender[] = ['MALE', 'FEMALE', 'OTHER', 'UNSPECIFIED']
  * Tạo hoặc sửa hồ sơ Person (identity mục 4). Sửa gửi kèm `version` để chống ghi đè.
  * Lưu ý backend: số điện thoại tối đa 32 ký tự khi tạo nhưng 15 khi sửa; client theo đúng từng giới hạn.
  */
-export function PersonFormDialog({ person, onClose, onSaved }: { person?: Person; onClose: () => void; onSaved: (person: Person) => void }) {
+export function PersonFormDialog({
+  person,
+  initialFullName,
+  onClose,
+  onSaved,
+}: {
+  person?: Person
+  /** Họ tên điền sẵn khi tạo mới, vd lấy từ đơn xác minh. */
+  initialFullName?: string
+  onClose: () => void
+  onSaved: (person: Person) => void
+}) {
   const { t } = useTranslation()
-  const [fullName, setFullName] = useState(person?.fullName ?? '')
+  const [fullName, setFullName] = useState(person?.fullName ?? initialFullName ?? '')
   const [dateOfBirth, setDateOfBirth] = useState(person?.dateOfBirth ?? '')
   const [gender, setGender] = useState<Gender | ''>(person?.gender ?? '')
   const [identityNumber, setIdentityNumber] = useState(person?.identityNumber ?? '')

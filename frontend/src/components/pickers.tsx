@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { searchPersons, type Person } from '../api/identity'
 import { MAX_PAGE_SIZE } from '../api/page'
@@ -8,7 +9,15 @@ import { EntityPicker } from './EntityPicker'
 type PickerProps<T> = { label: string; hint?: string; error?: string | null; value: T | null; onChange: (value: T | null) => void }
 
 /** Tìm hồ sơ người theo họ tên hoặc số CCCD (chuỗi chữ số). Chỉ MANAGER/ADMIN gọi được API này. */
-export function PersonPicker({ label, hint, error, value, onChange, initialQuery }: PickerProps<Person> & { initialQuery?: string }) {
+export function PersonPicker({
+  label,
+  hint,
+  error,
+  value,
+  onChange,
+  initialQuery,
+  extraAction,
+}: PickerProps<Person> & { initialQuery?: string; extraAction?: ReactNode }) {
   const { t } = useTranslation()
   return (
     <EntityPicker<Person>
@@ -19,6 +28,7 @@ export function PersonPicker({ label, hint, error, value, onChange, initialQuery
       selected={value}
       onSelect={onChange}
       initialQuery={initialQuery}
+      extraAction={extraAction}
       getKey={(person) => person.id}
       search={async (query) => {
         const byIdentity = /^\d{3,}$/.test(query)

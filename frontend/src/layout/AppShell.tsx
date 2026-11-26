@@ -1,10 +1,12 @@
 import { useTranslation } from 'react-i18next'
+import { useEffect } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
 import { pendingVerifications } from '../api/identity'
 import { itemsForRoles, NAV_GROUP_LABELS, type NavGroup } from '../app/navigation'
 import { useAuth } from '../auth/useAuth'
 import { MoonIcon } from '../components/icons'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
+import { onVerificationsChanged } from '../lib/events'
 import { initials } from '../lib/initials'
 import { useQuery } from '../lib/useQuery'
 
@@ -20,6 +22,8 @@ export function AppShell() {
     () => (isAdmin ? pendingVerifications(0, 1).then((page) => page.totalElements) : Promise.resolve(0)),
     [isAdmin],
   )
+  const reloadPendingCount = pendingCount.reload
+  useEffect(() => onVerificationsChanged(reloadPendingCount), [reloadPendingCount])
   if (state.status !== 'authenticated') return null // RequireAuth đã chặn trước
 
   const { user } = state

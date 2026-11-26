@@ -15,6 +15,8 @@ type Props<T> = {
   renderItem: (item: T) => ReactNode
   /** Gợi ý sẵn nội dung tìm kiếm, vd họ tên tự khai trong đơn xác minh. */
   initialQuery?: string
+  /** Hành động phụ hiện dưới ô tìm khi chưa chọn, vd "Tạo hồ sơ mới" để không bị kẹt khi không tìm thấy. */
+  extraAction?: ReactNode
 }
 
 /**
@@ -32,6 +34,7 @@ export function EntityPicker<T>({
   getKey,
   renderItem,
   initialQuery = '',
+  extraAction,
 }: Props<T>) {
   const { t } = useTranslation()
   const [query, setQuery] = useState(initialQuery)
@@ -113,6 +116,7 @@ export function EntityPicker<T>({
                   ))}
                 </ul>
               ))}
+            {extraAction}
           </div>
         )
       }

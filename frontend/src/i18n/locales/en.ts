@@ -214,6 +214,9 @@ const en: Translation = {
     reviewReason: 'Approval note',
     rejectReason: 'Reason for rejection',
     rejectReasonHint: 'The resident will see this reason so they can correct and resubmit.',
+    noPersonYet: 'No record for this person yet?',
+    createPerson: 'Create a new record named "{{name}}"',
+    defaultReviewReason: 'Submitted details matched against resident records',
     approveEffect: 'On approval the account is linked to the chosen record, becomes active and gets the Resident role. The resident must sign in again.',
   },
   accounts: {

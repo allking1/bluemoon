@@ -13,7 +13,9 @@ import { QueryContent } from '../../components/QueryStates'
 import { formatDateTime } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
+import { notifyVerificationsChanged } from '../../lib/events'
 import { blankToNull, first, hasErrors, maxLength, required } from '../../lib/validation'
+import { PersonFormDialog } from '../persons/PersonFormDialog'
 
 type Action = { kind: 'approve' | 'reject'; request: VerificationRequest }
 
@@ -24,6 +26,10 @@ export function VerificationsPage() {
   const [page, setPage] = useState(0)
   const [action, setAction] = useState<Action | null>(null)
   const pending = useQuery(() => pendingVerifications(page, PAGE_SIZE), [page])
+  const done = () => {
+    pending.reload()
+    notifyVerificationsChanged()
+  }
 
   return (
     <div>
@@ -75,8 +81,8 @@ export function VerificationsPage() {
           )}
         </QueryContent>
       </section>
-      {action?.kind === 'approve' && <ApproveDialog request={action.request} onClose={() => setAction(null)} onDone={pending.reload} />}
-      {action?.kind === 'reject' && <RejectDialog request={action.request} onClose={() => setAction(null)} onDone={pending.reload} />}
+      {action?.kind === 'approve' && <ApproveDialog request={action.request} onClose={() => setAction(null)} onDone={done} />}
+      {action?.kind === 'reject' && <RejectDialog request={action.request} onClose={() => setAction(null)} onDone={done} />}
     </div>
   )
 }
@@ -105,10 +111,13 @@ function ApproveDialog({ request, onClose, onDone }: { request: VerificationRequ
   const { t } = useTranslation()
   const [person, setPerson] = useState<Person | null>(null)
   const [evidenceRef, setEvidenceRef] = useState('')
-  const [reviewReason, setReviewReason] = useState('')
+  const [reviewReason, setReviewReason] = useState<string>(t('verification.defaultReviewReason'))
   const [errors, setErrors] = useState<Record<string, string | null>>({})
+  const [creatingPerson, setCreatingPerson] = useState(false)
 
+  // Form tạo hồ sơ nằm ngoài form duyệt (HTML không cho lồng form); <dialog> thứ hai tự nổi lên trên.
   return (
+    <>
     <FormDialog
       title={t('verification.approveTitle')}
       submitLabel={t('verification.approve')}
@@ -140,11 +149,27 @@ function ApproveDialog({ request, onClose, onDone }: { request: VerificationRequ
         onChange={setPerson}
         error={errors.person}
         initialQuery={request.claimedFullName}
+        extraAction={
+          <p className="bm-hint">
+            {t('verification.noPersonYet')}{' '}
+            <button type="button" className="bm-btn bm-btn--link" onClick={() => setCreatingPerson(true)}>
+              {t('verification.createPerson', { name: request.claimedFullName })}
+            </button>
+          </p>
+        }
       />
       <TextField label={t('verification.evidenceRef')} value={evidenceRef} onChange={setEvidenceRef} error={errors.evidenceRef} hint={t('verification.evidenceHint')} />
       <TextField label={t('verification.reviewReason')} value={reviewReason} onChange={setReviewReason} error={errors.reviewReason} />
       <Alert tone="info">{t('verification.approveEffect')}</Alert>
     </FormDialog>
+    {creatingPerson && (
+      <PersonFormDialog
+        initialFullName={request.claimedFullName}
+        onClose={() => setCreatingPerson(false)}
+        onSaved={(created) => setPerson(created)}
+      />
+    )}
+    </>
   )
 }
 
