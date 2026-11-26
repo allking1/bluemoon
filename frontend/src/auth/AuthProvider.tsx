@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { login as apiLogin, logout as apiLogout } from '../api/auth'
-import { refreshSession, setSessionExpiredHandler } from '../api/client'
-import { AuthContext, type AuthState } from './context'
+import { refreshSession, setAccessToken, setSessionExpiredHandler } from '../api/client'
+import { AuthContext, type AuthState, type SessionNotice } from './context'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading' })
@@ -33,6 +33,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const value = useMemo(() => ({ state, login, logout }), [state, login, logout])
+  const endSession = useCallback((notice: SessionNotice) => {
+    setAccessToken(null)
+    setState({ status: 'anonymous', notice })
+  }, [])
+
+  const value = useMemo(() => ({ state, login, logout, endSession }), [state, login, logout, endSession])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

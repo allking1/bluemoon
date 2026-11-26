@@ -1,10 +1,12 @@
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet } from 'react-router'
+import { pendingVerifications } from '../api/identity'
 import { itemsForRoles, NAV_GROUP_LABELS, type NavGroup } from '../app/navigation'
 import { useAuth } from '../auth/useAuth'
 import { MoonIcon } from '../components/icons'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { initials } from '../lib/initials'
+import { useQuery } from '../lib/useQuery'
 
 const GROUP_ORDER: readonly NavGroup[] = ['main', 'operations', 'admin']
 
@@ -12,6 +14,12 @@ const GROUP_ORDER: readonly NavGroup[] = ['main', 'operations', 'admin']
 export function AppShell() {
   const { t } = useTranslation()
   const { state, logout } = useAuth()
+  const isAdmin = state.status === 'authenticated' && state.user.roles.includes('ADMIN')
+  // Số đơn xác minh đang chờ cho ADMIN: số việc cần làm nên dùng màu chính, không dùng đỏ (DESIGN.md 3.2).
+  const pendingCount = useQuery(
+    () => (isAdmin ? pendingVerifications(0, 1).then((page) => page.totalElements) : Promise.resolve(0)),
+    [isAdmin],
+  )
   if (state.status !== 'authenticated') return null // RequireAuth đã chặn trước
 
   const { user } = state
@@ -64,6 +72,12 @@ export function AppShell() {
                     <li key={item.path}>
                       <NavLink to={item.path} end={item.path === '/'} className="bm-nav-link">
                         {t(item.labelKey)}
+                        {item.path === '/verifications' && (pendingCount.data ?? 0) > 0 && (
+                          <span className="bm-count">
+                            {pendingCount.data}
+                            <span className="sr-only"> {t('nav.pendingSuffix')}</span>
+                          </span>
+                        )}
                       </NavLink>
                     </li>
                   ))}

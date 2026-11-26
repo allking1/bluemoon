@@ -9,6 +9,13 @@ export type Language = (typeof SUPPORTED_LANGUAGES)[number]
 // Tên ngôn ngữ luôn viết bằng chính ngôn ngữ đó, không dịch theo ngôn ngữ đang chọn.
 export const LANGUAGE_NAMES: Record<Language, string> = { vi: 'Tiếng Việt', en: 'English' }
 
+// Locale dùng cho Intl. Tiếng Anh dùng en-GB để giữ thứ tự ngày/tháng/năm, tránh nhầm với kiểu Mỹ.
+const LOCALES: Record<Language, string> = { vi: 'vi-VN', en: 'en-GB' }
+
+export function localeOf(language: string): string {
+  return isLanguage(language) ? LOCALES[language] : LOCALES.vi
+}
+
 const STORAGE_KEY = 'bluemoon.language'
 
 function isLanguage(value: string | null): value is Language {

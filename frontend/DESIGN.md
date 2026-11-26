@@ -163,6 +163,7 @@ Mọi định dạng dùng `Intl` theo locale đang chọn (mục 12); ví dụ 
 - Ngày kết thúc hiển thị = `validTo − 1 ngày`. Ví dụ `[2026-12-01, 2027-01-01)` hiển thị "01/12/2026 – 31/12/2026".
 - `validTo = null` hiển thị "01/12/2026 – nay" kèm badge "Đang hiệu lực".
 - `validFrom` sau hôm nay hiển thị badge "Đã lên lịch".
+- Khi người dùng chọn "Xem tại ngày", badge trạng thái tính theo **ngày đang xem**, không theo hôm nay.
 - "Hôm nay" luôn tính theo `Asia/Ho_Chi_Minh` (L-14), không theo giờ máy người dùng.
 - **Không bao giờ hiển thị `validTo` thô làm ngày kết thúc.**
 
@@ -282,4 +283,4 @@ Yêu cầu có i18n từ đầu: **CONFIRMED** 2026-11-26. Chi tiết kỹ thu�
 | Trợ năng | `aria-label`, chữ ẩn cho trình đọc màn hình và `<title>` trang đều là khóa dịch. `<html lang>` đổi theo ngôn ngữ đang chọn. |
 | Chọn ngôn ngữ | Nằm trong menu tài khoản trên header, lưu ở `localStorage`. Chưa chọn thì dùng `vi`, không tự đoán theo trình duyệt. |
 | Font | Be Vietnam Pro phủ chữ Latin và tiếng Việt. Nếu sau này thêm ngôn ngữ không dùng chữ Latin thì bổ sung font dự phòng vào font stack. |
-| Kiểm tra | `en.ts` có kiểu `Translation` suy ra từ `vi.ts`, nên thiếu hoặc thừa khóa thì `npm run build` báo lỗi (TS2741). Khóa động như `enum.RoleCode.${role}` không được kiểm tra lúc build: phải lấy giá trị từ kiểu enum trong `src/api`. |
+| Kiểm tra | `en.ts` có kiểu `Translation` suy ra từ `vi.ts`, nên thiếu hoặc thừa khóa thì `npm run build` báo lỗi (TS2741). `src/i18n/i18next.d.ts` bật kiểm tra khóa trong component: gõ sai khóa là build lỗi. Khóa truyền dưới dạng biến dùng kiểu `PlainKey` (chỉ khóa không có tham số). Khóa dựng từ enum như `enum.RoleCode.${role}` vẫn được kiểm tra vì `role` có kiểu union; chỉ mã lỗi từ server là không kiểm tra được và luôn qua `i18n.exists`. |

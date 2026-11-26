@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Navigate, useLocation } from 'react-router'
+import { Link, Navigate, useLocation } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { Alert } from '../components/Alert'
+import type { PlainKey } from '../i18n/keys'
 import { AlertIcon, MoonIcon } from '../components/icons'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { loginErrorMessage } from '../lib/errors'
 import { usePageTitle } from '../lib/usePageTitle'
 
-type FieldErrors = { username?: string; password?: string }
+type FieldErrors = { username?: PlainKey; password?: PlainKey }
 
 export function LoginPage() {
   const { t } = useTranslation()
@@ -116,6 +117,9 @@ export function LoginPage() {
             {submitting ? t('auth.login.submitting') : t('auth.login.submit')}
           </button>
         </form>
+        <p className="bm-muted">
+          {t('auth.login.noAccount')} <Link to="/register">{t('auth.login.registerLink')}</Link>
+        </p>
       </main>
     </div>
   )

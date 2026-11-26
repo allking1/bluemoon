@@ -4,12 +4,15 @@
 import { ApiError } from '../api/client'
 import i18n from '../i18n'
 
+// Khóa dựng từ mã lỗi server không kiểm tra được lúc build, nên luôn kiểm tra i18n.exists trước khi dịch.
+const translateKey = (key: string): string => (i18n.t as unknown as (k: string) => string)(key)
+
 export function errorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) return i18n.t('error.http.unknown')
   if (error.status === 0) return i18n.t('error.http.network')
-  if (error.key && i18n.exists(`error.${error.key}`)) return i18n.t(`error.${error.key}`)
+  if (error.key && i18n.exists(`error.${error.key}`)) return translateKey(`error.${error.key}`)
   const status = error.status >= 500 ? '500' : String(error.status)
-  return i18n.exists(`error.http.${status}`) ? i18n.t(`error.http.${status}`) : i18n.t('error.http.unknown')
+  return i18n.exists(`error.http.${status}`) ? translateKey(`error.http.${status}`) : i18n.t('error.http.unknown')
 }
 
 /** Lỗi đăng nhập không có `code`; backend phân biệt bằng `title` (GlobalExceptionHandler). */

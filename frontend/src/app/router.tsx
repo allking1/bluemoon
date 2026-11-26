@@ -1,15 +1,31 @@
+import type { ReactNode } from 'react'
 import { createBrowserRouter } from 'react-router'
 import { RequireAuth } from '../auth/RequireAuth'
 import { AppShell } from '../layout/AppShell'
-import { ComingSoonPage } from '../pages/ComingSoonPage'
+import { AccountsPage } from '../pages/accounts/AccountsPage'
 import { HomePage } from '../pages/HomePage'
+import { HouseholdDetailPage } from '../pages/households/HouseholdDetailPage'
+import { HouseholdsPage } from '../pages/households/HouseholdsPage'
 import { LoginPage } from '../pages/LoginPage'
-import { NotFoundPage } from '../pages/NotFoundPage'
+import { NotFoundContent, NotFoundPage } from '../pages/NotFoundPage'
 import { PendingVerificationPage } from '../pages/PendingVerificationPage'
+import { PersonsPage } from '../pages/persons/PersonsPage'
+import { ProfilePage } from '../pages/ProfilePage'
+import { RegisterPage } from '../pages/RegisterPage'
+import { UnitDetailPage } from '../pages/units/UnitDetailPage'
+import { UnitsPage } from '../pages/units/UnitsPage'
+import { VerificationsPage } from '../pages/verifications/VerificationsPage'
 import { NAV_ITEMS } from './navigation'
+
+/** Bọc route bằng đúng danh sách vai trò của mục menu tương ứng, để menu và route không lệch nhau. */
+function guarded(path: string, element: ReactNode) {
+  const item = NAV_ITEMS.find((entry) => entry.path === path)
+  return <RequireAuth roles={item?.roles}>{element}</RequireAuth>
+}
 
 export const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
+  { path: '/register', element: <RegisterPage /> },
   {
     element: <RequireAuth />,
     children: [
@@ -19,15 +35,15 @@ export const router = createBrowserRouter([
         element: <AppShell />,
         children: [
           { index: true, element: <HomePage /> },
-          // Các màn hình nghiệp vụ chưa làm: giữ chỗ để điều hướng và phân quyền đã đúng từ bây giờ.
-          ...NAV_ITEMS.filter((item) => item.path !== '/').map((item) => ({
-            path: item.path.slice(1),
-            element: (
-              <RequireAuth roles={item.roles}>
-                <ComingSoonPage titleKey={item.labelKey} />
-              </RequireAuth>
-            ),
-          })),
+          { path: 'profile', element: <ProfilePage /> },
+          { path: 'units', element: guarded('/units', <UnitsPage />) },
+          { path: 'units/:unitId', element: guarded('/units', <UnitDetailPage />) },
+          { path: 'households', element: guarded('/households', <HouseholdsPage />) },
+          { path: 'households/:householdId', element: guarded('/households', <HouseholdDetailPage />) },
+          { path: 'persons', element: guarded('/persons', <PersonsPage />) },
+          { path: 'verifications', element: guarded('/verifications', <VerificationsPage />) },
+          { path: 'accounts', element: guarded('/accounts', <AccountsPage />) },
+          { path: '*', element: <NotFoundContent /> },
         ],
       },
     ],

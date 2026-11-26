@@ -38,3 +38,8 @@
   --bm-sidebar-width: 248px;
   --bm-content-max: 1100px;
 }
+
+:root {
+  --bm-backdrop: rgba(27, 42, 74, 0.35);
+  --bm-shadow-dialog: 0 12px 40px rgba(31, 36, 51, 0.18);
+}
