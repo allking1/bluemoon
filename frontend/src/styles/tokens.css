@@ -1,0 +1,40 @@
+/* Token giao diện BlueMoon, hướng C3 "Ban ngày". Nguồn duy nhất: frontend/DESIGN.md mục 3–4. */
+:root {
+  --bm-bg: #faf8f4;
+  --bm-surface: #ffffff;
+  --bm-surface-subtle: #fbfaf7;
+  --bm-border: #ebe6dd;
+  --bm-border-strong: #e6e1d8;
+  --bm-divider: #f3f0ea;
+  --bm-divider-section: #f0ece4;
+  --bm-text: #1f2433;
+  --bm-heading: #1b2a4a;
+  --bm-text-muted: #5c6270;
+  --bm-text-label: #6b6457;
+  --bm-primary: #2f55b4;
+  --bm-primary-hover: #24448f;
+  --bm-primary-tint: #e6ecf8;
+  --bm-input-border: #8e8a80;
+  --bm-nav-hover: #f0ece4;
+
+  /* Màu trạng thái: chỉ dùng đúng vai trò ở DESIGN.md mục 3.2. Vàng và đỏ chỉ để báo, không trang trí. */
+  --bm-success-fg: #1d6b3c;
+  --bm-success-bg: #e3f1e7;
+  --bm-neutral-fg: #5b5547;
+  --bm-neutral-bg: #f1ede5;
+  --bm-warning-fg: #7a5200;
+  --bm-warning-bg: #fdf3dc;
+  --bm-danger-fg: #b42318;
+  --bm-danger-bg: #fef0ee;
+
+  --bm-font: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --bm-radius-input: 8px;
+  --bm-radius-button: 10px;
+  --bm-radius-card: 14px;
+  --bm-radius-pill: 999px;
+  --bm-shadow-card: 0 1px 2px rgba(31, 36, 51, 0.05), 0 4px 12px rgba(31, 36, 51, 0.04);
+  --bm-control-height: 44px;
+  --bm-button-height: 46px;
+  --bm-sidebar-width: 248px;
+  --bm-content-max: 1100px;
+}
