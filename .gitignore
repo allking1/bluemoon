@@ -1,6 +1,8 @@
 # Build output
 /target/
 /build/
+/frontend/node_modules/
+/frontend/dist/
 
 # Local secrets/config (keep sanitized examples)
 .env
