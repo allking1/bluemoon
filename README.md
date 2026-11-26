@@ -1,6 +1,6 @@
 # BlueMoon Backend
 
-Backend quản lý chung cư BlueMoon, viết mới từ khung Spring Boot. Repository chỉ chứa backend REST API; bộ tài liệu v0.2 cập nhật ngày 2026-10-24.
+Backend quản lý chung cư BlueMoon, viết mới từ khung Spring Boot. Repository chứa backend REST API và web frontend (`frontend/`); bộ tài liệu v0.2 cập nhật ngày 2026-10-24.
 
 ## 1. Bắt đầu tại đây
 

@@ -7,7 +7,7 @@
 - Một ứng dụng Spring Boot triển khai như một khối, tổ chức module theo nghiệp vụ.
 - Một MySQL database cho baseline. Module có ranh giới trong code; không cần mỗi module là Maven project hoặc một service riêng.
 - Ba tầng logic chính: giao tiếp HTTP, nghiệp vụ ứng dụng, truy cập dữ liệu; database nằm sau persistence.
-- Không có JavaFX/FXML hoặc view server trong phạm vi này. API client bên ngoài có thể là web hoặc công cụ kiểm thử.
+- Không có JavaFX/FXML hoặc view server trong phạm vi này. API client bên ngoài có thể là web hoặc công cụ kiểm thử. Web client nằm ở `frontend/`, build riêng bằng Node/Vite, không thuộc Maven build.
 
 ```text
 HTTP Client
