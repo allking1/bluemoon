@@ -4,6 +4,7 @@ import com.project.bluemoon.identity.dto.request.ChangePasswordRequest;
 import com.project.bluemoon.identity.dto.request.LoginRequest;
 import com.project.bluemoon.identity.dto.request.RefreshTokenRequest;
 import com.project.bluemoon.identity.dto.request.RegisterRequest;
+import com.project.bluemoon.identity.dto.response.AuthCapabilitiesResponse;
 import com.project.bluemoon.identity.dto.response.AuthResponse;
 import com.project.bluemoon.identity.dto.response.AuthUserResponse;
 import com.project.bluemoon.identity.dto.response.MessageResponse;
@@ -90,5 +91,12 @@ public class AuthController {
             @AuthenticationPrincipal UserPrincipal principal) {
         UserProfileResponse profile = authService.getCurrentUser(principal.getId());
         return ResponseEntity.ok(profile);
+    }
+
+    @GetMapping("/me/capabilities")
+    public ResponseEntity<AuthCapabilitiesResponse> getCurrentUserCapabilities(
+            @AuthenticationPrincipal UserPrincipal principal) {
+        AuthCapabilitiesResponse capabilities = authService.getCurrentUserCapabilities(principal.getId());
+        return ResponseEntity.ok(capabilities);
     }
 }

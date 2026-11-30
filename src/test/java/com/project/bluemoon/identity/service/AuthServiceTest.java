@@ -2,8 +2,10 @@ package com.project.bluemoon.identity.service;
 
 import com.project.bluemoon.identity.dto.request.ChangePasswordRequest;
 import com.project.bluemoon.identity.dto.request.LoginRequest;
+import com.project.bluemoon.identity.dto.response.AuthCapabilitiesResponse;
 import com.project.bluemoon.identity.dto.response.AuthResponse;
 import com.project.bluemoon.identity.dto.response.MessageResponse;
+import com.project.bluemoon.identity.dto.response.ViewCapability;
 import com.project.bluemoon.identity.entity.*;
 import com.project.bluemoon.identity.repository.AuditLogRepository;
 import com.project.bluemoon.identity.repository.RefreshTokenRepository;
@@ -24,6 +26,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -264,5 +267,81 @@ class AuthServiceTest {
         assertNotNull(result);
         assertEquals(2L, account.getCredentialsVersion());
         verify(refreshTokenRepository).revokeAllByAccountId(eq(4L), eq("LOGOUT_ALL"), any(Instant.class));
+    }
+
+    @Test
+    @DisplayName("getCurrentUserCapabilities: PENDING_VERIFICATION chỉ vào được view PENDING_VERIFICATION")
+    void testGetCurrentUserCapabilities_PendingVerification() {
+        UserAccount pending = new UserAccount("pending_u", "pass", AccountStatus.PENDING_VERIFICATION);
+        pending.setId(10L);
+
+        when(accountRepository.findWithRolesById(10L)).thenReturn(Optional.of(pending));
+
+        AuthCapabilitiesResponse caps = authService.getCurrentUserCapabilities(10L);
+
+        assertEquals(AccountStatus.PENDING_VERIFICATION, caps.getStatus());
+        assertEquals("PENDING_VERIFICATION", caps.getDefaultView());
+        assertEquals(List.of("PENDING_VERIFICATION"), caps.getViews());
+        assertEquals(1, caps.getViewCapabilities().size());
+        assertEquals("/pending", caps.getViewCapabilities().get(0).path());
+    }
+
+    @Test
+    @DisplayName("getCurrentUserCapabilities: ACCOUNTANT xem được UNITS, HOUSEHOLDS, PERSONS ở chế độ read-only")
+    void testGetCurrentUserCapabilities_AccountantReadOnly() {
+        UserAccount accountant = new UserAccount("acc", "pass", AccountStatus.ACTIVE);
+        accountant.setId(11L);
+        accountant.addRole(new AppRole(RoleCode.ACCOUNTANT, "Kế toán"), null);
+
+        when(accountRepository.findWithRolesById(11L)).thenReturn(Optional.of(accountant));
+
+        AuthCapabilitiesResponse caps = authService.getCurrentUserCapabilities(11L);
+
+        assertEquals("HOME", caps.getDefaultView());
+        assertEquals(List.of("HOME", "PROFILE", "UNITS", "HOUSEHOLDS", "PERSONS"), caps.getViews());
+        ViewCapability units = caps.getViewCapabilities().stream()
+                .filter(v -> "UNITS".equals(v.view())).findFirst().orElseThrow();
+        assertTrue(units.read());
+        assertFalse(units.write());
+        ViewCapability persons = caps.getViewCapabilities().stream()
+                .filter(v -> "PERSONS".equals(v.view())).findFirst().orElseThrow();
+        assertTrue(persons.read());
+        assertFalse(persons.write());
+    }
+
+    @Test
+    @DisplayName("getCurrentUserCapabilities: tài khoản nhiều role (ADMIN + MANAGER) gộp view không trùng lặp")
+    void testGetCurrentUserCapabilities_AdminAndManager() {
+        UserAccount multi = new UserAccount("boss", "pass", AccountStatus.ACTIVE);
+        multi.setId(12L);
+        AppRole adminRole = new AppRole(RoleCode.ADMIN, "Admin");
+        adminRole.setId(1L);
+        AppRole managerRole = new AppRole(RoleCode.MANAGER, "Manager");
+        managerRole.setId(2L);
+        multi.addRole(adminRole, null);
+        multi.addRole(managerRole, null);
+
+        when(accountRepository.findWithRolesById(12L)).thenReturn(Optional.of(multi));
+
+        AuthCapabilitiesResponse caps = authService.getCurrentUserCapabilities(12L);
+
+        assertEquals(
+                List.of("HOME", "PROFILE", "UNITS", "HOUSEHOLDS", "PERSONS", "VERIFICATIONS", "ACCOUNTS"),
+                caps.getViews()
+        );
+        ViewCapability persons = caps.getViewCapabilities().stream()
+                .filter(v -> "PERSONS".equals(v.view())).findFirst().orElseThrow();
+        assertTrue(persons.write());
+    }
+
+    @Test
+    @DisplayName("getCurrentUserCapabilities: tài khoản DISABLED ném DisabledException")
+    void testGetCurrentUserCapabilities_Disabled() {
+        UserAccount disabled = new UserAccount("disabled", "pass", AccountStatus.DISABLED);
+        disabled.setId(13L);
+
+        when(accountRepository.findWithRolesById(13L)).thenReturn(Optional.of(disabled));
+
+        assertThrows(DisabledException.class, () -> authService.getCurrentUserCapabilities(13L));
     }
 }

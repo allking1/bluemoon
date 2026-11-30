@@ -30,7 +30,10 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -276,6 +279,66 @@ public class AuthService {
         UserAccount account = accountRepository.findWithRolesById(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", accountId));
         return mapToProfile(account);
+    }
+
+    /**
+     * Trả về danh sách view và quyền đọc/ghi của tài khoản hiện tại để frontend điều hướng và ẩn/chặn thao tác.
+     */
+    @Transactional(readOnly = true)
+    public AuthCapabilitiesResponse getCurrentUserCapabilities(Long accountId) {
+        UserAccount account = accountRepository.findWithRolesById(accountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", accountId));
+
+        if (account.getStatus() == AccountStatus.DISABLED) {
+            throw new DisabledException("Tài khoản đã bị vô hiệu hóa");
+        }
+
+        Set<RoleCode> roles = account.getRoleCodes();
+        String defaultView = account.getStatus() == AccountStatus.PENDING_VERIFICATION
+                ? "PENDING_VERIFICATION"
+                : "HOME";
+        List<ViewCapability> viewCapabilities = resolveViewCapabilities(account.getStatus(), roles);
+        List<String> views = viewCapabilities.stream().map(ViewCapability::view).toList();
+
+        return new AuthCapabilitiesResponse(
+                account.getId(),
+                account.getUsername(),
+                account.getStatus(),
+                roles,
+                defaultView,
+                views,
+                viewCapabilities
+        );
+    }
+
+    private static List<ViewCapability> resolveViewCapabilities(AccountStatus status, Set<RoleCode> roles) {
+        if (status == AccountStatus.PENDING_VERIFICATION) {
+            return List.of(new ViewCapability("PENDING_VERIFICATION", "/pending", true, true));
+        }
+        if (status != AccountStatus.ACTIVE) {
+            return List.of();
+        }
+
+        boolean isManager = roles.contains(RoleCode.MANAGER);
+        boolean isAdmin = roles.contains(RoleCode.ADMIN);
+        boolean isAccountant = roles.contains(RoleCode.ACCOUNTANT);
+
+        List<ViewCapability> capabilities = new ArrayList<>();
+        capabilities.add(new ViewCapability("HOME", "/", true, false));
+        capabilities.add(new ViewCapability("PROFILE", "/profile", true, true));
+
+        if (isManager || isAccountant) {
+            capabilities.add(new ViewCapability("UNITS", "/units", true, isManager));
+            capabilities.add(new ViewCapability("HOUSEHOLDS", "/households", true, isManager));
+        }
+        if (isManager || isAdmin || isAccountant) {
+            capabilities.add(new ViewCapability("PERSONS", "/persons", true, isManager || isAdmin));
+        }
+        if (isAdmin) {
+            capabilities.add(new ViewCapability("VERIFICATIONS", "/verifications", true, true));
+            capabilities.add(new ViewCapability("ACCOUNTS", "/accounts", true, true));
+        }
+        return List.copyOf(capabilities);
     }
 
     public AuthUserResponse mapToAuthUser(UserAccount account) {

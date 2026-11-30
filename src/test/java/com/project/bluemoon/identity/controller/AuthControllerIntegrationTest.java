@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.not;
@@ -556,5 +557,97 @@ class AuthControllerIntegrationTest {
                         .content(objectMapper.writeValueAsString(newLogin)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken", notNullValue()));
+    }
+
+    @Test
+    @DisplayName("API GET /api/v1/auth/me/capabilities chưa đăng nhập trả về 401 UNAUTHORIZED")
+    void testGetCapabilities_Unauthenticated_Returns401() throws Exception {
+        mockMvc.perform(get("/api/v1/auth/me/capabilities"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code", is("UNAUTHORIZED")))
+                .andExpect(jsonPath("$.errorCode", is("UNAUTHORIZED")));
+    }
+
+    @Test
+    @DisplayName("API GET /api/v1/auth/me/capabilities trả về đúng danh sách view theo trạng thái và vai trò")
+    void testGetCapabilities_ByStatusAndRole() throws Exception {
+        // 1. USER (ACTIVE) -> HOME, PROFILE
+        String userToken = loginAndGetToken("testuser", "password123");
+        mockMvc.perform(get("/api/v1/auth/me/capabilities")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.username", is("testuser")))
+                .andExpect(jsonPath("$.status", is("ACTIVE")))
+                .andExpect(jsonPath("$.defaultView", is("HOME")))
+                .andExpect(jsonPath("$.views", contains("HOME", "PROFILE")));
+
+        // 2. PENDING_VERIFICATION -> chỉ PENDING_VERIFICATION
+        UserAccount pendingUser = new UserAccount("pending_cap", passwordEncoder.encode("pass123"), AccountStatus.PENDING_VERIFICATION);
+        accountRepository.save(pendingUser);
+        String pendingToken = loginAndGetToken("pending_cap", "pass123");
+        mockMvc.perform(get("/api/v1/auth/me/capabilities")
+                        .header("Authorization", "Bearer " + pendingToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("PENDING_VERIFICATION")))
+                .andExpect(jsonPath("$.defaultView", is("PENDING_VERIFICATION")))
+                .andExpect(jsonPath("$.views", contains("PENDING_VERIFICATION")));
+
+        // 3. MANAGER -> HOME, PROFILE, UNITS, HOUSEHOLDS, PERSONS
+        AppRole managerRole = appRoleRepository.findByRoleCode(RoleCode.MANAGER)
+                .orElseGet(() -> appRoleRepository.save(new AppRole(RoleCode.MANAGER, "Ban quản lý")));
+        Person mgrPerson = personRepository.save(new Person("Manager Cap"));
+        UserAccount manager = new UserAccount("mgr_cap", passwordEncoder.encode("pass123"), AccountStatus.ACTIVE);
+        manager.setPerson(mgrPerson);
+        manager.addRole(managerRole, null);
+        accountRepository.save(manager);
+        String mgrToken = loginAndGetToken("mgr_cap", "pass123");
+        mockMvc.perform(get("/api/v1/auth/me/capabilities")
+                        .header("Authorization", "Bearer " + mgrToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultView", is("HOME")))
+                .andExpect(jsonPath("$.views", contains("HOME", "PROFILE", "UNITS", "HOUSEHOLDS", "PERSONS")))
+                .andExpect(jsonPath("$.viewCapabilities[2].view", is("UNITS")))
+                .andExpect(jsonPath("$.viewCapabilities[2].write", is(true)));
+
+        // 4. ACCOUNTANT -> HOME, PROFILE, UNITS(read-only), HOUSEHOLDS(read-only), PERSONS(read-only)
+        AppRole accountantRole = appRoleRepository.findByRoleCode(RoleCode.ACCOUNTANT)
+                .orElseGet(() -> appRoleRepository.save(new AppRole(RoleCode.ACCOUNTANT, "Kế toán")));
+        Person accPerson = personRepository.save(new Person("Accountant Cap"));
+        UserAccount accountant = new UserAccount("acc_cap", passwordEncoder.encode("pass123"), AccountStatus.ACTIVE);
+        accountant.setPerson(accPerson);
+        accountant.addRole(accountantRole, null);
+        accountRepository.save(accountant);
+        String accToken = loginAndGetToken("acc_cap", "pass123");
+        mockMvc.perform(get("/api/v1/auth/me/capabilities")
+                        .header("Authorization", "Bearer " + accToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.views", contains("HOME", "PROFILE", "UNITS", "HOUSEHOLDS", "PERSONS")))
+                .andExpect(jsonPath("$.viewCapabilities[2].write", is(false)))
+                .andExpect(jsonPath("$.viewCapabilities[4].view", is("PERSONS")))
+                .andExpect(jsonPath("$.viewCapabilities[4].write", is(false)));
+
+        // 5. ADMIN -> HOME, PROFILE, PERSONS, VERIFICATIONS, ACCOUNTS
+        AppRole adminRole = appRoleRepository.findByRoleCode(RoleCode.ADMIN)
+                .orElseGet(() -> appRoleRepository.save(new AppRole(RoleCode.ADMIN, "Quản trị viên")));
+        Person adminPerson = personRepository.save(new Person("Admin Cap"));
+        UserAccount admin = new UserAccount("admin_cap", passwordEncoder.encode("pass123"), AccountStatus.ACTIVE);
+        admin.setPerson(adminPerson);
+        admin.addRole(adminRole, null);
+        accountRepository.save(admin);
+        String adminToken = loginAndGetToken("admin_cap", "pass123");
+        mockMvc.perform(get("/api/v1/auth/me/capabilities")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.views", contains("HOME", "PROFILE", "PERSONS", "VERIFICATIONS", "ACCOUNTS")));
+    }
+
+    private String loginAndGetToken(String username, String password) throws Exception {
+        LoginRequest req = new LoginRequest(username, password);
+        MvcResult res = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(res.getResponse().getContentAsString()).get("accessToken").asText();
     }
 }

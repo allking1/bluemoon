@@ -44,6 +44,7 @@
 | `/api/v1/auth/logout-all` | `POST` | Authenticated | Đăng xuất toàn bộ phiên trên mọi thiết bị |
 | `/api/v1/auth/change-password` | `POST` | Authenticated | Đổi mật khẩu tài khoản |
 | `/api/v1/auth/me` | `GET` | Authenticated | Xem thông tin tài khoản hiện tại |
+| `/api/v1/auth/me/capabilities` | `GET` | Authenticated | Xem danh sách view và quyền truy cập giao diện theo JWT hiện tại |
 | `/api/v1/verification-requests` | `POST` | Authenticated (`PENDING_VERIFICATION`) | Nộp đơn yêu cầu xác minh cư dân |
 | `/api/v1/verification-requests/my` | `GET` | Authenticated | Xem lịch sử đơn xác minh của bản thân |
 | `/api/v1/verification-requests/pending` | `GET` | Account `ACTIVE` + `ROLE_ADMIN` | Xem danh sách đơn chờ duyệt |
@@ -310,6 +311,41 @@ Lấy thông tin tài khoản hiện đang đăng nhập cùng thông tin hồ s
   *(Nếu tài khoản `PENDING_VERIFICATION` chưa có hồ sơ người, trường `person` sẽ là `null`).*
 - **Lỗi:**
   - `401 Unauthorized`: Chưa đăng nhập hoặc Access Token không hợp lệ.
+
+---
+
+### 2.8. Xem danh sách view/quyền giao diện của tài khoản (`GET /api/v1/auth/me/capabilities`)
+Trả về danh sách các view mà tài khoản ứng với Access JWT hiện tại được phép truy cập cùng quyền đọc/ghi tương ứng, phục vụ frontend điều hướng menu/route hoặc hiển thị lỗi không đủ quyền.
+
+- **Method / Path:** `GET /api/v1/auth/me/capabilities`
+- **Quyền:** Authenticated (`Bearer <access-token>`)
+- **Response (`200 OK` - `AuthCapabilitiesResponse`):**
+  ```json
+  {
+    "accountId": 2,
+    "username": "manager_an",
+    "status": "ACTIVE",
+    "roles": ["MANAGER"],
+    "defaultView": "HOME",
+    "views": ["HOME", "PROFILE", "UNITS", "HOUSEHOLDS", "PERSONS"],
+    "viewCapabilities": [
+      { "view": "HOME", "path": "/", "read": true, "write": false },
+      { "view": "PROFILE", "path": "/profile", "read": true, "write": true },
+      { "view": "UNITS", "path": "/units", "read": true, "write": true },
+      { "view": "HOUSEHOLDS", "path": "/households", "read": true, "write": true },
+      { "view": "PERSONS", "path": "/persons", "read": true, "write": true }
+    ]
+  }
+  ```
+- **Quy tắc ánh xạ view theo `status` và `roles`:**
+  - `PENDING_VERIFICATION`: `defaultView = "PENDING_VERIFICATION"`, `views = ["PENDING_VERIFICATION"]` (`/pending`).
+  - `ACTIVE`: `defaultView = "HOME"`, luôn gồm `HOME` (`/`), `PROFILE` (`/profile`), cộng thêm theo role:
+    - `MANAGER`: `UNITS` (`read=true, write=true`), `HOUSEHOLDS` (`read=true, write=true`), `PERSONS` (`read=true, write=true`).
+    - `ACCOUNTANT`: `UNITS` (`read=true, write=false`), `HOUSEHOLDS` (`read=true, write=false`), `PERSONS` (`read=true, write=false`).
+    - `ADMIN`: `PERSONS` (`read=true, write=true`), `VERIFICATIONS` (`read=true, write=true`), `ACCOUNTS` (`read=true, write=true`).
+    - `USER`: chỉ có `HOME`, `PROFILE`.
+- **Lỗi:**
+  - `401 Unauthorized` (`UNAUTHORIZED`): Chưa đăng nhập, Access Token không hợp lệ hoặc tài khoản đã bị vô hiệu hóa.
 
 ---
 
