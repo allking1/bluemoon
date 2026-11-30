@@ -6,13 +6,23 @@ import com.project.bluemoon.identity.repository.AppRoleRepository;
 import com.project.bluemoon.identity.repository.AuditLogRepository;
 import com.project.bluemoon.identity.repository.RefreshTokenRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
+import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class AccountAdminService {
@@ -33,6 +43,56 @@ public class AccountAdminService {
         this.refreshTokenRepository = refreshTokenRepository;
         this.auditLogRepository = auditLogRepository;
         this.authService = authService;
+    }
+
+    /**
+     * Liệt kê và lọc danh sách tài khoản theo phân trang.
+     * Tách 2 bước truy vấn ID rồi fetch EntityGraph theo batch để tránh HHH90003004 và N+1 khi join roles.
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<UserProfileResponse> listAccounts(
+            String username, AccountStatus status, RoleCode role, int page, int size) {
+        Pageable pageable = IdentityPageRequests.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
+        String usernamePattern = toContainsLikePattern(username);
+        Page<Long> idPage = accountRepository.searchIds(usernamePattern, status, role, pageable);
+        if (idPage.isEmpty()) {
+            return new PageResponse<>(
+                    List.of(),
+                    idPage.getNumber(),
+                    idPage.getSize(),
+                    idPage.getTotalElements(),
+                    idPage.getTotalPages());
+        }
+        Map<Long, UserAccount> accountsById = accountRepository.findAllWithRolesByIdIn(idPage.getContent()).stream()
+                .collect(Collectors.toMap(UserAccount::getId, Function.identity()));
+        List<UserProfileResponse> items = idPage.getContent().stream()
+                .map(accountsById::get)
+                .map(authService::mapToProfile)
+                .toList();
+        return new PageResponse<>(
+                items,
+                idPage.getNumber(),
+                idPage.getSize(),
+                idPage.getTotalElements(),
+                idPage.getTotalPages());
+    }
+
+    @Transactional(readOnly = true)
+    public UserProfileResponse getAccount(Long targetAccountId) {
+        UserAccount account = accountRepository.findWithRolesById(targetAccountId)
+                .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", targetAccountId));
+        return authService.mapToProfile(account);
+    }
+
+    private static String toContainsLikePattern(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return null;
+        }
+        String escaped = raw.trim().toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
     }
 
     @Transactional

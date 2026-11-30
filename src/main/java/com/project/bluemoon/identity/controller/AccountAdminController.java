@@ -2,9 +2,11 @@ package com.project.bluemoon.identity.controller;
 
 import com.project.bluemoon.identity.dto.request.AssignRoleRequest;
 import com.project.bluemoon.identity.dto.response.UserProfileResponse;
+import com.project.bluemoon.identity.entity.AccountStatus;
 import com.project.bluemoon.identity.entity.RoleCode;
 import com.project.bluemoon.identity.service.AccountAdminService;
 import com.project.bluemoon.security.UserPrincipal;
+import com.project.bluemoon.shared.api.PageResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -18,6 +20,21 @@ public class AccountAdminController {
 
     public AccountAdminController(AccountAdminService accountAdminService) {
         this.accountAdminService = accountAdminService;
+    }
+
+    @GetMapping
+    public ResponseEntity<PageResponse<UserProfileResponse>> listAccounts(
+            @RequestParam(required = false) String username,
+            @RequestParam(required = false) AccountStatus status,
+            @RequestParam(required = false) RoleCode role,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(accountAdminService.listAccounts(username, status, role, page, size));
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<UserProfileResponse> getAccount(@PathVariable Long id) {
+        return ResponseEntity.ok(accountAdminService.getAccount(id));
     }
 
     @PostMapping("/{id}/roles")

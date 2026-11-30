@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -202,7 +203,9 @@ class AccountAdminControllerIntegrationTest {
         mockMvc.perform(post("/api/v1/admin/accounts/" + targetUserId + "/disable")
                         .header("Authorization", "Bearer " + staffToken)
                         .param("reason", "Hacking attempt"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code", is("FORBIDDEN")))
+                .andExpect(jsonPath("$.errorCode", is("FORBIDDEN")));
 
         // Thử gán role
         AssignRoleRequest roleReq = new AssignRoleRequest(RoleCode.ADMIN);
@@ -210,7 +213,56 @@ class AccountAdminControllerIntegrationTest {
                         .header("Authorization", "Bearer " + staffToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(roleReq)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code", is("FORBIDDEN")));
+
+        // Thử xem danh sách hoặc chi tiết tài khoản
+        mockMvc.perform(get("/api/v1/admin/accounts")
+                        .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code", is("FORBIDDEN")));
+    }
+
+    @Test
+    @DisplayName("ADMIN liệt kê, lọc và xem chi tiết tài khoản thành công qua GET /api/v1/admin/accounts")
+    void testListAndGetAccounts_Success() throws Exception {
+        UserAccount pending = new UserAccount("pending_acc", passwordEncoder.encode("pass"), AccountStatus.PENDING_VERIFICATION);
+        accountRepository.save(pending);
+
+        // Liệt kê tất cả theo PageResponse
+        mockMvc.perform(get("/api/v1/admin/accounts")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(3)))
+                .andExpect(jsonPath("$.content").doesNotExist())
+                .andExpect(jsonPath("$.page", is(0)))
+                .andExpect(jsonPath("$.totalElements", is(3)));
+
+        // Lọc theo username + status + role
+        mockMvc.perform(get("/api/v1/admin/accounts")
+                        .param("username", "STAFF")
+                        .param("status", "ACTIVE")
+                        .param("role", "USER")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].accountId", is(targetUserId.intValue())))
+                .andExpect(jsonPath("$.items[0].username", is("staffuser")))
+                .andExpect(jsonPath("$.items[0].person.fullName", is("Staff Member")));
+
+        // Xem chi tiết theo ID
+        mockMvc.perform(get("/api/v1/admin/accounts/" + targetUserId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accountId", is(targetUserId.intValue())))
+                .andExpect(jsonPath("$.username", is("staffuser")))
+                .andExpect(jsonPath("$.roles", hasItem("USER")));
+
+        // Xem chi tiết ID không tồn tại -> 404
+        mockMvc.perform(get("/api/v1/admin/accounts/999999")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code", is("NOT_FOUND")));
     }
 
     @Test

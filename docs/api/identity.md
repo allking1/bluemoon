@@ -53,6 +53,8 @@
 | `/api/v1/persons/{id}` | `PUT` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ADMIN`) | Cập nhật hồ sơ người |
 | `/api/v1/persons/{id}` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ADMIN`) | Xem chi tiết hồ sơ người |
 | `/api/v1/persons` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ADMIN`) | Tìm kiếm/tra cứu danh sách người |
+| `/api/v1/admin/accounts` | `GET` | Account `ACTIVE` + `ROLE_ADMIN` | Liệt kê/tìm kiếm danh sách tài khoản |
+| `/api/v1/admin/accounts/{id}` | `GET` | Account `ACTIVE` + `ROLE_ADMIN` | Xem chi tiết tài khoản |
 | `/api/v1/admin/accounts/{id}/roles` | `POST` | Account `ACTIVE` + `ROLE_ADMIN` | Gán vai trò cho tài khoản |
 | `/api/v1/admin/accounts/{id}/roles/{roleCode}` | `DELETE` | Account `ACTIVE` + `ROLE_ADMIN` | Thu hồi vai trò của tài khoản |
 | `/api/v1/admin/accounts/{id}/disable` | `POST` | Account `ACTIVE` + `ROLE_ADMIN` | Vô hiệu hóa tài khoản |
@@ -607,6 +609,20 @@ Hỗ trợ tìm kiếm hồ sơ người theo họ tên (chứa chuỗi, không 
 ## 5. BM-005 — Quản trị Tài khoản & Vai trò (`/api/v1/admin/accounts`)
 
 Chỉ dành riêng cho quản trị viên (`ROLE_ADMIN` với tài khoản `ACTIVE`).
+
+### 5.0. Liệt kê & tìm kiếm tài khoản (`GET /api/v1/admin/accounts`) và Xem chi tiết (`GET /api/v1/admin/accounts/{id}`)
+- **Method / Path:** `GET /api/v1/admin/accounts?username=staff&status=ACTIVE&role=MANAGER&page=0&size=20`
+- **Quyền:** Account `ACTIVE` có `ROLE_ADMIN`
+- **Query Parameters:**
+  - `username`: Chuỗi tìm kiếm theo tên đăng nhập (chứa chuỗi, không phân biệt hoa thường, tùy chọn).
+  - `status`: Lọc theo trạng thái tài khoản (`PENDING_VERIFICATION`, `ACTIVE`, `DISABLED`, tùy chọn).
+  - `role`: Lọc theo vai trò (`ADMIN`, `MANAGER`, `ACCOUNTANT`, `USER`, tùy chọn).
+  - `page`: Số thứ tự trang, bắt đầu từ `0` (mặc định `0`).
+  - `size`: Kích thước trang, giới hạn `1..100` (mặc định `20`).
+- **Response (`200 OK` - `PageResponse<UserProfileResponse>`):** Danh sách tài khoản kèm vai trò và thông tin `Person` tóm tắt nếu đã liên kết.
+- **Xem chi tiết (`GET /api/v1/admin/accounts/{id}`):**
+  - **Response (`200 OK` - `UserProfileResponse`):** Chi tiết tài khoản theo ID.
+  - **Lỗi:** `404 Not Found` (`NOT_FOUND`) nếu không tìm thấy tài khoản.
 
 ### 5.1. Gán vai trò cho tài khoản (`POST /api/v1/admin/accounts/{id}/roles`)
 - **Method / Path:** `POST /api/v1/admin/accounts/{id}/roles`

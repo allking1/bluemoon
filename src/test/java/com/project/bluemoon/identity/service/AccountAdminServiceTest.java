@@ -9,17 +9,24 @@ import com.project.bluemoon.identity.repository.AppRoleRepository;
 import com.project.bluemoon.identity.repository.AuditLogRepository;
 import com.project.bluemoon.identity.repository.RefreshTokenRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
+import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
+import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -123,5 +130,50 @@ class AccountAdminServiceTest {
         assertEquals(1L, target.getCredentialsVersion());
         verify(refreshTokenRepository).revokeAllByAccountId(eq(20L), eq("ACCOUNT_DISABLED"), any(Instant.class));
         verify(auditLogRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("Liệt kê tài khoản trả về PageResponse giữ đúng thứ tự ID và lọc theo tham số")
+    void testListAccounts_Success() {
+        UserAccount acc1 = new UserAccount("alpha", "pass", AccountStatus.ACTIVE);
+        acc1.setId(2L);
+        UserAccount acc2 = new UserAccount("beta", "pass", AccountStatus.PENDING_VERIFICATION);
+        acc2.setId(5L);
+
+        PageRequest pageable = PageRequest.of(0, 20, Sort.by(Sort.Direction.ASC, "id"));
+        when(accountRepository.searchIds("%al%", AccountStatus.ACTIVE, RoleCode.USER, pageable))
+                .thenReturn(new PageImpl<>(List.of(2L, 5L), pageable, 2));
+        when(accountRepository.findAllWithRolesByIdIn(List.of(2L, 5L)))
+                .thenReturn(List.of(acc2, acc1));
+
+        UserProfileResponse p1 = new UserProfileResponse(2L, "alpha", AccountStatus.ACTIVE, Set.of(RoleCode.USER), null, Instant.now());
+        UserProfileResponse p2 = new UserProfileResponse(5L, "beta", AccountStatus.PENDING_VERIFICATION, Set.of(), null, Instant.now());
+        when(authService.mapToProfile(acc1)).thenReturn(p1);
+        when(authService.mapToProfile(acc2)).thenReturn(p2);
+
+        PageResponse<UserProfileResponse> result = accountAdminService.listAccounts(" al ", AccountStatus.ACTIVE, RoleCode.USER, 0, 20);
+
+        assertEquals(2, result.items().size());
+        assertEquals(2L, result.items().get(0).getAccountId());
+        assertEquals(5L, result.items().get(1).getAccountId());
+        assertEquals(0, result.page());
+        assertEquals(20, result.size());
+        assertEquals(2L, result.totalElements());
+    }
+
+    @Test
+    @DisplayName("Xem chi tiết tài khoản không tồn tại ném ResourceNotFoundException")
+    void testGetAccount_NotFound() {
+        when(accountRepository.findWithRolesById(999L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> accountAdminService.getAccount(999L));
+    }
+
+    @Test
+    @DisplayName("Liệt kê tài khoản với page/size không hợp lệ ném BusinessException INVALID_PAGE")
+    void testListAccounts_InvalidPage() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> accountAdminService.listAccounts(null, null, null, -1, 20));
+        assertEquals("INVALID_PAGE", ex.getCode());
     }
 }
