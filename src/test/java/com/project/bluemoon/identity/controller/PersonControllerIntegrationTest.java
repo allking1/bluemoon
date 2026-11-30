@@ -129,7 +129,7 @@ class PersonControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("USER thường tạo hồ sơ Person bị từ chối 403 Forbidden")
+    @DisplayName("USER thường tạo hồ sơ Person bị từ chối 403 Forbidden kèm code FORBIDDEN")
     void testUserCreatePerson_Returns403() throws Exception {
         CreatePersonRequest request = new CreatePersonRequest(
                 "Đỗ Thị Mai", null, null, null, null, null
@@ -141,16 +141,21 @@ class PersonControllerIntegrationTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.type").doesNotExist())
-                .andExpect(jsonPath("$.status", is(403)));
+                .andExpect(jsonPath("$.status", is(403)))
+                .andExpect(jsonPath("$.code", is("FORBIDDEN")))
+                .andExpect(jsonPath("$.errorCode", is("FORBIDDEN")));
     }
 
     @Test
-    @DisplayName("MANAGER tra cứu danh sách Person qua GET /api/v1/persons")
+    @DisplayName("MANAGER tra cứu danh sách Person qua GET /api/v1/persons theo PageResponse")
     void testSearchPersons_Success() throws Exception {
         mockMvc.perform(get("/api/v1/persons")
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content").isArray());
+                .andExpect(jsonPath("$.items").isArray())
+                .andExpect(jsonPath("$.content").doesNotExist())
+                .andExpect(jsonPath("$.page", is(0)))
+                .andExpect(jsonPath("$.size", is(20)));
     }
 
     @Test
@@ -168,9 +173,10 @@ class PersonControllerIntegrationTest {
                         .param("identityNumber", "079195000111")
                         .header("Authorization", "Bearer " + managerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.length()", is(1)))
-                .andExpect(jsonPath("$.content[0].fullName", is("Nguyen Van A")))
-                .andExpect(jsonPath("$.content[0].identityNumber", is("079195000111")));
+                .andExpect(jsonPath("$.items.length()", is(1)))
+                .andExpect(jsonPath("$.items[0].fullName", is("Nguyen Van A")))
+                .andExpect(jsonPath("$.items[0].identityNumber", is("079195000111")))
+                .andExpect(jsonPath("$.totalElements", is(1)));
     }
 
     @Test

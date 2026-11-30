@@ -367,10 +367,10 @@ Tài khoản ở trạng thái `PENDING_VERIFICATION` có thể gửi yêu cầu
 - **Query Parameters:**
   - `page`: Số thứ tự trang, bắt đầu từ `0` (mặc định `0`).
   - `size`: Kích thước trang, giới hạn tối đa `100` (mặc định `20`).
-- **Response (`200 OK` - `Page<VerificationRequestResponse>`):**
+- **Response (`200 OK` - `PageResponse<VerificationRequestResponse>`):**
   ```json
   {
-    "content": [
+    "items": [
       {
         "requestId": 8,
         "accountId": 25,
@@ -386,11 +386,10 @@ Tài khoản ở trạng thái `PENDING_VERIFICATION` có thể gửi yêu cầu
         "reviewedByAccountId": null
       }
     ],
-    "pageable": { ... },
-    "totalElements": 1,
-    "totalPages": 1,
+    "page": 0,
     "size": 20,
-    "number": 0
+    "totalElements": 1,
+    "totalPages": 1
   }
   ```
   *(Các bản ghi được sắp xếp theo thời gian gửi `submittedAt` tăng dần theo thứ tự FIFO).*
@@ -579,11 +578,11 @@ Hỗ trợ tìm kiếm hồ sơ người theo họ tên (chứa chuỗi, không 
   - `fullName`: Chuỗi tìm kiếm theo họ tên (tùy chọn).
   - `identityNumber`: Chuỗi tìm kiếm theo CCCD/CMND (tùy chọn).
   - `page`: Số thứ tự trang, bắt đầu từ `0` (mặc định `0`).
-  - `size`: Kích thước trang, tối đa `100` (mặc định `20`).
-- **Response (`200 OK` - `Page<PersonResponse>`):**
+  - `size`: Kích thước trang, giới hạn `1..100` (mặc định `20`).
+- **Response (`200 OK` - `PageResponse<PersonResponse>`):**
   ```json
   {
-    "content": [
+    "items": [
       {
         "id": 16,
         "fullName": "Trần Thị Bích Ngọc",
@@ -596,11 +595,10 @@ Hỗ trợ tìm kiếm hồ sơ người theo họ tên (chứa chuỗi, không 
         "createdAt": "2026-10-30T11:00:00Z"
       }
     ],
-    "pageable": { ... },
-    "totalElements": 1,
-    "totalPages": 1,
+    "page": 0,
     "size": 20,
-    "number": 0
+    "totalElements": 1,
+    "totalPages": 1
   }
   ```
 
@@ -752,3 +750,4 @@ Khi gặp lỗi dữ liệu đầu vào (`400 Bad Request` do `@Valid`), respons
 | `MISSING_MATCHED_PERSON` | `422 Unprocessable Entity` | Thiếu `matchedPersonId` khi duyệt đơn xác minh |
 | `MISSING_EVIDENCE` | `422 Unprocessable Entity` | Thiếu `evidenceRef` khi duyệt đơn xác minh |
 | `MISSING_REASON` | `422 Unprocessable Entity` | Thiếu `reviewReason` khi duyệt hoặc từ chối đơn xác minh |
+| `INVALID_PAGE` | `422 Unprocessable Entity` | Tham số phân trang `page < 0` hoặc `size` ngoài khoảng `1..100` |

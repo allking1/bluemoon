@@ -149,16 +149,21 @@ class VerificationControllerIntegrationTest {
         mockMvc.perform(get("/api/v1/verification-requests/pending")
                         .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.status", is(403)));
+                .andExpect(jsonPath("$.status", is(403)))
+                .andExpect(jsonPath("$.code", is("FORBIDDEN")))
+                .andExpect(jsonPath("$.errorCode", is("FORBIDDEN")));
     }
 
     @Test
-    @DisplayName("ADMIN xem hàng đợi pending queue thành công")
+    @DisplayName("ADMIN xem hàng đợi pending queue thành công theo PageResponse")
     void testAdminAccessPendingQueue_Returns200() throws Exception {
         mockMvc.perform(get("/api/v1/verification-requests/pending")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content").isArray());
+                .andExpect(jsonPath("$.items").isArray())
+                .andExpect(jsonPath("$.content").doesNotExist())
+                .andExpect(jsonPath("$.page", is(0)))
+                .andExpect(jsonPath("$.size", is(20)));
     }
 
     @Test

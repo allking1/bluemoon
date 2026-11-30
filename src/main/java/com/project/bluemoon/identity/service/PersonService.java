@@ -9,11 +9,13 @@ import com.project.bluemoon.identity.entity.UserAccount;
 import com.project.bluemoon.identity.repository.AuditLogRepository;
 import com.project.bluemoon.identity.repository.PersonRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
+import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -132,19 +134,20 @@ public class PersonService {
     }
 
     @Transactional(readOnly = true)
-    public Page<PersonResponse> searchPersons(String fullName, String identityNumber, Pageable pageable) {
+    public PageResponse<PersonResponse> searchPersons(String fullName, String identityNumber, int page, int size) {
+        Pageable pageable = IdentityPageRequests.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
+        Page<Person> result;
         if (StringUtils.hasText(fullName) && StringUtils.hasText(identityNumber)) {
-            return personRepository.findByFullNameContainingIgnoreCaseAndIdentityNumberContaining(
-                    fullName.trim(), identityNumber.trim(), pageable).map(this::mapToResponse);
+            result = personRepository.findByFullNameContainingIgnoreCaseAndIdentityNumberContaining(
+                    fullName.trim(), identityNumber.trim(), pageable);
         } else if (StringUtils.hasText(fullName)) {
-            return personRepository.findByFullNameContainingIgnoreCase(fullName.trim(), pageable)
-                    .map(this::mapToResponse);
+            result = personRepository.findByFullNameContainingIgnoreCase(fullName.trim(), pageable);
         } else if (StringUtils.hasText(identityNumber)) {
-            return personRepository.findByIdentityNumber(identityNumber.trim(), pageable)
-                    .map(this::mapToResponse);
+            result = personRepository.findByIdentityNumber(identityNumber.trim(), pageable);
         } else {
-            return personRepository.findAll(pageable).map(this::mapToResponse);
+            result = personRepository.findAll(pageable);
         }
+        return PageResponse.from(result, this::mapToResponse);
     }
 
     public PersonResponse mapToResponse(Person person) {

@@ -8,6 +8,8 @@ import com.project.bluemoon.identity.entity.Person;
 import com.project.bluemoon.identity.repository.AuditLogRepository;
 import com.project.bluemoon.identity.repository.PersonRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
+import com.project.bluemoon.shared.api.PageResponse;
+import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,10 +19,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -180,53 +182,53 @@ class PersonServiceTest {
     @Test
     @DisplayName("Tra cứu Person theo cả fullName và identityNumber")
     void testSearchPersons_BothFullNameAndIdentityNumber() {
-        Pageable pageable = PageRequest.of(0, 10);
+        Pageable pageable = PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "id"));
         Person person = new Person("Nguyễn Văn A");
         person.setId(1L);
         person.setIdentityNumber("079195000123");
         when(personRepository.findByFullNameContainingIgnoreCaseAndIdentityNumberContaining("Nguyễn", "079", pageable))
                 .thenReturn(new PageImpl<>(List.of(person), pageable, 1));
 
-        Page<PersonResponse> result = personService.searchPersons(" Nguyễn ", " 079 ", pageable);
+        PageResponse<PersonResponse> result = personService.searchPersons(" Nguyễn ", " 079 ", 0, 10);
 
         assertNotNull(result);
-        assertEquals(1, result.getTotalElements());
-        assertEquals("Nguyễn Văn A", result.getContent().get(0).getFullName());
+        assertEquals(1, result.totalElements());
+        assertEquals("Nguyễn Văn A", result.items().get(0).getFullName());
         verify(personRepository).findByFullNameContainingIgnoreCaseAndIdentityNumberContaining("Nguyễn", "079", pageable);
     }
 
     @Test
     @DisplayName("Tra cứu Person chỉ theo fullName")
     void testSearchPersons_FullNameOnly() {
-        Pageable pageable = PageRequest.of(0, 10);
+        Pageable pageable = PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "id"));
         Person person = new Person("Trần Thị B");
         person.setId(2L);
         when(personRepository.findByFullNameContainingIgnoreCase("Trần", pageable))
                 .thenReturn(new PageImpl<>(List.of(person), pageable, 1));
 
-        Page<PersonResponse> result = personService.searchPersons(" Trần ", null, pageable);
+        PageResponse<PersonResponse> result = personService.searchPersons(" Trần ", null, 0, 10);
 
         assertNotNull(result);
-        assertEquals(1, result.getTotalElements());
-        assertEquals("Trần Thị B", result.getContent().get(0).getFullName());
+        assertEquals(1, result.totalElements());
+        assertEquals("Trần Thị B", result.items().get(0).getFullName());
         verify(personRepository).findByFullNameContainingIgnoreCase("Trần", pageable);
     }
 
     @Test
     @DisplayName("Tra cứu Person chỉ theo identityNumber khớp chính xác")
     void testSearchPersons_IdentityNumberOnly() {
-        Pageable pageable = PageRequest.of(0, 10);
+        Pageable pageable = PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "id"));
         Person person = new Person("Lê Văn C");
         person.setId(3L);
         person.setIdentityNumber("079195000999");
         when(personRepository.findByIdentityNumber("079195000999", pageable))
                 .thenReturn(new PageImpl<>(List.of(person), pageable, 1));
 
-        Page<PersonResponse> result = personService.searchPersons(null, " 079195000999 ", pageable);
+        PageResponse<PersonResponse> result = personService.searchPersons(null, " 079195000999 ", 0, 10);
 
         assertNotNull(result);
-        assertEquals(1, result.getTotalElements());
-        assertEquals("079195000999", result.getContent().get(0).getIdentityNumber());
+        assertEquals(1, result.totalElements());
+        assertEquals("079195000999", result.items().get(0).getIdentityNumber());
         verify(personRepository).findByIdentityNumber("079195000999", pageable);
         verify(personRepository, never()).findAll(any(Pageable.class));
     }
@@ -234,17 +236,29 @@ class PersonServiceTest {
     @Test
     @DisplayName("Tra cứu Person không truyền tham số trả về tất cả")
     void testSearchPersons_NeitherProvided_ReturnsAll() {
-        Pageable pageable = PageRequest.of(0, 10);
+        Pageable pageable = PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "id"));
         Person person = new Person("Phạm Văn D");
         person.setId(4L);
         when(personRepository.findAll(pageable))
                 .thenReturn(new PageImpl<>(List.of(person), pageable, 1));
 
-        Page<PersonResponse> result = personService.searchPersons(null, "   ", pageable);
+        PageResponse<PersonResponse> result = personService.searchPersons(null, "   ", 0, 10);
 
         assertNotNull(result);
-        assertEquals(1, result.getTotalElements());
+        assertEquals(1, result.totalElements());
         verify(personRepository).findAll(pageable);
+    }
+
+    @Test
+    @DisplayName("Tra cứu Person với tham số phân trang không hợp lệ ném BusinessException INVALID_PAGE")
+    void testSearchPersons_InvalidPagination_ThrowsBusinessException() {
+        BusinessException exNeg = assertThrows(BusinessException.class,
+                () -> personService.searchPersons(null, null, -1, 20));
+        assertEquals("INVALID_PAGE", exNeg.getCode());
+
+        BusinessException exSize = assertThrows(BusinessException.class,
+                () -> personService.searchPersons(null, null, 0, 101));
+        assertEquals("INVALID_PAGE", exSize.getCode());
     }
 
     @Test

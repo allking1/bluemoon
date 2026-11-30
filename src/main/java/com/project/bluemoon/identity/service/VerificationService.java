@@ -6,11 +6,11 @@ import com.project.bluemoon.identity.dto.response.PersonSummaryResponse;
 import com.project.bluemoon.identity.dto.response.VerificationRequestResponse;
 import com.project.bluemoon.identity.entity.*;
 import com.project.bluemoon.identity.repository.*;
+import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -92,9 +92,12 @@ public class VerificationService {
     }
 
     @Transactional(readOnly = true)
-    public Page<VerificationRequestResponse> getPendingRequests(Pageable pageable) {
-        return verificationRepository.findByStatusOrderBySubmittedAtAsc(VerificationStatus.PENDING, pageable)
-                .map(this::mapToResponse);
+    public PageResponse<VerificationRequestResponse> getPendingRequests(int page, int size) {
+        Pageable pageable = IdentityPageRequests.of(page, size);
+        return PageResponse.from(
+                verificationRepository.findByStatusOrderBySubmittedAtAsc(VerificationStatus.PENDING, pageable),
+                this::mapToResponse
+        );
     }
 
     @Transactional

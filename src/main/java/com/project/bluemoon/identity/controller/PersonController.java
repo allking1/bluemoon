@@ -5,10 +5,8 @@ import com.project.bluemoon.identity.dto.request.UpdatePersonRequest;
 import com.project.bluemoon.identity.dto.response.PersonResponse;
 import com.project.bluemoon.identity.service.PersonService;
 import com.project.bluemoon.security.UserPrincipal;
+import com.project.bluemoon.shared.api.PageResponse;
 import jakarta.validation.Valid;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -50,13 +48,12 @@ public class PersonController {
     }
 
     @GetMapping
-    public ResponseEntity<Page<PersonResponse>> searchPersons(
+    public ResponseEntity<PageResponse<PersonResponse>> searchPersons(
             @RequestParam(required = false) String fullName,
             @RequestParam(required = false) String identityNumber,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Pageable pageable = PageRequest.of(page, Math.min(size, 100));
-        Page<PersonResponse> response = personService.searchPersons(fullName, identityNumber, pageable);
+        PageResponse<PersonResponse> response = personService.searchPersons(fullName, identityNumber, page, size);
         return ResponseEntity.ok(response);
     }
 }
