@@ -88,6 +88,8 @@ public class SecurityConfig {
             ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                     HttpStatus.UNAUTHORIZED, "Yêu cầu cần xác thực hoặc token không hợp lệ");
             problem.setTitle("Unauthorized");
+            problem.setProperty("code", "UNAUTHORIZED");
+            problem.setProperty("errorCode", "UNAUTHORIZED");
             problem.setProperty("timestamp", Instant.now());
 
             objectMapper.writeValue(response.getWriter(), problem);
@@ -104,6 +106,8 @@ public class SecurityConfig {
             ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                     HttpStatus.FORBIDDEN, "Bạn không có quyền thực hiện thao tác này");
             problem.setTitle("Access Denied");
+            problem.setProperty("code", "FORBIDDEN");
+            problem.setProperty("errorCode", "FORBIDDEN");
             problem.setProperty("timestamp", Instant.now());
 
             objectMapper.writeValue(response.getWriter(), problem);
