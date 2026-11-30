@@ -5,6 +5,7 @@ import com.project.bluemoon.identity.entity.AccountStatus;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -66,7 +67,8 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/verification-requests/*/approve").access(hasActiveRole("ADMIN"))
                 .requestMatchers("/api/v1/verification-requests/*/reject").access(hasActiveRole("ADMIN"))
 
-                // MANAGER and ADMIN endpoints for person management (requires ACTIVE status)
+                // MANAGER, ADMIN, and ACCOUNTANT can read persons; only MANAGER and ADMIN can create/update
+                .requestMatchers(HttpMethod.GET, "/api/v1/persons/**").access(hasActiveRole("MANAGER", "ADMIN", "ACCOUNTANT"))
                 .requestMatchers("/api/v1/persons/**").access(hasActiveRole("MANAGER", "ADMIN"))
 
                 // All other API endpoints require authentication
