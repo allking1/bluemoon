@@ -180,6 +180,33 @@ class PersonControllerIntegrationTest {
     }
 
     @Test
+    @DisplayName("Cập nhật Person với số điện thoại tối đa 32 ký tự thành công, quá 32 ký tự trả về 400")
+    void testUpdatePerson_PhoneNumberMax32() throws Exception {
+        String phone32 = "01234567890123456789012345678901";
+        Person person = new Person("Phone Test");
+        person.setPhoneNumber(phone32);
+        Person saved = personRepository.save(person);
+
+        UpdatePersonRequest validReq = new UpdatePersonRequest(
+                "Phone Test Updated", null, null, null, phone32, null, saved.getVersion());
+        mockMvc.perform(put("/api/v1/persons/" + saved.getId())
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(validReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.phoneNumber", is(phone32)));
+
+        UpdatePersonRequest tooLongReq = new UpdatePersonRequest(
+                "Phone Test Updated", null, null, null, phone32 + "9", null, saved.getVersion() + 1);
+        mockMvc.perform(put("/api/v1/persons/" + saved.getId())
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(tooLongReq)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code", is("VALIDATION_FAILED")));
+    }
+
+    @Test
     @DisplayName("MANAGER cập nhật Person thành công khi version khớp")
     void testUpdatePerson_Success() throws Exception {
         Person person = new Person("Original Name");

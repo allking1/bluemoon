@@ -550,13 +550,13 @@ Cập nhật thông tin hồ sơ `Person`. Sử dụng cơ chế khóa lạc qua
   | `dateOfBirth` | LocalDate | Không | Định dạng `YYYY-MM-DD` |
   | `gender` | Enum | Không | `MALE`, `FEMALE`, `OTHER`, `UNSPECIFIED` |
   | `identityNumber` | String | Không | Tối đa 32 ký tự, duy nhất trong hệ thống nếu có |
-  | `phoneNumber` | String | Không | Tối đa 15 ký tự |
+  | `phoneNumber` | String | Không | Tối đa 32 ký tự |
   | `email` | String | Không | `@Email`, tối đa 254 ký tự |
   | `version` | Long | Có | `@NotNull`, phiên bản hiện tại của bản ghi |
 
 - **Response (`200 OK` - `PersonResponse`):** Bản ghi sau khi cập nhật với `version` tăng thêm 1.
 - **Lỗi:**
-  - `400 Bad Request`: `VALIDATION_FAILED` — Thiếu trường bắt buộc hoặc số điện thoại quá 15 ký tự.
+  - `400 Bad Request`: `VALIDATION_FAILED` — Thiếu trường bắt buộc hoặc số điện thoại quá 32 ký tự.
   - `404 Not Found`: `NOT_FOUND` — Không tìm thấy hồ sơ người với ID tương ứng.
   - `409 Conflict`: `PERSON_VERSION_CONFLICT` — Xung đột phiên bản dữ liệu khi cập nhật đồng thời (`version` trong request không khớp với giá trị hiện tại trong cơ sở dữ liệu).
   - `409 Conflict`: `IDENTITY_NUMBER_EXISTS` — Số giấy tờ định danh mới bị trùng với người khác.

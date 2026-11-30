@@ -21,7 +21,7 @@ public class UpdatePersonRequest {
     @Size(max = 32, message = "Số định danh chỉ chứa tối đa 32 ký tự")
     private String identityNumber;
 
-    @Size(max = 15, message = "Số điện thoại chỉ chứa tối đa 15 ký tự")
+    @Size(max = 32, message = "Số điện thoại tối đa 32 ký tự")
     private String phoneNumber;
 
     @Email(message = "Email không đúng định dạng")
