@@ -51,8 +51,8 @@
 | `/api/v1/verification-requests/{id}/reject` | `POST` | Account `ACTIVE` + `ROLE_ADMIN` | Từ chối đơn xác minh |
 | `/api/v1/persons` | `POST` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ADMIN`) | Tạo mới hồ sơ người |
 | `/api/v1/persons/{id}` | `PUT` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ADMIN`) | Cập nhật hồ sơ người |
-| `/api/v1/persons/{id}` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ADMIN`) | Xem chi tiết hồ sơ người |
-| `/api/v1/persons` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ADMIN`) | Tìm kiếm/tra cứu danh sách người |
+| `/api/v1/persons/{id}` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER`, `ROLE_ADMIN` hoặc `ROLE_ACCOUNTANT`) | Xem chi tiết hồ sơ người |
+| `/api/v1/persons` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER`, `ROLE_ADMIN` hoặc `ROLE_ACCOUNTANT`) | Tìm kiếm/tra cứu danh sách người |
 | `/api/v1/admin/accounts` | `GET` | Account `ACTIVE` + `ROLE_ADMIN` | Liệt kê/tìm kiếm danh sách tài khoản |
 | `/api/v1/admin/accounts/{id}` | `GET` | Account `ACTIVE` + `ROLE_ADMIN` | Xem chi tiết tài khoản |
 | `/api/v1/admin/accounts/{id}/roles` | `POST` | Account `ACTIVE` + `ROLE_ADMIN` | Gán vai trò cho tài khoản |
@@ -565,7 +565,7 @@ Cập nhật thông tin hồ sơ `Person`. Sử dụng cơ chế khóa lạc qua
 
 ### 4.3. Xem chi tiết hồ sơ Person (`GET /api/v1/persons/{id}`)
 - **Method / Path:** `GET /api/v1/persons/{id}`
-- **Quyền:** Account `ACTIVE` có `ROLE_MANAGER` hoặc `ROLE_ADMIN`
+- **Quyền:** Account `ACTIVE` có `ROLE_MANAGER`, `ROLE_ADMIN` hoặc `ROLE_ACCOUNTANT`
 - **Response (`200 OK` - `PersonResponse`):** Chi tiết hồ sơ `Person`.
 - **Lỗi:** `404 Not Found` nếu không tìm thấy ID.
 
@@ -575,7 +575,7 @@ Cập nhật thông tin hồ sơ `Person`. Sử dụng cơ chế khóa lạc qua
 Hỗ trợ tìm kiếm hồ sơ người theo họ tên (chứa chuỗi, không phân biệt hoa thường) và/hoặc số định danh (chứa chuỗi).
 
 - **Method / Path:** `GET /api/v1/persons?fullName=Tran&identityNumber=079&page=0&size=20`
-- **Quyền:** Account `ACTIVE` có `ROLE_MANAGER` hoặc `ROLE_ADMIN`
+- **Quyền:** Account `ACTIVE` có `ROLE_MANAGER`, `ROLE_ADMIN` hoặc `ROLE_ACCOUNTANT`
 - **Query Parameters:**
   - `fullName`: Chuỗi tìm kiếm theo họ tên (tùy chọn).
   - `identityNumber`: Chuỗi tìm kiếm theo CCCD/CMND (tùy chọn).

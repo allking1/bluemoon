@@ -23,6 +23,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -165,13 +166,15 @@ class AuthControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("Truy cập protected API không có Authorization header trả về 401 ProblemDetail")
+    @DisplayName("Truy cập protected API không có Authorization header trả về 401 ProblemDetail kèm code UNAUTHORIZED")
     void testProtectedEndpoint_WithoutToken_Returns401() throws Exception {
         mockMvc.perform(get("/api/v1/auth/me"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.type").doesNotExist())
                 .andExpect(jsonPath("$.status", is(401)))
-                .andExpect(jsonPath("$.title", is("Unauthorized")));
+                .andExpect(jsonPath("$.title", is("Unauthorized")))
+                .andExpect(jsonPath("$.code", is("UNAUTHORIZED")))
+                .andExpect(jsonPath("$.errorCode", is("UNAUTHORIZED")));
     }
 
     @Test
@@ -258,11 +261,14 @@ class AuthControllerIntegrationTest {
         String token2 = objectMapper.readTree(refresh1Result.getResponse().getContentAsString())
                 .get("refreshToken").asText();
 
-        // 3. Tái sử dụng token1 đã qua sử dụng -> bị phát hiện reuse, trả về 401
+        // 3. Tái sử dụng token1 đã qua sử dụng -> bị phát hiện reuse, trả về 401 với detail đúng ngữ cảnh
         MvcResult reuseResult = mockMvc.perform(post("/api/v1/auth/refresh")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(refresh1Request)))
                 .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code", is("UNAUTHORIZED")))
+                .andExpect(jsonPath("$.detail", containsString("đã qua sử dụng")))
+                .andExpect(jsonPath("$.detail", not(containsString("mật khẩu"))))
                 .andReturn();
 
         // Kiểm tra DB: toàn bộ token trong family đã được cập nhật revoked_at và revoke_reason = REUSE_DETECTED

@@ -65,6 +65,7 @@ class PersonControllerIntegrationTest {
     private PasswordEncoder passwordEncoder;
 
     private String managerToken;
+    private String accountantToken;
     private String userToken;
 
     @BeforeEach
@@ -81,6 +82,8 @@ class PersonControllerIntegrationTest {
 
         AppRole managerRole = appRoleRepository.findByRoleCode(RoleCode.MANAGER)
                 .orElseGet(() -> appRoleRepository.save(new AppRole(RoleCode.MANAGER, "Ban quản lý")));
+        AppRole accountantRole = appRoleRepository.findByRoleCode(RoleCode.ACCOUNTANT)
+                .orElseGet(() -> appRoleRepository.save(new AppRole(RoleCode.ACCOUNTANT, "Kế toán")));
         AppRole userRole = appRoleRepository.findByRoleCode(RoleCode.USER)
                 .orElseGet(() -> appRoleRepository.save(new AppRole(RoleCode.USER, "Cư dân")));
 
@@ -90,6 +93,12 @@ class PersonControllerIntegrationTest {
         manager.addRole(managerRole, null);
         accountRepository.save(manager);
 
+        Person accPerson = personRepository.save(new Person("Accountant Person"));
+        UserAccount accountant = new UserAccount("acc", passwordEncoder.encode("acc123"), AccountStatus.ACTIVE);
+        accountant.setPerson(accPerson);
+        accountant.addRole(accountantRole, null);
+        accountRepository.save(accountant);
+
         Person userPerson = personRepository.save(new Person("Resident Person"));
         UserAccount regularUser = new UserAccount("user", passwordEncoder.encode("user123"), AccountStatus.ACTIVE);
         regularUser.setPerson(userPerson);
@@ -97,6 +106,7 @@ class PersonControllerIntegrationTest {
         accountRepository.save(regularUser);
 
         managerToken = loginAndGetToken("mgr", "mgr123");
+        accountantToken = loginAndGetToken("acc", "acc123");
         userToken = loginAndGetToken("user", "user123");
     }
 
@@ -177,6 +187,39 @@ class PersonControllerIntegrationTest {
                 .andExpect(jsonPath("$.items[0].fullName", is("Nguyen Van A")))
                 .andExpect(jsonPath("$.items[0].identityNumber", is("079195000111")))
                 .andExpect(jsonPath("$.totalElements", is(1)));
+    }
+
+    @Test
+    @DisplayName("ACCOUNTANT ACTIVE xem danh sách và chi tiết Person thành công, nhưng bị chặn POST/PUT 403")
+    void testAccountantCanReadPersonsButCannotWrite() throws Exception {
+        Person person = personRepository.save(new Person("Nguyen Thi Ke Toan"));
+
+        mockMvc.perform(get("/api/v1/persons")
+                        .header("Authorization", "Bearer " + accountantToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isArray());
+
+        mockMvc.perform(get("/api/v1/persons/" + person.getId())
+                        .header("Authorization", "Bearer " + accountantToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fullName", is("Nguyen Thi Ke Toan")));
+
+        CreatePersonRequest createReq = new CreatePersonRequest("New Person", null, null, null, null, null);
+        mockMvc.perform(post("/api/v1/persons")
+                        .header("Authorization", "Bearer " + accountantToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createReq)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code", is("FORBIDDEN")));
+
+        UpdatePersonRequest updateReq = new UpdatePersonRequest(
+                "Updated Name", null, null, null, null, null, person.getVersion());
+        mockMvc.perform(put("/api/v1/persons/" + person.getId())
+                        .header("Authorization", "Bearer " + accountantToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateReq)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code", is("FORBIDDEN")));
     }
 
     @Test
