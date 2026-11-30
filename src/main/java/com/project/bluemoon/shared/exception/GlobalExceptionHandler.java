@@ -156,9 +156,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BadCredentialsException.class)
     public ProblemDetail handleBadCredentials(BadCredentialsException ex) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                HttpStatus.UNAUTHORIZED, "Tên đăng nhập hoặc mật khẩu không chính xác");
+        String detail = (ex.getMessage() != null && !ex.getMessage().isBlank())
+                ? ex.getMessage()
+                : "Tên đăng nhập hoặc mật khẩu không chính xác";
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.UNAUTHORIZED, detail);
         problem.setTitle("Unauthorized");
+        problem.setProperty("code", "UNAUTHORIZED");
+        problem.setProperty("errorCode", "UNAUTHORIZED");
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
@@ -168,6 +172,8 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.UNAUTHORIZED, "Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần");
         problem.setTitle("Account Locked");
+        problem.setProperty("code", "UNAUTHORIZED");
+        problem.setProperty("errorCode", "UNAUTHORIZED");
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
@@ -177,6 +183,8 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.FORBIDDEN, "Tài khoản đã bị vô hiệu hóa hoặc chưa kích hoạt");
         problem.setTitle("Account Disabled");
+        problem.setProperty("code", "FORBIDDEN");
+        problem.setProperty("errorCode", "FORBIDDEN");
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
@@ -186,6 +194,8 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.UNAUTHORIZED, ex.getMessage() != null ? ex.getMessage() : "Yêu cầu xác thực không hợp lệ");
         problem.setTitle("Authentication Failed");
+        problem.setProperty("code", "UNAUTHORIZED");
+        problem.setProperty("errorCode", "UNAUTHORIZED");
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
@@ -195,6 +205,8 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.FORBIDDEN, "Bạn không có quyền thực hiện thao tác này");
         problem.setTitle("Access Denied");
+        problem.setProperty("code", "FORBIDDEN");
+        problem.setProperty("errorCode", "FORBIDDEN");
         problem.setProperty("timestamp", Instant.now());
         return problem;
     }
