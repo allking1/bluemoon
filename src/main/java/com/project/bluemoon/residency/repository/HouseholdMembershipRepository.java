@@ -1,6 +1,7 @@
 package com.project.bluemoon.residency.repository;
 
 import com.project.bluemoon.residency.entity.HouseholdMembership;
+import com.project.bluemoon.residency.entity.HouseholdStatus;
 import com.project.bluemoon.residency.entity.MemberRole;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
@@ -69,4 +70,17 @@ public interface HouseholdMembershipRepository extends JpaRepository<HouseholdMe
     List<Long> findOverlappingOpenEndedPeriodIds(
             @Param("personId") Long personId,
             @Param("validFrom") LocalDate validFrom);
+
+    @Query("""
+            select distinct m.personId
+            from HouseholdMembership m
+            where m.household.id in :householdIds
+              and m.household.status = :householdStatus
+              and m.validFrom <= :effectiveOn
+              and (m.validTo is null or m.validTo > :effectiveOn)
+            """)
+    List<Long> findDistinctActiveMemberPersonIdsByHouseholdIds(
+            @Param("householdIds") Collection<Long> householdIds,
+            @Param("householdStatus") HouseholdStatus householdStatus,
+            @Param("effectiveOn") LocalDate effectiveOn);
 }

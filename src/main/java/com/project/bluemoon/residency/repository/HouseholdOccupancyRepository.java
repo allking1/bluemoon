@@ -1,6 +1,7 @@
 package com.project.bluemoon.residency.repository;
 
 import com.project.bluemoon.residency.entity.HouseholdOccupancy;
+import com.project.bluemoon.residency.entity.HouseholdStatus;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -74,4 +75,21 @@ public interface HouseholdOccupancyRepository extends JpaRepository<HouseholdOcc
             """)
     boolean hasOccupancyAfter(@Param("householdId") long householdId,
                                @Param("closedOn") LocalDate closedOn);
+
+    @Query("""
+            select distinct m.personId
+            from HouseholdOccupancy o
+            join o.household h
+            join HouseholdMembership m on m.household = h
+            where o.unitId in :unitIds
+              and h.status = :householdStatus
+              and o.validFrom <= :effectiveOn
+              and (o.validTo is null or o.validTo > :effectiveOn)
+              and m.validFrom <= :effectiveOn
+              and (m.validTo is null or m.validTo > :effectiveOn)
+            """)
+    List<Long> findDistinctActiveResidentPersonIdsByUnitIds(
+            @Param("unitIds") Collection<Long> unitIds,
+            @Param("householdStatus") HouseholdStatus householdStatus,
+            @Param("effectiveOn") LocalDate effectiveOn);
 }
