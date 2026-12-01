@@ -21,6 +21,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -73,6 +76,44 @@ public class UnitService {
         return toSummary(unit);
     }
 
+    @Transactional(readOnly = true)
+    public List<Long> findActiveUnitIdsByFloors(Collection<Integer> floorNumbers){
+        if (floorNumbers == null || floorNumbers.isEmpty()) {
+            return List.of();
+        }
+        Set<Short> floors = new LinkedHashSet<>();
+        for (Integer floor : floorNumbers){
+            if (floor != null && floor >= Short.MIN_VALUE && floor <= Short.MAX_VALUE){
+                floors.add(floor.shortValue());
+            }
+        }
+        if (floors.isEmpty()){
+            return List.of();
+        }
+        return units.findIdsByStatusAndFloorNumberIn(UnitStatus.ACTIVE, floors);
+    }
+    /**
+     * Contract cho notification: trả danh sách unitId đang ACTIVE thuộc các tầng yêu cầu.
+     */
+    @Transactional(readOnly = true)
+    public Set<Long> filterActiveUnitIds(Collection<Long> unitIds) {
+        if (unitIds == null || unitIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> normalizedIds = new LinkedHashSet<>();
+        for (Long id : unitIds) {
+            if (id != null && id > 0) {
+                normalizedIds.add(id);
+            }
+        }
+        if (normalizedIds.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(units.findIdsByStatusAndIdIn(UnitStatus.ACTIVE, normalizedIds));
+    }
+    /**
+     * Contract cho notification: lọc các unitId hợp lệ tồn tại và đang ACTIVE.
+     */
     @Transactional(readOnly = true)
     public UnitResponse get(long id) {
         currentAccount.requireActiveViewer();
