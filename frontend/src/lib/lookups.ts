@@ -1,0 +1,25 @@
+// Bộ nhớ đệm tra cứu tên theo ID. API hộ/sở hữu/cư trú chỉ trả personId, unitId, householdId.
+import { getPerson, type Person } from '../api/identity'
+import { getUnit, type Unit } from '../api/property'
+import { getHousehold, type Household } from '../api/residency'
+
+function cached<T>(loader: (id: number) => Promise<T>) {
+  const store = new Map<number, Promise<T | null>>()
+  return {
+    get(id: number): Promise<T | null> {
+      let entry = store.get(id)
+      if (!entry) {
+        entry = loader(id).catch(() => null) // 403/404: hiển thị ID thay cho tên
+        store.set(id, entry)
+      }
+      return entry
+    },
+    invalidate(id: number) {
+      store.delete(id)
+    },
+  }
+}
+
+export const personLookup = cached<Person>(getPerson)
+export const unitLookup = cached<Unit>(getUnit)
+export const householdLookup = cached<Household>(getHousehold)

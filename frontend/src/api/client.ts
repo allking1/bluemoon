@@ -1,0 +1,137 @@
+// Gọi API backend qua đường dẫn tương đối /api/v1. Khi dev, Vite proxy chuyển tới backend trong container.
+//
+// Token:
+// - Access token chỉ giữ trong bộ nhớ, không ghi localStorage/sessionStorage.
+// - Refresh token nằm trong cookie HttpOnly do backend đặt; script trên trang không đọc được.
+//   Phần refreshToken trong body response được bỏ qua.
+import type { AuthResponse } from './auth'
+
+const API_BASE = '/api/v1'
+
+// Endpoint công khai: 401 ở đây là kết quả nghiệp vụ (sai mật khẩu, token hết hạn), không phải dấu hiệu cần refresh.
+const NO_REFRESH_PATHS = new Set(['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'])
+
+export type ProblemBody = {
+  status?: number
+  title?: string
+  detail?: string
+  code?: string
+  errorCode?: string
+  errors?: Record<string, string>
+}
+
+export class ApiError extends Error {
+  readonly status: number
+  /** Mã lỗi nghiệp vụ. Backend đang trả cả errorCode và code trong thời gian chuyển đổi (docs/api/property.md). */
+  readonly key: string | null
+  /** Dùng để phân biệt lỗi đăng nhập vốn không có code (Account Locked, Account Disabled). */
+  readonly title: string | null
+  readonly fieldErrors: Readonly<Record<string, string>>
+
+  constructor(status: number, body: ProblemBody | null) {
+    super(`API error ${status}${body?.title ? `: ${body.title}` : ''}`)
+    this.name = 'ApiError'
+    this.status = status // 0 = không kết nối được máy chủ
+    this.key = body?.errorCode ?? body?.code ?? null
+    this.title = body?.title ?? null
+    this.fieldErrors = body?.errors ?? {}
+  }
+}
+
+let accessToken: string | null = null
+let refreshInFlight: Promise<AuthResponse | null> | null = null
+let sessionExpiredHandler: (() => void) | null = null
+
+export function setAccessToken(token: string | null) {
+  accessToken = token
+}
+
+export function setSessionExpiredHandler(handler: (() => void) | null) {
+  sessionExpiredHandler = handler
+}
+
+/**
+ * Xin access token mới bằng cookie refresh_token. Trả null nếu phiên không còn.
+ *
+ * Backend có reuse detection: nếu một refresh token bị dùng hai lần, toàn bộ phiên bị thu hồi.
+ * Vì vậy mọi lần refresh phải chạy tuần tự: trong một tab thì gộp chung một promise,
+ * giữa các tab thì dùng Web Locks. Tab chờ khóa sẽ gửi cookie mới mà tab trước vừa nhận.
+ */
+export function refreshSession(): Promise<AuthResponse | null> {
+  refreshInFlight ??= withRefreshLock().finally(() => {
+    refreshInFlight = null
+  })
+  return refreshInFlight
+}
+
+function withRefreshLock(): Promise<AuthResponse | null> {
+  if ('locks' in navigator) {
+    return navigator.locks.request('bluemoon-refresh-token', () => requestRefresh())
+  }
+  return requestRefresh()
+}
+
+async function requestRefresh(): Promise<AuthResponse | null> {
+  try {
+    const res = await fetch(`${API_BASE}/auth/refresh`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    })
+    if (!res.ok) {
+      accessToken = null
+      return null
+    }
+    const data = (await res.json()) as AuthResponse
+    accessToken = data.accessToken
+    return data
+  } catch {
+    return null
+  }
+}
+
+export type RequestOptions = Omit<RequestInit, 'body'> & { json?: unknown }
+
+export function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return send<T>(path, options, !NO_REFRESH_PATHS.has(path))
+}
+
+async function send<T>(path: string, options: RequestOptions, allowRefresh: boolean): Promise<T> {
+  const { json, headers: extraHeaders, ...init } = options
+  const headers = new Headers(extraHeaders)
+  headers.set('Accept', 'application/json')
+  if (json !== undefined) headers.set('Content-Type', 'application/json')
+  const tokenUsed = accessToken
+  if (tokenUsed) headers.set('Authorization', `Bearer ${tokenUsed}`)
+
+  let res: Response
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers,
+      credentials: 'same-origin',
+      body: json === undefined ? undefined : JSON.stringify(json),
+    })
+  } catch {
+    throw new ApiError(0, null)
+  }
+
+  if (res.status === 401 && allowRefresh) {
+    // Một request khác đã refresh trong lúc request này đang chạy: chỉ cần gửi lại với token mới.
+    if (accessToken && accessToken !== tokenUsed) return send<T>(path, options, false)
+    if (await refreshSession()) return send<T>(path, options, false)
+    sessionExpiredHandler?.()
+  }
+
+  if (!res.ok) throw new ApiError(res.status, await readProblem(res))
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
+async function readProblem(res: Response): Promise<ProblemBody | null> {
+  try {
+    return (await res.json()) as ProblemBody
+  } catch {
+    return null
+  }
+}

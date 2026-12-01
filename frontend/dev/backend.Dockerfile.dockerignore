@@ -1,0 +1,6 @@
+# Context là gốc repo; chỉ gửi những gì cần để build backend.
+*
+!.mvn/
+!mvnw
+!pom.xml
+!src/
