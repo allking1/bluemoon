@@ -21,6 +21,13 @@ import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import com.project.bluemoon.identity.api.PersonDirectory;
 import com.project.bluemoon.shared.time.TimeConstants;
 import com.project.bluemoon.security.CurrentAccount;
+import com.project.bluemoon.property.api.BillingRecipient;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.transaction.annotation.Propagation;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -536,5 +543,102 @@ public class UnitOwnershipService {
                 e.getRecordedAt(),
                 e.getClosedByAccountId(),
                 e.getClosedAt());
+    }
+        /**
+     * Contract công khai cho billing (không khóa dòng DB).
+     */
+    @Transactional(readOnly = true)
+    public Optional<BillingRecipient> findBillingRecipientForMonthApi(
+            long unitId, YearMonth billingMonth) {
+        LocalDate effectiveDate = requireFirstDayOfMonth(billingMonth);
+        UnitEntity unit = units.findById(unitId)
+                .orElseThrow(() -> new ResourceNotFoundException("Unit", "id", unitId));
+        return resolveBillingRecipient(unit, effectiveDate);
+    }
+
+    /**
+     * Contract công khai cho billing với khóa chia sẻ FOR SHARE trên unit trong transaction đang mở.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<BillingRecipient> findBillingRecipientForMonthForShare(
+            long unitId, YearMonth billingMonth) {
+        LocalDate effectiveDate = requireFirstDayOfMonth(billingMonth);
+        UnitEntity unit = units.findByIdForShare(unitId)
+                .orElseThrow(() -> new ResourceNotFoundException("Unit", "id", unitId));
+        return resolveBillingRecipient(unit, effectiveDate);
+    }
+
+    /**
+     * Contract đọc hàng loạt cho batch generate-monthly của billing.
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, BillingRecipient> findBillingRecipientsForMonth(
+            Collection<Long> unitIds, YearMonth billingMonth) {
+        LocalDate effectiveDate = requireFirstDayOfMonth(billingMonth);
+        if (unitIds == null || unitIds.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> normalizedIds = new LinkedHashSet<>();
+        for (Long id : unitIds) {
+            if (id != null && id > 0) {
+                normalizedIds.add(id);
+            }
+        }
+        if (normalizedIds.isEmpty()) {
+            return Map.of();
+        }
+
+        List<UnitEntity> activeUnits =
+                units.findAllByStatusAndIdInOrderByIdAsc(UnitStatus.ACTIVE, normalizedIds);
+        if (activeUnits.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<Long, UnitEntity> unitById = activeUnits.stream()
+                .collect(Collectors.toMap(UnitEntity::getId, Function.identity()));
+        List<BillingResponsibilityEntity> activeResponsibilities =
+                responsibilities.findEffectiveByUnitIdsOnDate(unitById.keySet(), effectiveDate);
+
+        Map<Long, BillingRecipient> result = new java.util.LinkedHashMap<>();
+        for (BillingResponsibilityEntity resp : activeResponsibilities) {
+            UnitEntity unit = unitById.get(resp.getUnitId());
+            if (unit != null) {
+                result.put(unit.getId(), toBillingRecipient(unit, resp));
+            }
+        }
+        return Map.copyOf(result);
+    }
+
+    private Optional<BillingRecipient> resolveBillingRecipient(
+            UnitEntity unit, LocalDate effectiveDate) {
+        if (unit.getStatus() != UnitStatus.ACTIVE) {
+            return Optional.empty();
+        }
+        return responsibilities.findEffectiveByUnitIdOnDate(unit.getId(), effectiveDate)
+                .map(resp -> toBillingRecipient(unit, resp));
+    }
+
+    private static LocalDate requireFirstDayOfMonth(YearMonth billingMonth) {
+        if (billingMonth == null) {
+            throw new BusinessException(
+                    PropertyErrors.INVALID_BILLING_MONTH, "billingMonth is required");
+        }
+        return billingMonth.atDay(1);
+    }
+
+    private static BillingRecipient toBillingRecipient(
+            UnitEntity unit, BillingResponsibilityEntity resp) {
+        return new BillingRecipient(
+                unit.getId(),
+                unit.getUnitCode(),
+                com.project.bluemoon.property.api.UnitType.valueOf(unit.getUnitType().name()),
+                unit.getBillableAreaM2(),
+                resp.getId(),
+                resp.getResponsiblePersonId(),
+                com.project.bluemoon.property.api.ResponsibilityType.valueOf(
+                        resp.getResponsibilityType().name()),
+                resp.getOwnershipId(),
+                resp.getValidFrom(),
+                resp.getValidTo());
     }
 }
