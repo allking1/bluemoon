@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -34,6 +35,7 @@ public class GeminiClient {
     private final ObjectMapper objectMapper;
     private final RestClient restClient;
 
+    @Autowired
     public GeminiClient(ChatbotProperties properties, ObjectMapper objectMapper) {
         this.properties = properties;
         this.objectMapper = objectMapper;
@@ -107,8 +109,10 @@ public class GeminiClient {
         body.put("contents", contents);
 
         Map<String, Object> generationConfig = new LinkedHashMap<>();
-        generationConfig.put("temperature", 0.2);
         generationConfig.put("maxOutputTokens", properties.getMaxOutputTokens());
+        if (!properties.getThinkingLevel().isBlank()) {
+            generationConfig.put("thinkingConfig", Map.of("thinkingLevel", properties.getThinkingLevel()));
+        }
         body.put("generationConfig", generationConfig);
 
         try {
@@ -124,12 +128,27 @@ public class GeminiClient {
         }
         try {
             JsonNode root = objectMapper.readTree(responseBody);
-            JsonNode parts = root.path("candidates").path(0).path("content").path("parts");
+            JsonNode candidate = root.path("candidates").path(0);
+            String finishReason = candidate.path("finishReason").asText("");
+            if ("SAFETY".equals(finishReason)
+                    || "BLOCKLIST".equals(finishReason)
+                    || "PROHIBITED_CONTENT".equals(finishReason)) {
+                log.warn("Gemini blocked response with finishReason={} for model {}", finishReason, properties.getModel());
+                throw new BusinessException(ChatbotErrors.CHAT_EMPTY_RESPONSE, "Chatbot response was blocked by safety policy");
+            }
+            if ("MAX_TOKENS".equals(finishReason)) {
+                log.warn("Gemini truncated response due to MAX_TOKENS ({}) for model {}",
+                        properties.getMaxOutputTokens(), properties.getModel());
+            }
+            JsonNode parts = candidate.path("content").path("parts");
             if (!parts.isArray() || parts.isEmpty()) {
                 throw new BusinessException(ChatbotErrors.CHAT_EMPTY_RESPONSE, "Chatbot returned an empty response");
             }
             StringBuilder answer = new StringBuilder();
             for (JsonNode part : parts) {
+                if (part.path("thought").asBoolean(false)) {
+                    continue;
+                }
                 String text = part.path("text").asText("");
                 if (!text.isEmpty()) {
                     if (!answer.isEmpty()) {

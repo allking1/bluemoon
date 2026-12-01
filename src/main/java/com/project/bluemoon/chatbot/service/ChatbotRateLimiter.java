@@ -10,7 +10,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
 /**
- * Giới hạn tần suất theo tài khoản trong bộ nhớ để tránh spam làm cạn quota gói Gemini Free Tier.
+ * Giới hạn tần suất theo từng tài khoản và toàn hệ thống trong bộ nhớ để bảo vệ quota gói Gemini Free Tier.
  */
 @Component
 public class ChatbotRateLimiter {
@@ -19,7 +19,8 @@ public class ChatbotRateLimiter {
 
     private final Clock clock;
     private final ChatbotProperties properties;
-    private final ConcurrentHashMap<Long, Deque<Instant>> requestTimestamps = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Deque<Instant>> accountTimestamps = new ConcurrentHashMap<>();
+    private final Deque<Instant> globalTimestamps = new ArrayDeque<>();
 
     public ChatbotRateLimiter(Clock clock, ChatbotProperties properties) {
         this.clock = clock;
@@ -29,19 +30,33 @@ public class ChatbotRateLimiter {
     public void checkAndRecord(long accountId) {
         Instant now = Instant.now(clock);
         Instant cutoff = now.minus(WINDOW);
-        int limit = properties.getRateLimitPerMinute();
+        int accountLimit = properties.getRateLimitPerMinute();
+        int globalLimit = properties.getGlobalRateLimitPerMinute();
 
-        Deque<Instant> timestamps = requestTimestamps.computeIfAbsent(accountId, ignored -> new ArrayDeque<>());
-        synchronized (timestamps) {
-            while (!timestamps.isEmpty() && !timestamps.peekFirst().isAfter(cutoff)) {
-                timestamps.removeFirst();
-            }
-            if (timestamps.size() >= limit) {
+        Deque<Instant> perAccount = accountTimestamps.computeIfAbsent(accountId, ignored -> new ArrayDeque<>());
+        synchronized (globalTimestamps) {
+            evictExpired(globalTimestamps, cutoff);
+            if (globalTimestamps.size() >= globalLimit) {
                 throw new ConflictException(
                         ChatbotErrors.CHAT_RATE_LIMIT_EXCEEDED,
-                        "Chat rate limit exceeded for this account");
+                        "Global chat rate limit exceeded");
             }
-            timestamps.addLast(now);
+            synchronized (perAccount) {
+                evictExpired(perAccount, cutoff);
+                if (perAccount.size() >= accountLimit) {
+                    throw new ConflictException(
+                            ChatbotErrors.CHAT_RATE_LIMIT_EXCEEDED,
+                            "Chat rate limit exceeded for this account");
+                }
+                perAccount.addLast(now);
+                globalTimestamps.addLast(now);
+            }
+        }
+    }
+
+    private static void evictExpired(Deque<Instant> timestamps, Instant cutoff) {
+        while (!timestamps.isEmpty() && !timestamps.peekFirst().isAfter(cutoff)) {
+            timestamps.removeFirst();
         }
     }
 }

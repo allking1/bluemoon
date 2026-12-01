@@ -34,9 +34,10 @@ class GeminiClientTest {
     void setUp() {
         properties = new ChatbotProperties();
         properties.setApiKey("test-secret-api-key");
-        properties.setModel("gemini-2.5-flash");
+        properties.setModel("gemini-3-flash-preview");
         properties.setBaseUrl("https://generativelanguage.googleapis.com");
-        properties.setMaxOutputTokens(512);
+        properties.setMaxOutputTokens(2048);
+        properties.setThinkingLevel("low");
 
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
@@ -45,7 +46,7 @@ class GeminiClientTest {
 
     @Test
     void sendsSystemInstructionHistoryAndApiKeyHeaderThenParsesAnswer() {
-        server.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))
+        server.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("x-goog-api-key", "test-secret-api-key"))
                 .andExpect(jsonPath("$.system_instruction.parts[0].text").value("RULES_MD"))
@@ -55,9 +56,10 @@ class GeminiClientTest {
                 .andExpect(jsonPath("$.contents[1].parts[0].text").value("Tra loi cu"))
                 .andExpect(jsonPath("$.contents[2].role").value("user"))
                 .andExpect(jsonPath("$.contents[2].parts[0].text").value("Ai chiu phi?"))
-                .andExpect(jsonPath("$.generationConfig.maxOutputTokens").value(512))
+                .andExpect(jsonPath("$.generationConfig.maxOutputTokens").value(2048))
+                .andExpect(jsonPath("$.generationConfig.thinkingConfig.thinkingLevel").value("low"))
                 .andRespond(withSuccess(
-                        "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Chu so huu chiu phi.\"}]}}]}",
+                        "{\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"internal reasoning\"},{\"text\":\"Chu so huu chiu phi.\"}]}}]}",
                         MediaType.APPLICATION_JSON));
 
         String answer = client.generateAnswer(
@@ -73,7 +75,7 @@ class GeminiClientTest {
 
     @Test
     void mapsHttp429FromFreeTierToRateLimitConflict() {
-        server.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))
+        server.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent"))
                 .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
                         .contentType(MediaType.APPLICATION_JSON)
                         .body("{\"error\":{\"message\":\"Quota exceeded for quota metric\"}}"));
@@ -88,7 +90,7 @@ class GeminiClientTest {
 
     @Test
     void mapsProviderServerErrorToSafeUnavailableExceptionWithoutLeakingDetails() {
-        server.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))
+        server.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent"))
                 .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR)
                         .contentType(MediaType.APPLICATION_JSON)
                         .body("{\"error\":{\"message\":\"Internal Google backend stacktrace\"}}"));
@@ -104,8 +106,22 @@ class GeminiClientTest {
 
     @Test
     void throwsEmptyResponseWhenCandidatesMissing() {
-        server.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"))
+        server.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent"))
                 .andRespond(withSuccess("{\"candidates\":[]}", MediaType.APPLICATION_JSON));
+
+        BusinessException ex = assertThrows(
+                BusinessException.class,
+                () -> client.generateAnswer("RULES", List.of(), "Hello"));
+
+        assertEquals(ChatbotErrors.CHAT_EMPTY_RESPONSE, ex.getCode());
+    }
+
+    @Test
+    void throwsEmptyResponseWhenBlockedBySafetyFinishReason() {
+        server.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent"))
+                .andRespond(withSuccess(
+                        "{\"candidates\":[{\"finishReason\":\"SAFETY\"}]}",
+                        MediaType.APPLICATION_JSON));
 
         BusinessException ex = assertThrows(
                 BusinessException.class,

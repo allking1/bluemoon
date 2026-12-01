@@ -5,7 +5,9 @@
 **Phạm vi chức năng:**
 - **BM-022 (Story — Giai đoạn 1 Backend):** Cung cấp endpoint hỏi đáp quy tắc nghiệp vụ chung cư BlueMoon. Backend nạp tài liệu quy tắc Markdown nội bộ (`src/main/resources/chatbot/business-rules.md`) làm `system_instruction`, kết hợp ngữ cảnh hội thoại ngắn và câu hỏi của người dùng rồi gọi **Gemini API** (tương thích gói **Free Tier**).
 - **Không đổi schema DB:** V1 không tạo bảng hay Flyway migration mới (lịch sử ngắn do client giữ trong phiên và gửi kèm tối đa 6 tin nhắn gần nhất).
-- **Bảo mật:** `GEMINI_API_KEY` chỉ lưu phía server qua biến môi trường, truyền qua HTTP header `x-goog-api-key` (không đưa lên URL, không ghi log, không trả về client).
+- **Bảo mật & Dữ liệu cá nhân:**
+  - `GEMINI_API_KEY` chỉ lưu phía server qua biến môi trường, truyền qua HTTP header `x-goog-api-key` (không đưa lên URL, không ghi log, không trả về client).
+  - Do gói Gemini Free Tier có thể lưu/xử lý đầu vào phía Google, Backend tự động che các chuỗi khớp định dạng CCCD/CMND, số điện thoại và email trong `message` và `history` trước khi gửi sang Gemini (`ChatInputSanitizer`), đồng thời giao diện nhắc người dùng không nhập dữ liệu định danh cá nhân. Khi vận hành chính thức, khuyến nghị dùng gói Gemini trả phí (không dùng dữ liệu để huấn luyện).
 
 **Base URL:** `/api/v1`
 
@@ -67,7 +69,7 @@ Gửi câu hỏi của người dùng kèm (tùy chọn) vài lượt hội tho�
   ```json
   {
     "answer": "Theo quy định của BlueMoon, với căn hộ đã bán thì chủ sở hữu là người chịu phí, kể cả khi chủ nhà cho người khác thuê lại. Trường hợp thuê trực tiếp từ chung cư (BUILDING_TENANT) chỉ áp dụng khi căn không có chủ sở hữu trong kỳ.",
-    "model": "gemini-2.5-flash",
+    "model": "gemini-3-flash-preview",
     "answeredAt": "2026-11-30T15:30:00Z"
   }
   ```
@@ -75,7 +77,7 @@ Gửi câu hỏi của người dùng kèm (tùy chọn) vài lượt hội tho�
   | Trường | Kiểu | Mô tả |
   |---|---|---|
   | `answer` | String | Nội dung câu trả lời từ chatbot (văn bản thuần / Markdown nhẹ). Frontend cần render an toàn, không dùng `dangerouslySetInnerHTML`. |
-  | `model` | String | Tên model Gemini đã xử lý yêu cầu (ví dụ `gemini-2.5-flash`). |
+  | `model` | String | Tên model Gemini đã xử lý yêu cầu (ví dụ `gemini-3-flash-preview`). |
   | `answeredAt` | Instant (ISO-8601 UTC) | Thời điểm tạo câu trả lời theo `Clock` của hệ thống. |
 
 ---
@@ -107,11 +109,13 @@ Cấu hình nằm dưới `bluemoon.chatbot.*` trong `src/main/resources/applica
 | Biến môi trường | Thuộc tính YAML | Mặc định | Ghi chú |
 |---|---|---|---|
 | `GEMINI_API_KEY` | `bluemoon.chatbot.api-key` | *(rỗng — không có giá trị bí mật mặc định)* | Bắt buộc khi gọi thật; lấy từ Google AI Studio. **Không commit lên Git.** |
-| `GEMINI_MODEL` | `bluemoon.chatbot.model` | `gemini-2.5-flash` | Model khuyến nghị cho gói Free Tier (nhanh, tiết kiệm quota). |
+| `GEMINI_MODEL` | `bluemoon.chatbot.model` | `gemini-3-flash-preview` | Model Gemini 3 khuyến nghị cho Free Tier (hoặc đổi sang `gemini-3.1-flash-lite-preview`, `gemini-flash-latest`). |
 | `GEMINI_BASE_URL` | `bluemoon.chatbot.base-url` | `https://generativelanguage.googleapis.com` | Base URL của Gemini REST API. |
-| `GEMINI_TIMEOUT_SECONDS` | `bluemoon.chatbot.timeout-seconds` | `20` | Thời gian chờ tối đa mỗi lần gọi HTTP sang Gemini. |
-| `GEMINI_MAX_OUTPUT_TOKENS` | `bluemoon.chatbot.max-output-tokens` | `512` | Giới hạn token đầu ra để tránh tốn quota Free Tier. |
-| `GEMINI_RATE_LIMIT_PER_MINUTE` | `bluemoon.chatbot.rate-limit-per-minute` | `6` | Giới hạn số lượt hỏi/phút cho mỗi `accountId` (in-memory) để bảo vệ quota Free Tier chung. |
+| `GEMINI_TIMEOUT_SECONDS` | `bluemoon.chatbot.timeout-seconds` | `60` | Thời gian chờ tối đa mỗi lần gọi HTTP sang Gemini. |
+| `GEMINI_MAX_OUTPUT_TOKENS` | `bluemoon.chatbot.max-output-tokens` | `2048` | Giới hạn token đầu ra (đủ cho câu trả lời chi tiết tiếng Việt). |
+| `GEMINI_THINKING_LEVEL` | `bluemoon.chatbot.thinking-level` | `low` | Mức suy luận của Gemini 3 (`minimal`, `low`, `medium`, `high`; để rỗng nếu muốn bỏ qua). |
+| `GEMINI_RATE_LIMIT_PER_MINUTE` | `bluemoon.chatbot.rate-limit-per-minute` | `6` | Giới hạn số lượt hỏi/phút cho mỗi `accountId` (in-memory). |
+| `GEMINI_GLOBAL_RATE_LIMIT_PER_MINUTE` | `bluemoon.chatbot.global-rate-limit-per-minute` | `15` | Giới hạn tổng số lượt hỏi/phút toàn hệ thống để bảo vệ trần RPM chung của project Free Tier. |
 
 ### Lưu ý khi tích hợp Frontend (Giai đoạn 2)
 1. Gọi API qua `apiRequest<ChatAskResponse>('/chatbot/ask', { method: 'POST', json })` trong `frontend/src/api/client.ts`.

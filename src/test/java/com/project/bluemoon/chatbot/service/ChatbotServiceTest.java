@@ -31,6 +31,7 @@ class ChatbotServiceTest {
     private ChatbotProperties properties;
     private ChatbotRulesLoader rulesLoader;
     private ChatbotRateLimiter rateLimiter;
+    private ChatInputSanitizer inputSanitizer;
     private GeminiClient geminiClient;
     private ChatbotService service;
 
@@ -39,9 +40,10 @@ class ChatbotServiceTest {
         currentAccount = mock(CurrentAccount.class);
         properties = new ChatbotProperties();
         properties.setApiKey("valid-key");
-        properties.setModel("gemini-2.5-flash");
+        properties.setModel("gemini-3-flash-preview");
         rulesLoader = mock(ChatbotRulesLoader.class);
         rateLimiter = mock(ChatbotRateLimiter.class);
+        inputSanitizer = new ChatInputSanitizer();
         geminiClient = mock(GeminiClient.class);
 
         service = new ChatbotService(
@@ -49,22 +51,24 @@ class ChatbotServiceTest {
                 properties,
                 rulesLoader,
                 rateLimiter,
+                inputSanitizer,
                 geminiClient,
                 Clock.fixed(FIXED_NOW, ZoneOffset.UTC));
     }
 
     @Test
-    void askReturnsAnswerForActiveAccount() {
-        List<ChatHistoryItem> history = List.of(new ChatHistoryItem(ChatRole.USER, "Hoi truoc"));
+    void askReturnsAnswerForActiveAccountAndMasksPiiBeforeCallingGemini() {
+        List<ChatHistoryItem> history = List.of(new ChatHistoryItem(ChatRole.USER, "SDT 0912345678"));
+        List<ChatHistoryItem> expectedSanitizedHistory = List.of(new ChatHistoryItem(ChatRole.USER, "SDT [SĐT_ĐÃ_ẨN]"));
         when(currentAccount.requireActive()).thenReturn(42L);
         when(rulesLoader.loadSystemInstruction()).thenReturn("SYSTEM_RULES");
-        when(geminiClient.generateAnswer("SYSTEM_RULES", history, "Ai chiu phi?"))
+        when(geminiClient.generateAnswer("SYSTEM_RULES", expectedSanitizedHistory, "CCCD [CCCD_ĐÃ_ẨN] ai chiu phi?"))
                 .thenReturn("Chu so huu chiu phi.");
 
-        ChatAskResponse response = service.ask(new ChatAskRequest("  Ai chiu phi?  ", history));
+        ChatAskResponse response = service.ask(new ChatAskRequest("  CCCD 079192000456 ai chiu phi?  ", history));
 
         assertEquals("Chu so huu chiu phi.", response.answer());
-        assertEquals("gemini-2.5-flash", response.model());
+        assertEquals("gemini-3-flash-preview", response.model());
         assertEquals(FIXED_NOW, response.answeredAt());
         verify(rateLimiter).checkAndRecord(42L);
     }

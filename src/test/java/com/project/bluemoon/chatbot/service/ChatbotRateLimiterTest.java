@@ -34,6 +34,23 @@ class ChatbotRateLimiterTest {
         assertDoesNotThrow(() -> limiter.checkAndRecord(10L));
     }
 
+    @Test
+    void blocksWhenGlobalPerMinuteLimitExceededAcrossDifferentAccounts() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-30T10:00:00Z"));
+        ChatbotProperties properties = new ChatbotProperties();
+        properties.setRateLimitPerMinute(6);
+        properties.setGlobalRateLimitPerMinute(3);
+
+        ChatbotRateLimiter limiter = new ChatbotRateLimiter(clock, properties);
+
+        assertDoesNotThrow(() -> limiter.checkAndRecord(1L));
+        assertDoesNotThrow(() -> limiter.checkAndRecord(2L));
+        assertDoesNotThrow(() -> limiter.checkAndRecord(3L));
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> limiter.checkAndRecord(4L));
+        assertEquals(ChatbotErrors.CHAT_RATE_LIMIT_EXCEEDED, ex.getCode());
+    }
+
     private static final class MutableClock extends Clock {
         private Instant current;
 

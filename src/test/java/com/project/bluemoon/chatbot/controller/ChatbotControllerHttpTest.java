@@ -44,7 +44,7 @@ class ChatbotControllerHttpTest {
     void askReturnsOkResponse() throws Exception {
         when(service.ask(any(ChatAskRequest.class))).thenReturn(new ChatAskResponse(
                 "Chu so huu chiu phi.",
-                "gemini-2.5-flash",
+                "gemini-3-flash-preview",
                 Instant.parse("2026-11-30T15:30:00Z")));
 
         mvc.perform(post("/api/v1/chatbot/ask")
@@ -52,7 +52,7 @@ class ChatbotControllerHttpTest {
                         .content("{\"message\":\"Ai chiu phi?\",\"history\":[]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer").value("Chu so huu chiu phi."))
-                .andExpect(jsonPath("$.model").value("gemini-2.5-flash"))
+                .andExpect(jsonPath("$.model").value("gemini-3-flash-preview"))
                 .andExpect(jsonPath("$.answeredAt").value("2026-11-30T15:30:00Z"));
     }
 

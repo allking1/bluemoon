@@ -1,6 +1,7 @@
 package com.project.bluemoon.chatbot.service;
 
 import com.project.bluemoon.chatbot.dto.request.ChatAskRequest;
+import com.project.bluemoon.chatbot.dto.request.ChatHistoryItem;
 import com.project.bluemoon.chatbot.dto.response.ChatAskResponse;
 import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.shared.exception.BusinessException;
@@ -16,6 +17,7 @@ public class ChatbotService {
     private final ChatbotProperties properties;
     private final ChatbotRulesLoader rulesLoader;
     private final ChatbotRateLimiter rateLimiter;
+    private final ChatInputSanitizer inputSanitizer;
     private final GeminiClient geminiClient;
     private final Clock clock;
 
@@ -24,12 +26,14 @@ public class ChatbotService {
             ChatbotProperties properties,
             ChatbotRulesLoader rulesLoader,
             ChatbotRateLimiter rateLimiter,
+            ChatInputSanitizer inputSanitizer,
             GeminiClient geminiClient,
             Clock clock) {
         this.currentAccount = currentAccount;
         this.properties = properties;
         this.rulesLoader = rulesLoader;
         this.rateLimiter = rateLimiter;
+        this.inputSanitizer = inputSanitizer;
         this.geminiClient = geminiClient;
         this.clock = clock;
     }
@@ -48,11 +52,15 @@ public class ChatbotService {
 
         rateLimiter.checkAndRecord(accountId);
 
+        String sanitizedMessage = inputSanitizer.sanitize(request.message().trim());
+        List<ChatHistoryItem> sanitizedHistory = request.history() == null
+                ? List.of()
+                : request.history().stream()
+                        .map(item -> new ChatHistoryItem(item.role(), inputSanitizer.sanitize(item.content().trim())))
+                        .toList();
+
         String systemInstruction = rulesLoader.loadSystemInstruction();
-        String answer = geminiClient.generateAnswer(
-                systemInstruction,
-                request.history() != null ? request.history() : List.of(),
-                request.message().trim());
+        String answer = geminiClient.generateAnswer(systemInstruction, sanitizedHistory, sanitizedMessage);
 
         return new ChatAskResponse(answer, properties.getModel(), Instant.now(clock));
     }

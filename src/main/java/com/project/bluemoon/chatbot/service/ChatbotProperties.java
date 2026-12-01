@@ -8,12 +8,14 @@ import org.springframework.stereotype.Component;
 public class ChatbotProperties {
 
     private String apiKey = "";
-    private String model = "gemini-2.5-flash";
+    private String model = "gemini-3-flash-preview";
     private String baseUrl = "https://generativelanguage.googleapis.com";
     private String rulesResource = "classpath:chatbot/business-rules.md";
-    private int timeoutSeconds = 20;
-    private int maxOutputTokens = 512;
+    private int timeoutSeconds = 60;
+    private int maxOutputTokens = 2048;
+    private String thinkingLevel = "low";
     private int rateLimitPerMinute = 6;
+    private int globalRateLimitPerMinute = 15;
 
     public String getApiKey() {
         return apiKey;
@@ -81,6 +83,24 @@ public class ChatbotProperties {
         if (rateLimitPerMinute > 0) {
             this.rateLimitPerMinute = rateLimitPerMinute;
         }
+    }
+
+    public int getGlobalRateLimitPerMinute() {
+        return globalRateLimitPerMinute;
+    }
+
+    public void setGlobalRateLimitPerMinute(int globalRateLimitPerMinute) {
+        if (globalRateLimitPerMinute > 0) {
+            this.globalRateLimitPerMinute = globalRateLimitPerMinute;
+        }
+    }
+
+    public String getThinkingLevel() {
+        return thinkingLevel;
+    }
+
+    public void setThinkingLevel(String thinkingLevel) {
+        this.thinkingLevel = thinkingLevel != null ? thinkingLevel.trim() : "";
     }
 
     public boolean hasApiKey() {
