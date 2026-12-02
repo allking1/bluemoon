@@ -1,0 +1,995 @@
+package com.project.bluemoon.billing.service;
+
+import com.project.bluemoon.billing.api.FeeAllocationCommand;
+import com.project.bluemoon.billing.api.FeeReceiptAllocation;
+import com.project.bluemoon.billing.dto.request.CancelInvoiceRequest;
+import com.project.bluemoon.billing.dto.request.CreateInvoiceRequest;
+import com.project.bluemoon.billing.dto.request.GenerateMonthlyInvoicesRequest;
+import com.project.bluemoon.billing.dto.request.InvoiceLineInput;
+import com.project.bluemoon.billing.dto.request.ReplaceInvoiceRequest;
+import com.project.bluemoon.billing.dto.request.UpdateInvoiceRequest;
+import com.project.bluemoon.billing.dto.response.InvoiceLineResponse;
+import com.project.bluemoon.billing.dto.response.InvoiceResponse;
+import com.project.bluemoon.billing.dto.response.InvoiceSummaryResponse;
+import com.project.bluemoon.billing.dto.response.MonthlyInvoiceGenerationResponse;
+import com.project.bluemoon.billing.dto.response.SkippedUnitGeneration;
+import com.project.bluemoon.billing.entity.CalculationMethod;
+import com.project.bluemoon.billing.entity.FeeRateEntity;
+import com.project.bluemoon.billing.entity.FeeTypeEntity;
+import com.project.bluemoon.billing.entity.InvoiceEntity;
+import com.project.bluemoon.billing.entity.InvoiceLineEntity;
+import com.project.bluemoon.billing.entity.InvoiceStatus;
+import com.project.bluemoon.billing.repository.FeeRateRepository;
+import com.project.bluemoon.billing.repository.FeeTypeRepository;
+import com.project.bluemoon.billing.repository.InvoiceLineRepository;
+import com.project.bluemoon.billing.repository.InvoiceRepository;
+import com.project.bluemoon.billing.repository.InvoiceSpecifications;
+import com.project.bluemoon.property.api.BillingRecipient;
+import com.project.bluemoon.property.api.PropertyBillingLookup;
+import com.project.bluemoon.property.api.UnitSummary;
+import com.project.bluemoon.property.api.UnitType;
+import com.project.bluemoon.shared.api.PageResponse;
+import com.project.bluemoon.shared.exception.BusinessException;
+import com.project.bluemoon.shared.exception.ConflictException;
+import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.hibernate.exception.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class InvoiceService {
+    private static final Logger log = LoggerFactory.getLogger(InvoiceService.class);
+    private static final DateTimeFormatter MONTH_NUMBER_FORMAT = DateTimeFormatter.ofPattern("yyyyMM");
+
+    private final InvoiceRepository invoices;
+    private final InvoiceLineRepository invoiceLines;
+    private final FeeTypeRepository feeTypes;
+    private final FeeRateRepository feeRates;
+    private final PropertyBillingLookup propertyBillingLookup;
+    private final BillingPersonLookup billingPersonLookup;
+    private final BillingActorAccess billingActorAccess;
+    private final Clock clock;
+
+    public InvoiceService(
+            InvoiceRepository invoices,
+            InvoiceLineRepository invoiceLines,
+            FeeTypeRepository feeTypes,
+            FeeRateRepository feeRates,
+            PropertyBillingLookup propertyBillingLookup,
+            BillingPersonLookup billingPersonLookup,
+            BillingActorAccess billingActorAccess,
+            Clock clock) {
+        this.invoices = invoices;
+        this.invoiceLines = invoiceLines;
+        this.feeTypes = feeTypes;
+        this.feeRates = feeRates;
+        this.propertyBillingLookup = propertyBillingLookup;
+        this.billingPersonLookup = billingPersonLookup;
+        this.billingActorAccess = billingActorAccess;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public InvoiceResponse createDraft(CreateInvoiceRequest request) {
+        // [NEED-TEAM-AGREEMENT: M8] Quyền tạo/lập hóa đơn thuộc ACCOUNTANT (ACTIVE)
+        long actorId = requireAccountantActorId();
+        YearMonth billingMonth = request.billingMonth();
+        LocalDate monthStart = billingMonth.atDay(1);
+        validateDueDate(monthStart, request.dueDate());
+
+        // Khóa FOR SHARE trên unit để tuần tự hóa với chuyển nhượng/đóng kỳ chịu phí trong cùng transaction
+        BillingRecipient recipient = propertyBillingLookup
+                .findBillingRecipientForMonthForShare(request.unitId(), billingMonth)
+                .orElseThrow(() -> new ConflictException(
+                        BillingErrors.UNIT_NO_BILLING_RESPONSIBILITY,
+                        "Active unit has no billing responsibility on the 1st day of billingMonth"));
+
+        if (invoices.existsByUnitIdAndBillingMonthAndStatusIn(
+                request.unitId(), monthStart, List.of(InvoiceStatus.DRAFT, InvoiceStatus.ISSUED))) {
+            throw new ConflictException(
+                    BillingErrors.INVOICE_ALREADY_EXISTS_FOR_MONTH,
+                    "An active (DRAFT or ISSUED) invoice already exists for this unit and billingMonth");
+        }
+        Optional<InvoiceEntity> priorRevision =
+                invoices.findTopByUnitIdAndBillingMonthOrderByRevisionNumberDesc(
+                        request.unitId(), monthStart);
+        if (priorRevision.isPresent()) {
+            // [NEED-TEAM-AGREEMENT: M7] Đã có bản CANCELLED trong tháng -> bắt buộc dùng /replace để giữ chuỗi revision_number
+            throw new ConflictException(
+                    BillingErrors.INVOICE_MONTH_REQUIRES_REPLACEMENT,
+                    "A cancelled invoice already exists for this month; use /replace on invoice "
+                            + priorRevision.get().getId());
+        }
+
+        // [BLOCKED-BY-@Phuc: B1] Đang dùng snapshot tạm qua BillingPersonLookup; khi Phuc mở getSummary chỉ cần đổi bên trong adapter
+        String billedPersonName = billingPersonLookup.resolvePersonNameSnapshot(recipient.responsiblePersonId());
+
+        // [NEED-TEAM-AGREEMENT: M5] Quy tắc đánh số invoice_number
+        String invoiceNumber = buildInvoiceNumber(billingMonth, recipient.unitCode(), 1);
+        InvoiceEntity invoice = new InvoiceEntity(
+                invoiceNumber,
+                recipient.unitId(),
+                monthStart,
+                1,
+                recipient.responsibilityId(),
+                recipient.responsiblePersonId(),
+                billedPersonName,
+                recipient.unitCode(),
+                recipient.unitType(),
+                recipient.billableAreaM2(),
+                request.dueDate(),
+                null,
+                actorId,
+                clock.instant());
+
+        List<InvoiceLineEntity> builtLines =
+                buildLinesFromInputs(request.lines(), recipient, monthStart);
+        for (InvoiceLineEntity line : builtLines) {
+            invoice.addLine(line);
+        }
+
+        InvoiceEntity saved = saveInvoiceWithUniqueGuard(invoice);
+        return toInvoiceResponse(saved);
+    }
+
+    @Transactional
+    public MonthlyInvoiceGenerationResponse generateMonthlyBatch(
+            GenerateMonthlyInvoicesRequest request) {
+        long actorId = requireAccountantActorId();
+        YearMonth billingMonth = request.billingMonth();
+        LocalDate monthStart = billingMonth.atDay(1);
+        validateDueDate(monthStart, request.dueDate());
+
+        // [CONFIRMED: M1 / O-08] & [NEED-TEAM-AGREEMENT: M4] Batch chỉ tự sinh cho fee_type bắt buộc đang bật với phương pháp AREA_RATE hoặc FIXED
+        List<FeeTypeEntity> mandatoryActiveTypes =
+                feeTypes.findAllByMandatoryTrueAndActiveTrueOrderByIdAsc().stream()
+                        .filter(ft -> ft.getCalculationMethod() == CalculationMethod.AREA_RATE
+                                || ft.getCalculationMethod() == CalculationMethod.FIXED)
+                        .toList();
+        if (mandatoryActiveTypes.isEmpty()) {
+            throw new BusinessException(
+                    BillingErrors.INVOICE_EMPTY_LINES,
+                    "No mandatory active AREA_RATE or FIXED fee types configured");
+        }
+
+        List<Long> feeTypeIds = mandatoryActiveTypes.stream().map(FeeTypeEntity::getId).toList();
+        Map<FeeRateKey, FeeRateEntity> effectiveRatesByTypeAndUnitType =
+                feeRates.findAllEffectiveRatesForTypesOnDate(feeTypeIds, monthStart).stream()
+                        .collect(Collectors.toMap(
+                                r -> new FeeRateKey(r.getFeeTypeId(), r.getUnitType()),
+                                Function.identity()));
+
+        List<UnitSummary> activeUnits = propertyBillingLookup.findAllActiveUnits();
+        if (activeUnits.isEmpty()) {
+            return new MonthlyInvoiceGenerationResponse(
+                    billingMonth, 0, 0, 0, List.of(), List.of());
+        }
+
+        Set<Long> unitsWithActiveInvoice = new HashSet<>(
+                invoices.findUnitIdsByBillingMonthAndStatusIn(
+                        monthStart, List.of(InvoiceStatus.DRAFT, InvoiceStatus.ISSUED)));
+        Set<Long> unitsWithCancelledInvoice = new HashSet<>(
+                invoices.findUnitIdsByBillingMonthAndStatusIn(
+                        monthStart, List.of(InvoiceStatus.CANCELLED)));
+
+        List<Long> candidateUnitIds = activeUnits.stream()
+                .map(UnitSummary::id)
+                .filter(id -> !unitsWithActiveInvoice.contains(id)
+                        && !unitsWithCancelledInvoice.contains(id))
+                .toList();
+
+        Map<Long, BillingRecipient> preloadedRecipients =
+                propertyBillingLookup.findBillingRecipientsForMonth(candidateUnitIds, billingMonth);
+
+        Set<Long> personIds = preloadedRecipients.values().stream()
+                .map(BillingRecipient::responsiblePersonId)
+                .collect(Collectors.toSet());
+        // [BLOCKED-BY-@Phuc: B1] Đang dùng adapter BillingPersonLookup; khi B1 xong đổi bên trong adapter sang findSummariesByIds
+        Map<Long, String> personNamesById = personIds.isEmpty()
+                ? Map.of()
+                : billingPersonLookup.resolvePersonNameSnapshots(personIds);
+
+        List<InvoiceSummaryResponse> created = new ArrayList<>();
+        List<SkippedUnitGeneration> skipped = new ArrayList<>();
+        Instant now = clock.instant();
+
+        for (UnitSummary unit : activeUnits) {
+            if (unitsWithActiveInvoice.contains(unit.id())) {
+                skipped.add(new SkippedUnitGeneration(
+                        unit.id(),
+                        unit.unitCode(),
+                        "SKIPPED_ALREADY_EXISTS",
+                        "Active invoice already exists for this billingMonth"));
+                continue;
+            }
+            if (unitsWithCancelledInvoice.contains(unit.id())) {
+                skipped.add(new SkippedUnitGeneration(
+                        unit.id(),
+                        unit.unitCode(),
+                        "SKIPPED_REQUIRES_MANUAL_REPLACEMENT",
+                        "Cancelled invoice exists for this billingMonth; use /replace"));
+                continue;
+            }
+            if (!preloadedRecipients.containsKey(unit.id())) {
+                skipped.add(new SkippedUnitGeneration(
+                        unit.id(),
+                        unit.unitCode(),
+                        "SKIPPED_MISSING_RESPONSIBILITY",
+                        "No billing responsibility effective on day 1 of billingMonth"));
+                continue;
+            }
+
+            // Khóa FOR SHARE trên từng căn đủ điều kiện theo thứ tự unitId ASC để chống race với transferOwnership
+            Optional<BillingRecipient> lockedRecipientOpt =
+                    propertyBillingLookup.findBillingRecipientForMonthForShare(unit.id(), billingMonth);
+            if (lockedRecipientOpt.isEmpty()) {
+                skipped.add(new SkippedUnitGeneration(
+                        unit.id(),
+                        unit.unitCode(),
+                        "SKIPPED_MISSING_RESPONSIBILITY",
+                        "No billing responsibility effective on day 1 of billingMonth"));
+                continue;
+            }
+            BillingRecipient recipient = lockedRecipientOpt.get();
+
+            // Kiểm tra đủ đơn giá cho TẤT CẢ loại phí bắt buộc (L-09: thiếu đơn giá thì không lập)
+            List<FeeRateEntity> matchedRates = new ArrayList<>(mandatoryActiveTypes.size());
+            String missingRateFeeCode = null;
+            for (FeeTypeEntity ft : mandatoryActiveTypes) {
+                FeeRateEntity rate = effectiveRatesByTypeAndUnitType.get(
+                        new FeeRateKey(ft.getId(), recipient.unitType()));
+                if (rate == null) {
+                    missingRateFeeCode = ft.getFeeCode();
+                    break;
+                }
+                matchedRates.add(rate);
+            }
+            if (missingRateFeeCode != null) {
+                skipped.add(new SkippedUnitGeneration(
+                        unit.id(),
+                        recipient.unitCode(),
+                        "SKIPPED_MISSING_FEE_RATE",
+                        "Missing fee rate for feeCode " + missingRateFeeCode
+                                + " and unitType " + recipient.unitType()));
+                continue;
+            }
+
+            String billedPersonName = personNamesById.get(recipient.responsiblePersonId());
+            if (billedPersonName == null) {
+                billedPersonName = billingPersonLookup.resolvePersonNameSnapshot(recipient.responsiblePersonId());
+            }
+
+            String invoiceNumber = buildInvoiceNumber(billingMonth, recipient.unitCode(), 1);
+            InvoiceEntity invoice = new InvoiceEntity(
+                    invoiceNumber,
+                    recipient.unitId(),
+                    monthStart,
+                    1,
+                    recipient.responsibilityId(),
+                    recipient.responsiblePersonId(),
+                    billedPersonName,
+                    recipient.unitCode(),
+                    recipient.unitType(),
+                    recipient.billableAreaM2(),
+                    request.dueDate(),
+                    null,
+                    actorId,
+                    now);
+
+            for (int i = 0; i < mandatoryActiveTypes.size(); i++) {
+                FeeTypeEntity ft = mandatoryActiveTypes.get(i);
+                FeeRateEntity rate = matchedRates.get(i);
+                BigDecimal quantity = ft.getCalculationMethod() == CalculationMethod.AREA_RATE
+                        ? recipient.billableAreaM2()
+                        : BigDecimal.ONE;
+                invoice.addLine(new InvoiceLineEntity(
+                        i + 1,
+                        ft.getId(),
+                        rate.getId(),
+                        ft.getFeeName(),
+                        ft.getCalculationMethod(),
+                        ft.getUnitOfMeasure(),
+                        quantity,
+                        rate.getUnitPrice()));
+            }
+
+            if (request.issueImmediately()) {
+                invoice.issue(actorId, now);
+            }
+            InvoiceEntity saved = saveInvoiceWithUniqueGuard(invoice);
+            created.add(toInvoiceSummary(saved));
+        }
+
+        // [NEED-TEAM-AGREEMENT: B9] Nếu tích hợp Notification BM-022c ngay trong đợt này, publish InvoiceIssuedEvent tại đây cho các hóa đơn ISSUED.
+        return new MonthlyInvoiceGenerationResponse(
+                billingMonth,
+                activeUnits.size(),
+                created.size(),
+                skipped.size(),
+                created,
+                skipped);
+    }
+
+    @Transactional
+    public InvoiceResponse updateDraft(long invoiceId, UpdateInvoiceRequest request) {
+        requireAccountantActorId();
+        InvoiceEntity invoice = invoices.lockById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice", "id", invoiceId));
+        if (!Objects.equals(invoice.getVersion(), request.version())) {
+            throw new ConflictException(
+                    BillingErrors.INVOICE_VERSION_CONFLICT,
+                    "Invoice was modified by another request");
+        }
+        if (invoice.getStatus() != InvoiceStatus.DRAFT) {
+            throw new ConflictException(
+                    BillingErrors.INVOICE_NOT_DRAFT,
+                    "Only DRAFT invoice can be modified");
+        }
+
+        LocalDate monthStart = invoice.getBillingMonth();
+        validateDueDate(monthStart, request.dueDate());
+
+        YearMonth billingMonth = YearMonth.from(monthStart);
+        BillingRecipient recipient = propertyBillingLookup
+                .findBillingRecipientForMonthForShare(invoice.getUnitId(), billingMonth)
+                .filter(r -> r.responsibilityId().equals(invoice.getResponsibilityId()))
+                .orElseThrow(() -> new ConflictException(
+                        BillingErrors.UNIT_NO_BILLING_RESPONSIBILITY,
+                        "Day-1 billing responsibility changed; delete draft and recreate"));
+
+        List<InvoiceLineEntity> newLines =
+                buildLinesFromInputs(request.lines(), recipient, monthStart);
+
+        invoice.updateDraftDueDate(request.dueDate());
+        // Xóa tường minh và flush các dòng cũ trước khi INSERT các dòng mới để tránh đụng uq_invoice_line_number
+        List<InvoiceLineEntity> existingLines = new ArrayList<>(invoice.getLines());
+        invoice.clearLines();
+        if (!existingLines.isEmpty()) {
+            invoiceLines.deleteAll(existingLines);
+            invoiceLines.flush();
+        }
+
+        for (InvoiceLineEntity line : newLines) {
+            invoice.addLine(line);
+        }
+        return toInvoiceResponse(invoices.saveAndFlush(invoice));
+    }
+
+    @Transactional
+    public void deleteDraft(long invoiceId) {
+        // [NEED-TEAM-AGREEMENT: M7] Hỗ trợ xóa cứng hóa đơn đang DRAFT (không cho xóa ISSUED/CANCELLED)
+        requireAccountantActorId();
+        InvoiceEntity invoice = invoices.lockById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice", "id", invoiceId));
+        if (invoice.getStatus() != InvoiceStatus.DRAFT) {
+            throw new ConflictException(
+                    BillingErrors.INVOICE_NOT_DRAFT,
+                    "Only DRAFT invoice can be deleted");
+        }
+        invoices.delete(invoice);
+        invoices.flush();
+    }
+
+    @Transactional
+    public InvoiceResponse issue(long invoiceId) {
+        long actorId = requireAccountantActorId();
+        InvoiceEntity invoice = invoices.lockById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice", "id", invoiceId));
+        if (invoice.getStatus() != InvoiceStatus.DRAFT) {
+            throw new ConflictException(
+                    BillingErrors.INVOICE_NOT_DRAFT,
+                    "Only DRAFT invoice can be issued");
+        }
+        if (invoice.getLines().isEmpty()) {
+            throw new ConflictException(
+                    BillingErrors.INVOICE_EMPTY_LINES,
+                    "Cannot issue an invoice without lines");
+        }
+        YearMonth billingMonth = YearMonth.from(invoice.getBillingMonth());
+        propertyBillingLookup
+                .findBillingRecipientForMonthForShare(invoice.getUnitId(), billingMonth)
+                .filter(r -> r.responsibilityId().equals(invoice.getResponsibilityId()))
+                .orElseThrow(() -> new ConflictException(
+                        BillingErrors.UNIT_NO_BILLING_RESPONSIBILITY,
+                        "Day-1 billing responsibility is missing or changed"));
+
+        invoice.issue(actorId, clock.instant());
+        InvoiceEntity saved = invoices.saveAndFlush(invoice);
+        // [NEED-TEAM-AGREEMENT: B9] Hook gắn ApplicationEventPublisher.publishEvent(new InvoiceIssuedEvent(...)) cho Notification BM-022c
+        return toInvoiceResponse(saved);
+    }
+
+    @Transactional
+    public InvoiceResponse cancel(long invoiceId, CancelInvoiceRequest request) {
+        long actorId = requireAccountantActorId();
+        InvoiceEntity invoice = invoices.lockById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice", "id", invoiceId));
+        if (invoice.getStatus() == InvoiceStatus.CANCELLED) {
+            throw new ConflictException(
+                    BillingErrors.INVOICE_ALREADY_CANCELLED,
+                    "Invoice is already cancelled");
+        }
+        // Chặn hủy khi đã có khoản thu hợp lệ (L-08)
+        if (invoice.hasAnyPayment()) {
+            throw new ConflictException(
+                    BillingErrors.INVOICE_HAS_PAYMENTS,
+                    "Cannot cancel an invoice that already has valid payments");
+        }
+        invoice.cancel(actorId, clock.instant(), request.reason());
+        return toInvoiceResponse(invoices.saveAndFlush(invoice));
+    }
+
+    @Transactional
+    public InvoiceResponse replace(long invoiceId, ReplaceInvoiceRequest request) {
+        long actorId = requireAccountantActorId();
+        InvoiceEntity previous = invoices.lockById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice", "id", invoiceId));
+        if (previous.getStatus() == InvoiceStatus.DRAFT) {
+            throw new ConflictException(
+                    BillingErrors.INVOICE_NOT_REPLACEABLE_STATE,
+                    "DRAFT invoice should be edited directly via PUT rather than replaced");
+        }
+        if (previous.hasAnyPayment()) {
+            throw new ConflictException(
+                    BillingErrors.INVOICE_HAS_PAYMENTS,
+                    "Cannot replace an invoice that already has valid payments");
+        }
+
+        LocalDate monthStart = previous.getBillingMonth();
+        YearMonth billingMonth = YearMonth.from(monthStart);
+        validateDueDate(monthStart, request.dueDate());
+
+        Instant now = clock.instant();
+        if (previous.getStatus() == InvoiceStatus.ISSUED) {
+            if (request.cancellationReason() == null || request.cancellationReason().isBlank()) {
+                throw new BusinessException(
+                        BillingErrors.INVOICE_LINE_INVALID_INPUT,
+                        "cancellationReason is required when replacing an ISSUED invoice");
+            }
+            previous.cancel(actorId, now, request.cancellationReason());
+            // Flush để nhả khóa duy nhất uq_invoice_active_month (active_unit_id, billing_month) trước khi chèn bản mới
+            invoices.saveAndFlush(previous);
+        }
+
+        BillingRecipient recipient = propertyBillingLookup
+                .findBillingRecipientForMonthForShare(previous.getUnitId(), billingMonth)
+                .orElseThrow(() -> new ConflictException(
+                        BillingErrors.UNIT_NO_BILLING_RESPONSIBILITY,
+                        "Active unit has no billing responsibility on day 1 of billingMonth"));
+        // [BLOCKED-BY-@Phuc: B1] Đang dùng snapshot tạm qua BillingPersonLookup
+        String billedPersonName = billingPersonLookup.resolvePersonNameSnapshot(recipient.responsiblePersonId());
+
+        int nextRevision = previous.getRevisionNumber() + 1;
+        String nextNumber = buildInvoiceNumber(billingMonth, recipient.unitCode(), nextRevision);
+        InvoiceEntity replacement = new InvoiceEntity(
+                nextNumber,
+                recipient.unitId(),
+                monthStart,
+                nextRevision,
+                recipient.responsibilityId(),
+                recipient.responsiblePersonId(),
+                billedPersonName,
+                recipient.unitCode(),
+                recipient.unitType(),
+                recipient.billableAreaM2(),
+                request.dueDate(),
+                previous.getId(),
+                actorId,
+                now);
+
+        List<InvoiceLineEntity> builtLines =
+                buildLinesFromInputs(request.lines(), recipient, monthStart);
+        for (InvoiceLineEntity line : builtLines) {
+            replacement.addLine(line);
+        }
+        if (request.issueImmediately()) {
+            replacement.issue(actorId, now);
+        }
+
+        InvoiceEntity saved = saveInvoiceWithUniqueGuard(replacement);
+        return toInvoiceResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public InvoiceResponse get(long invoiceId) {
+        // [BLOCKED-BY-@Phuc: B2] Adapter BillingActorAccess cho phép MANAGER/ACCOUNTANT chạy ngay, tạm trả 403 cho USER tới khi có requireActiveAccount
+        BillingActorAccess.BillingActor actor = billingActorAccess.requireInvoiceViewer();
+        InvoiceEntity invoice = invoices.findDetailedById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice", "id", invoiceId));
+
+        if (!actor.staff()) {
+            // [NEED-TEAM-AGREEMENT: M8] Kiểm tra chặt L-07: USER chỉ xem hóa đơn ISSUED/CANCELLED có billed_person_id == personId của mình
+            if (actor.personId() == null
+                    || !actor.personId().equals(invoice.getBilledPersonId())
+                    || invoice.getStatus() == InvoiceStatus.DRAFT) {
+                throw new AccessDeniedException("You do not have permission to view this invoice");
+            }
+        }
+        return toInvoiceResponse(invoice);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<InvoiceSummaryResponse> search(
+            Long unitId,
+            Long billedPersonId,
+            YearMonth billingMonth,
+            InvoiceStatus status,
+            String unitCode,
+            int page,
+            int size) {
+        // [BLOCKED-BY-@Phuc: B2] Adapter BillingActorAccess cho phép MANAGER/ACCOUNTANT chạy ngay, tạm trả 403 cho USER tới khi có requireActiveAccount
+        BillingActorAccess.BillingActor actor = billingActorAccess.requireInvoiceViewer();
+        if (page < 0 || size < 1 || size > 100) {
+            throw new BusinessException(BillingErrors.INVALID_PAGE, "Page or size is invalid");
+        }
+
+        Long effectivePersonId = billedPersonId;
+        Collection<InvoiceStatus> allowedStatuses = null;
+        if (!actor.staff()) {
+            if (actor.personId() == null) {
+                throw new AccessDeniedException("Verified person profile is required");
+            }
+            // [NEED-TEAM-AGREEMENT: M8] Ép scope L-07 cho USER: không cho xem hộ người khác và ẩn hóa đơn DRAFT
+            if (billedPersonId != null && !billedPersonId.equals(actor.personId())) {
+                throw new AccessDeniedException("USER can only search own invoices");
+            }
+            effectivePersonId = actor.personId();
+            if (status == InvoiceStatus.DRAFT) {
+                return new PageResponse<>(List.of(), page, size, 0L, 0);
+            }
+            if (status == null) {
+                allowedStatuses = List.of(InvoiceStatus.ISSUED, InvoiceStatus.CANCELLED);
+            }
+        }
+
+        LocalDate monthStart = billingMonth != null ? billingMonth.atDay(1) : null;
+        Specification<InvoiceEntity> spec = InvoiceSpecifications.matches(
+                unitId, effectivePersonId, monthStart, status, allowedStatuses, unitCode);
+        Page<InvoiceEntity> pageResult = invoices.findAll(
+                spec,
+                PageRequest.of(
+                        page,
+                        size,
+                        Sort.by(Sort.Direction.DESC, "billingMonth")
+                                .and(Sort.by(Sort.Direction.DESC, "id"))));
+
+        if (pageResult.isEmpty()) {
+            return new PageResponse<>(
+                    List.of(),
+                    pageResult.getNumber(),
+                    pageResult.getSize(),
+                    pageResult.getTotalElements(),
+                    pageResult.getTotalPages());
+        }
+
+        // Nạp lines chỉ bằng 1 query cho cả trang (tránh N+1)
+        List<Long> invoiceIds = pageResult.getContent().stream().map(InvoiceEntity::getId).toList();
+        Map<Long, InvoiceEntity> hydratedById = invoices.findAllWithLinesByIdIn(invoiceIds).stream()
+                .collect(Collectors.toMap(InvoiceEntity::getId, Function.identity()));
+        List<InvoiceSummaryResponse> items = pageResult.getContent().stream()
+                .map(stub -> toInvoiceSummary(hydratedById.getOrDefault(stub.getId(), stub)))
+                .toList();
+
+        return new PageResponse<>(
+                items,
+                pageResult.getNumber(),
+                pageResult.getSize(),
+                pageResult.getTotalElements(),
+                pageResult.getTotalPages());
+    }
+
+    /**
+     * Contract nội bộ cho module {@code collection} phân bổ tiền thu vào từng dòng hóa đơn.
+     * Bắt buộc chạy trong transaction đang mở của {@code collection}; khóa {@code FOR UPDATE}
+     * theo thứ tự {@code invoice_id ASC} rồi {@code invoice_line_id ASC} để chống deadlock.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<FeeReceiptAllocation> allocateFeeReceipts(List<FeeAllocationCommand> commands) {
+        if (commands == null || commands.isEmpty()) {
+            throw new BusinessException(
+                    BillingErrors.INVALID_ALLOCATION_AMOUNT,
+                    "Fee allocation commands must not be empty");
+        }
+        Map<Long, BigDecimal> requestedByLineId = validateAndMapCommands(commands);
+
+        List<InvoiceLineEntity> preloaded =
+                invoiceLines.findAllWithInvoiceByIdIn(requestedByLineId.keySet());
+        if (preloaded.size() != requestedByLineId.size()) {
+            throw new ResourceNotFoundException("InvoiceLine", "ids", requestedByLineId.keySet());
+        }
+
+        // Khóa FOR UPDATE trên invoice trước, sau đó trên invoice_line (cùng tăng dần theo ID)
+        Set<Long> sortedInvoiceIds = new TreeSet<>();
+        for (InvoiceLineEntity line : preloaded) {
+            sortedInvoiceIds.add(line.getInvoice().getId());
+        }
+        Map<Long, InvoiceEntity> lockedInvoices =
+                invoices.lockAllByIdInOrderByIdAsc(sortedInvoiceIds).stream()
+                        .collect(Collectors.toMap(InvoiceEntity::getId, Function.identity()));
+
+        Set<Long> sortedLineIds = new TreeSet<>(requestedByLineId.keySet());
+        Map<Long, InvoiceLineEntity> lockedLines =
+                invoiceLines.lockAllByIdInOrderByIdAsc(sortedLineIds).stream()
+                        .collect(Collectors.toMap(InvoiceLineEntity::getId, Function.identity()));
+
+        List<FeeReceiptAllocation> results = new ArrayList<>(commands.size());
+        for (FeeAllocationCommand cmd : commands) {
+            InvoiceLineEntity line = lockedLines.get(cmd.invoiceLineId());
+            if (line == null) {
+                throw new ResourceNotFoundException("InvoiceLine", "id", cmd.invoiceLineId());
+            }
+            InvoiceEntity invoice = lockedInvoices.get(line.getInvoice().getId());
+            if (invoice.getStatus() != InvoiceStatus.ISSUED) {
+                throw new ConflictException(
+                        BillingErrors.INVOICE_NOT_PAYABLE,
+                        "Invoice " + invoice.getInvoiceNumber() + " is not ISSUED");
+            }
+            BigDecimal remaining = line.getRemainingAmount();
+            if (cmd.amount().compareTo(remaining) > 0) {
+                throw new ConflictException(
+                        BillingErrors.PAYMENT_EXCEEDS_REMAINING_DEBT,
+                        "Allocated amount exceeds remaining balance on invoice line " + line.getId());
+            }
+            line.applyPayment(cmd.amount());
+            results.add(new FeeReceiptAllocation(
+                    invoice.getId(),
+                    invoice.getInvoiceNumber(),
+                    line.getId(),
+                    invoice.getBilledPersonId(),
+                    invoice.getUnitId(),
+                    invoice.getUnitCodeSnapshot(),
+                    YearMonth.from(invoice.getBillingMonth()),
+                    line.getDescriptionSnapshot(),
+                    cmd.amount(),
+                    line.getRemainingAmount()));
+        }
+        invoiceLines.saveAllAndFlush(lockedLines.values());
+        return results;
+    }
+
+    /**
+     * Contract nội bộ cho module {@code collection} hoàn đảo {@code paid_amount} khi VOID payment.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void reverseFeeReceipts(List<FeeAllocationCommand> commands) {
+        if (commands == null || commands.isEmpty()) {
+            return;
+        }
+        Map<Long, BigDecimal> reversalByLineId = validateAndMapCommands(commands);
+
+        List<InvoiceLineEntity> preloaded =
+                invoiceLines.findAllWithInvoiceByIdIn(reversalByLineId.keySet());
+        if (preloaded.size() != reversalByLineId.size()) {
+            throw new ResourceNotFoundException("InvoiceLine", "ids", reversalByLineId.keySet());
+        }
+
+        Set<Long> sortedInvoiceIds = new TreeSet<>();
+        for (InvoiceLineEntity line : preloaded) {
+            sortedInvoiceIds.add(line.getInvoice().getId());
+        }
+        invoices.lockAllByIdInOrderByIdAsc(sortedInvoiceIds);
+
+        Set<Long> sortedLineIds = new TreeSet<>(reversalByLineId.keySet());
+        Map<Long, InvoiceLineEntity> lockedLines =
+                invoiceLines.lockAllByIdInOrderByIdAsc(sortedLineIds).stream()
+                        .collect(Collectors.toMap(InvoiceLineEntity::getId, Function.identity()));
+
+        for (Map.Entry<Long, BigDecimal> entry : reversalByLineId.entrySet()) {
+            InvoiceLineEntity line = lockedLines.get(entry.getKey());
+            if (line == null) {
+                throw new ResourceNotFoundException("InvoiceLine", "id", entry.getKey());
+            }
+            if (entry.getValue().compareTo(line.getPaidAmount()) > 0) {
+                throw new ConflictException(
+                        BillingErrors.PAYMENT_REVERSAL_EXCEEDS_PAID,
+                        "Cannot reverse more than currently paid amount on invoice line " + line.getId());
+            }
+            line.reversePayment(entry.getValue());
+        }
+        invoiceLines.saveAllAndFlush(lockedLines.values());
+    }
+
+    private long requireAccountantActorId() {
+        return billingActorAccess.requireAccountantAccountId();
+    }
+
+    private static Map<Long, BigDecimal> validateAndMapCommands(List<FeeAllocationCommand> commands) {
+        Map<Long, BigDecimal> map = new LinkedHashMap<>();
+        for (FeeAllocationCommand cmd : commands) {
+            if (cmd == null || cmd.invoiceLineId() <= 0 || cmd.amount() == null
+                    || cmd.amount().compareTo(BigDecimal.ZERO) <= 0
+                    || cmd.amount().stripTrailingZeros().scale() > 0) {
+                throw new BusinessException(
+                        BillingErrors.INVALID_ALLOCATION_AMOUNT,
+                        "Each fee allocation must have positive whole-VND amount");
+            }
+            if (map.put(cmd.invoiceLineId(), cmd.amount().setScale(0, RoundingMode.UNNECESSARY)) != null) {
+                throw new BusinessException(
+                        BillingErrors.DUPLICATE_INVOICE_LINE_ALLOCATION,
+                        "Duplicate invoiceLineId in the same payment: " + cmd.invoiceLineId());
+            }
+        }
+        return map;
+    }
+
+    private List<InvoiceLineEntity> buildLinesFromInputs(
+            List<InvoiceLineInput> inputs,
+            BillingRecipient recipient,
+            LocalDate monthStart) {
+        if (inputs == null || inputs.isEmpty()) {
+            throw new BusinessException(
+                    BillingErrors.INVOICE_EMPTY_LINES,
+                    "Invoice must contain at least one line");
+        }
+
+        Set<Long> requestedFeeTypeIds = new HashSet<>();
+        for (InvoiceLineInput input : inputs) {
+            if (!requestedFeeTypeIds.add(input.feeTypeId())) {
+                throw new BusinessException(
+                        BillingErrors.DUPLICATE_FEE_TYPE_IN_INVOICE,
+                        "Duplicate feeTypeId in invoice: " + input.feeTypeId());
+            }
+        }
+
+        Map<Long, FeeTypeEntity> feeTypeById = feeTypes.findAllByIdIn(requestedFeeTypeIds).stream()
+                .collect(Collectors.toMap(FeeTypeEntity::getId, Function.identity()));
+        if (feeTypeById.size() != requestedFeeTypeIds.size()) {
+            throw new ResourceNotFoundException("FeeType", "ids", requestedFeeTypeIds);
+        }
+
+        Map<FeeRateKey, FeeRateEntity> effectiveRates =
+                feeRates.findAllEffectiveRatesForTypesOnDate(requestedFeeTypeIds, monthStart).stream()
+                        .collect(Collectors.toMap(
+                                r -> new FeeRateKey(r.getFeeTypeId(), r.getUnitType()),
+                                Function.identity()));
+
+        List<InvoiceLineEntity> lines = new ArrayList<>(inputs.size());
+        for (int i = 0; i < inputs.size(); i++) {
+            InvoiceLineInput input = inputs.get(i);
+            FeeTypeEntity feeType = feeTypeById.get(input.feeTypeId());
+            if (!feeType.isActive()) {
+                throw new ConflictException(
+                        BillingErrors.FEE_TYPE_NOT_ACTIVE,
+                        "Fee type " + feeType.getFeeCode() + " is not active");
+            }
+
+            String description = (input.description() != null && !input.description().isBlank())
+                    ? input.description().trim()
+                    : feeType.getFeeName();
+
+            CalculationMethod method = feeType.getCalculationMethod();
+            BigDecimal quantity;
+            BigDecimal unitPrice;
+            Long feeRateId;
+
+            if (method == CalculationMethod.EXTERNAL_AMOUNT) {
+                if (input.externalAmount() == null
+                        || input.externalAmount().compareTo(BigDecimal.ZERO) <= 0
+                        || input.quantity() != null) {
+                    throw new BusinessException(
+                            BillingErrors.INVOICE_LINE_INVALID_INPUT,
+                            "EXTERNAL_AMOUNT line requires externalAmount > 0 and no quantity");
+                }
+                if (input.externalAmount().stripTrailingZeros().scale() > 0) {
+                    throw new BusinessException(
+                            BillingErrors.EXTERNAL_AMOUNT_WHOLE_VND_REQUIRED,
+                            "externalAmount must be an integer VND amount");
+                }
+                quantity = BigDecimal.ONE;
+                unitPrice = input.externalAmount().setScale(4, RoundingMode.UNNECESSARY);
+                feeRateId = null;
+            } else {
+                if (input.externalAmount() != null) {
+                    throw new BusinessException(
+                            BillingErrors.INVOICE_LINE_INVALID_INPUT,
+                            "externalAmount is only allowed for EXTERNAL_AMOUNT fee types");
+                }
+                FeeRateEntity rate = effectiveRates.get(
+                        new FeeRateKey(feeType.getId(), recipient.unitType()));
+                if (rate == null) {
+                    // L-09: Không suy đoán đơn giá của loại căn khác nếu thiếu đơn giá cho unitType này
+                    throw new ConflictException(
+                            BillingErrors.FEE_RATE_NOT_FOUND_FOR_UNIT_TYPE,
+                            "No effective rate for feeType " + feeType.getFeeCode()
+                                    + " and unitType " + recipient.unitType() + " on " + monthStart);
+                }
+                feeRateId = rate.getId();
+                unitPrice = rate.getUnitPrice();
+
+                if (method == CalculationMethod.AREA_RATE) {
+                    if (input.quantity() != null) {
+                        throw new BusinessException(
+                                BillingErrors.INVOICE_LINE_INVALID_INPUT,
+                                "AREA_RATE line derives quantity automatically from unit billableAreaM2");
+                    }
+                    quantity = recipient.billableAreaM2();
+                } else if (method == CalculationMethod.FIXED) {
+                    if (input.quantity() != null && input.quantity().compareTo(BigDecimal.ONE) != 0) {
+                        throw new BusinessException(
+                                BillingErrors.INVOICE_LINE_INVALID_INPUT,
+                                "FIXED line quantity must be omitted or 1");
+                    }
+                    quantity = BigDecimal.ONE;
+                } else {
+                    if (input.quantity() == null || input.quantity().compareTo(BigDecimal.ZERO) <= 0) {
+                        throw new BusinessException(
+                                BillingErrors.INVOICE_LINE_INVALID_INPUT,
+                                "QUANTITY_RATE line requires quantity > 0");
+                    }
+                    quantity = input.quantity();
+                }
+            }
+
+            lines.add(new InvoiceLineEntity(
+                    i + 1,
+                    feeType.getId(),
+                    feeRateId,
+                    description,
+                    method,
+                    feeType.getUnitOfMeasure(),
+                    quantity,
+                    unitPrice));
+        }
+        return lines;
+    }
+
+    private InvoiceEntity saveInvoiceWithUniqueGuard(InvoiceEntity invoice) {
+        try {
+            return invoices.saveAndFlush(invoice);
+        } catch (DataIntegrityViolationException ex) {
+            if (containsConstraint(ex, "uq_invoice_replacement")) {
+                throw new ConflictException(
+                        BillingErrors.INVOICE_ALREADY_REPLACED,
+                        "This invoice has already been replaced");
+            }
+            if (containsConstraint(ex, "uq_invoice_active_month")
+                    || containsConstraint(ex, "uq_invoice_revision")
+                    || containsConstraint(ex, "uq_invoice_number")) {
+                throw new ConflictException(
+                        BillingErrors.INVOICE_ALREADY_EXISTS_FOR_MONTH,
+                        "An invoice conflict occurred for this unit and billingMonth");
+            }
+            log.warn("Integrity constraint violation when saving invoice", ex);
+            throw new ConflictException(
+                    BillingErrors.BILLING_CONSTRAINT,
+                    "Invoice violates system integrity constraints");
+        }
+    }
+
+    private static void validateDueDate(LocalDate monthStart, LocalDate dueDate) {
+        if (dueDate == null || dueDate.isBefore(monthStart)) {
+            throw new BusinessException(
+                    BillingErrors.INVALID_DUE_DATE,
+                    "dueDate must be on or after the 1st day of billingMonth");
+        }
+    }
+
+    private static String buildInvoiceNumber(
+            YearMonth billingMonth, String unitCode, int revisionNumber) {
+        // [NEED-TEAM-AGREEMENT: M5] Định dạng mã hóa đơn: INV-YYYYMM-UNITCODE-R{rev}
+        String raw = "INV-" + billingMonth.format(MONTH_NUMBER_FORMAT)
+                + "-" + unitCode + "-R" + revisionNumber;
+        if (raw.length() > 64) {
+            throw new IllegalStateException("Generated invoiceNumber exceeds 64 characters");
+        }
+        return raw;
+    }
+
+    private static boolean containsConstraint(Throwable error, String constraintName) {
+        String needle = constraintName.toLowerCase(Locale.ROOT);
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation
+                    && violation.getConstraintName() != null
+                    && violation.getConstraintName().toLowerCase(Locale.ROOT).contains(needle)) {
+                return true;
+            }
+            if (cause instanceof SQLException sql
+                    && sql.getErrorCode() == 1062
+                    && sql.getMessage() != null
+                    && sql.getMessage().toLowerCase(Locale.ROOT).contains(needle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private InvoiceResponse toInvoiceResponse(InvoiceEntity e) {
+        List<InvoiceLineResponse> lineResponses = e.getLines().stream()
+                .map(l -> new InvoiceLineResponse(
+                        l.getId(),
+                        l.getLineNumber(),
+                        l.getFeeTypeId(),
+                        l.getFeeRateId(),
+                        l.getDescriptionSnapshot(),
+                        l.getCalculationMethodSnapshot(),
+                        l.getUnitOfMeasureSnapshot(),
+                        l.getQuantity(),
+                        l.getUnitPrice(),
+                        l.getAmount(),
+                        l.getPaidAmount(),
+                        l.getRemainingAmount()))
+                .toList();
+
+        return new InvoiceResponse(
+                e.getId(),
+                e.getInvoiceNumber(),
+                e.getUnitId(),
+                YearMonth.from(e.getBillingMonth()),
+                e.getRevisionNumber(),
+                e.getResponsibilityId(),
+                e.getBilledPersonId(),
+                e.getBilledPersonNameSnapshot(),
+                e.getUnitCodeSnapshot(),
+                e.getUnitTypeSnapshot(),
+                e.getBillableAreaM2Snapshot(),
+                e.getDueDate(),
+                e.getStatus(),
+                e.getPaymentStatus(),
+                e.getTotalAmount(),
+                e.getTotalPaidAmount(),
+                e.getRemainingAmount(),
+                e.getReplacesInvoiceId(),
+                e.getCreatedByAccountId(),
+                e.getCreatedAt(),
+                e.getIssuedByAccountId(),
+                e.getIssuedAt(),
+                e.getCancelledByAccountId(),
+                e.getCancelledAt(),
+                e.getCancellationReason(),
+                e.getVersion(),
+                lineResponses);
+    }
+
+    private InvoiceSummaryResponse toInvoiceSummary(InvoiceEntity e) {
+        return new InvoiceSummaryResponse(
+                e.getId(),
+                e.getInvoiceNumber(),
+                e.getUnitId(),
+                YearMonth.from(e.getBillingMonth()),
+                e.getRevisionNumber(),
+                e.getBilledPersonId(),
+                e.getBilledPersonNameSnapshot(),
+                e.getUnitCodeSnapshot(),
+                e.getUnitTypeSnapshot(),
+                e.getDueDate(),
+                e.getStatus(),
+                e.getPaymentStatus(),
+                e.getTotalAmount(),
+                e.getTotalPaidAmount(),
+                e.getRemainingAmount(),
+                e.getIssuedAt(),
+                e.getVersion());
+    }
+
+    private record FeeRateKey(Long feeTypeId, UnitType unitType) {}
+}
