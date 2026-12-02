@@ -1,11 +1,11 @@
 # Property API — BM-006 & BM-007 (Unit, Ownership & Billing Responsibility)
 
-**Trạng thái:** Confirmed / Implemented & Verified (Cập nhật 2026-11-21).
+**Trạng thái:** Confirmed / Implemented & Verified (Cập nhật 2026-12-01).
 
 **Phạm vi chức năng:**
 - **BM-006 (Story):** Quản lý tài sản/căn hộ (`unit` — migration `V4__create_property_unit.sql`): tạo căn nháp (`DRAFT`), xem chi tiết, tra cứu/lọc phân trang, cập nhật với Optimistic Locking (`version`), kích hoạt (`ACTIVE`), xóa cứng khi còn `DRAFT`.
 - **BM-007 (Story — tách `BM-007a..007d`):** Quản lý sở hữu căn hộ (`unit_ownership`), đại diện chịu phí / khách thuê tòa nhà (`billing_responsibility`), đóng kỳ ngoài chuyển nhượng (`POST .../close`), và chuyển nhượng quyền sở hữu theo ngày (`POST .../transfer` — giữ lịch sử, kèm `closed_by_account_id`, `closed_at` theo migrations `V5`, `V8`).
-- **Hợp đồng liên module:** Cung cấp bean `UnitLookup` (`interface`) trong `com.project.bluemoon.property.api` (cài đặt bởi class package-private `UnitLookupImpl` ủy quyền vào `UnitService`) cho `residency`/`billing`, và tra cứu người chịu phí ngày `01` của kỳ tháng qua `UnitOwnershipService` cho `billing`.
+- **Hợp đồng liên module:** Cung cấp các bean trong `com.project.bluemoon.property.api`: `UnitLookup` (cài đặt bởi class package-private `UnitLookupImpl` ủy quyền vào `UnitService`) cho `residency`/`billing`, và `PropertyBillingLookup` (cài đặt bởi class package-private `PropertyBillingLookupImpl` ủy quyền vào `UnitService` & `UnitOwnershipService`, kèm DTO công khai `BillingRecipient` và enum `ResponsibilityType`) cho `billing` để truy vấn danh sách căn `ACTIVE` và người chịu phí tại ngày `01` của kỳ tháng.
 
 **Base URL:** `/api/v1`
 
@@ -528,10 +528,12 @@ Dùng để kết thúc kỳ chịu phí khi đổi đại diện trong nhóm đ
 
 ---
 
-## 5. Contract Giao tiếp Liên Module (`UnitLookup` & Billing Recipient)
+## 5. Contract Giao tiếp Liên Module (`UnitLookup` & `PropertyBillingLookup`)
 
 Tuân thủ kiến trúc phân tầng tại [architecture.md mục 3.1](../architecture.md#31-ranh-giới-module-tầng-package-api-và-shared) và `AGENTS.md` mục 7:
-- Các module tầng trên (`residency`, `billing`) **tuyệt đối không được import** `UnitRepository`, `UnitEntity`, hoặc service nội bộ của `property`.
+- Các module tầng trên (`residency`, `billing`) **tuyệt đối không được import** `UnitRepository`, `UnitEntity`, hoặc service nội bộ của `property` (như `UnitService`, `UnitOwnershipService`).
+
+### 5.1. `UnitLookup`
 - Contract đọc thông tin căn trong `com.project.bluemoon.property.api` được tổ chức gồm **1 `public interface`** (`UnitLookup`), các DTO/enum công khai (`UnitSummary`, `UnitType`, `UnitStatus`) và **1 class cài đặt package-private** (`UnitLookupImpl`) gọi ủy quyền vào `UnitService` (không cho `UnitService` trực tiếp `implements UnitLookup`):
 
 ```java
@@ -550,7 +552,90 @@ public interface UnitLookup {
 ```
 
 - Class `UnitLookupImpl` (package-private, đánh dấu `@Component` trong `com.project.bluemoon.property.api`) được Spring nạp tự động vào context và ủy quyền cho `UnitService.findSummary(unitId)`.
-- **Hợp đồng tra cứu người chịu phí (`BM-007d`):** `UnitOwnershipService.findBillingRecipientForMonth(long unitId, YearMonth billingMonth)` / `findBillingRecipientAt(long unitId, LocalDate effectiveDate)` trả `Optional<BillingRecipientSnapshot>` tại mốc ngày `01` của kỳ tháng (L-04, không prorate chuyển nhượng giữa tháng).
+
+### 5.2. `PropertyBillingLookup` (cho module `billing`)
+- Contract phục vụ lập hóa đơn theo tháng trong `com.project.bluemoon.property.api` gồm `public interface PropertyBillingLookup`, public record `BillingRecipient`, public enum `ResponsibilityType` và class cài đặt package-private `PropertyBillingLookupImpl`:
+
+```java
+package com.project.bluemoon.property.api;
+
+import com.project.bluemoon.shared.exception.BusinessException;
+import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import java.time.YearMonth;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.transaction.IllegalTransactionStateException;
+
+/**
+ * Contract đọc thông tin căn và người chịu phí theo tháng dành cho module billing.
+ * Không kiểm tra role HTTP bên trong.
+ */
+public interface PropertyBillingLookup {
+
+    /**
+     * Lấy danh sách tất cả căn hộ đang {@code ACTIVE}, sắp xếp theo {@code unitId} tăng dần.
+     */
+    List<UnitSummary> findAllActiveUnits();
+
+    /**
+     * Tra cứu người chịu phí tại ngày 01 của {@code billingMonth} (không khóa dòng DB).
+     * Trả {@link Optional#empty()} nếu căn ở trạng thái {@code DRAFT} hoặc chưa gán người chịu phí ngày 01.
+     *
+     * @throws ResourceNotFoundException (404) nếu {@code unitId} không tồn tại
+     * @throws BusinessException với mã {@code INVALID_BILLING_MONTH} nếu {@code billingMonth == null}
+     */
+    Optional<BillingRecipient> findBillingRecipientForMonth(long unitId, YearMonth billingMonth);
+
+    /**
+     * Tra cứu người chịu phí tại ngày 01 của {@code billingMonth} và giữ khóa chia sẻ
+     * ({@code PESSIMISTIC_READ} / {@code FOR SHARE}) trên dòng {@code unit} trong transaction
+     * đang mở của {@code billing} ({@code Propagation.MANDATORY}), giúp tuần tự hóa với
+     * thao tác chuyển nhượng/đóng kỳ chịu phí ({@code FOR UPDATE} trên {@code unit}).
+     *
+     * @throws IllegalTransactionStateException nếu gọi ngoài transaction đang mở
+     */
+    Optional<BillingRecipient> findBillingRecipientForMonthForShare(long unitId, YearMonth billingMonth);
+
+    /**
+     * Tra cứu hàng loạt người chịu phí tại ngày 01 của {@code billingMonth} cho các {@code unitIds} đang {@code ACTIVE}
+     * để phục vụ lập hóa đơn theo lô (tránh N+1 query). Không khóa dòng DB.
+     */
+    Map<Long, BillingRecipient> findBillingRecipientsForMonth(
+            Collection<Long> unitIds, YearMonth billingMonth);
+}
+```
+
+- Các kiểu dữ liệu công khai đi kèm trong `com.project.bluemoon.property.api`:
+
+```java
+public record BillingRecipient(
+        Long unitId,
+        String unitCode,
+        UnitType unitType,
+        BigDecimal billableAreaM2,
+        Long responsibilityId,
+        Long responsiblePersonId,
+        ResponsibilityType responsibilityType,
+        Long ownershipId,
+        LocalDate validFrom,
+        LocalDate validTo
+) {}
+
+public enum ResponsibilityType {
+    OWNER,
+    BUILDING_TENANT
+}
+```
+
+- **Chi tiết cài đặt & ngữ nghĩa hợp đồng:**
+  - `PropertyBillingLookupImpl` (package-private `@Component` trong `com.project.bluemoon.property.api`) ủy quyền cho `UnitService.findAllActiveSummaries()` và `UnitOwnershipService`.
+  - Mốc ngày hiệu lực luôn là **ngày `01` của `billingMonth`** (`L-04`, không prorate khi chuyển nhượng giữa tháng).
+  - `findBillingRecipientForMonth` và `findBillingRecipientForMonthForShare`: ném `ResourceNotFoundException` (`404`) nếu `unitId` không tồn tại; ném `BusinessException` với mã `INVALID_BILLING_MONTH` (`422`) nếu `billingMonth == null`; trả về `Optional.empty()` nếu căn ở trạng thái `DRAFT` hoặc chưa có kỳ chịu phí hiệu lực tại ngày `01`.
+  - `findBillingRecipientForMonthForShare`: yêu cầu đã có transaction đang mở (`Propagation.MANDATORY`, ném `IllegalTransactionStateException` nếu gọi ngoài transaction) và giữ khóa `PESSIMISTIC_READ` (`FOR SHARE`) trên dòng `unit` để tuần tự hóa với thao tác chuyển nhượng / đóng kỳ chịu phí (`FOR UPDATE` trên `unit`).
+  - `findBillingRecipientsForMonth`: yêu cầu `billingMonth != null` (nếu `null` ném `INVALID_BILLING_MONTH`), bỏ qua các ID `null` hoặc không dương (`<= 0`), chỉ truy vấn theo lô các căn đang `ACTIVE` (tránh N+1 query), không khóa dòng DB và trả về `Map<Long, BillingRecipient>` bất biến chỉ chứa các căn `ACTIVE` có người chịu phí hiệu lực tại ngày `01`.
+  - Các method nội bộ kế thừa (`BM-007d`) trên `UnitOwnershipService` (`findBillingRecipientForMonth` / `findBillingRecipientAt` trả `BillingRecipientSnapshot`) vẫn là nội bộ của `property`; các module khác bắt buộc dùng `PropertyBillingLookup`, không được import `UnitOwnershipService`.
 
 ---
 
@@ -609,6 +694,7 @@ Khi gặp lỗi Bean Validation (`400 Bad Request` do `@Valid`), response bổ s
 | `EVIDENCE_REQUIRED` | `EVIDENCE_REQUIRED` | `422 Unprocessable Entity` | Gán loại `BUILDING_TENANT` nhưng thiếu hoặc rỗng `evidenceRef`. |
 | `DUPLICATE_NEW_OWNER` | `DUPLICATE_NEW_OWNER` | `422 Unprocessable Entity` | Chuyển nhượng có `ownerPersonId` bị lặp trong `newOwners`. |
 | `BILLING_REPRESENTATIVE_NOT_IN_NEW_OWNERS` | `BILLING_REPRESENTATIVE_NOT_IN_NEW_OWNERS` | `422 Unprocessable Entity` | `billingResponsiblePersonId` không thuộc danh sách `newOwners`. |
+| `INVALID_BILLING_MONTH` | `INVALID_BILLING_MONTH` | `422 Unprocessable Entity` | Tham số `billingMonth` bị `null` khi gọi `PropertyBillingLookup`. |
 | `UNIT_CODE_ALREADY_EXISTS` | `DUPLICATE_RESOURCE` | `409 Conflict` | Mã `unitCode` sau chuẩn hóa đã tồn tại. |
 | `OWNERSHIP_OVERLAP` | `DUPLICATE_RESOURCE` | `409 Conflict` | Cùng `ownerPersonId` đã có khoảng sở hữu chồng lấn trên căn. |
 | `BILLING_RESPONSIBILITY_OVERLAP` | `DUPLICATE_RESOURCE` | `409 Conflict` | Căn đã có người chịu phí khác trong khoảng ngày chồng lấn. |
