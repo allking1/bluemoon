@@ -344,6 +344,32 @@ Mọi trang mặc định `page=0`, `size=20`; `page >= 0`, `1 <= size <= 100`. 
   - `409 OCCUPANCY_OVERLAP` (`code: "DUPLICATE_RESOURCE"`, `errorCode: "OCCUPANCY_OVERLAP"`) khi khôi phục khoảng cũ bị chồng lấn với cư trú hiện có (từ kiểm tra trước hoặc ràng buộc DB `uq_occupancy_active_household` / `uq_occupancy_active_unit`).
   - `409 DUPLICATE_RESOURCE` (`code: "DUPLICATE_RESOURCE"`, `errorCode: "DUPLICATE_RESOURCE"`) từ `GlobalExceptionHandler` nếu phát sinh lỗi ràng buộc toàn vẹn DB nhưng không xác định được là xung đột `uq_occupancy_active_household` / `uq_occupancy_active_unit`; nguyên nhân gốc được ghi log nội bộ và toàn bộ giao dịch (gồm bước xóa khoảng đích khi hủy `TRANSFER`) được rollback.
 
+---
+
+## Hợp đồng liên module `residency.api` (BM-016)
+
+Tuân thủ ranh giới module tại `AGENTS.md` mục 7 và `docs/architecture.md` mục 3.1, package `com.project.bluemoon.residency.api` cung cấp giao diện tra cứu hiệu lực hộ cho các module tầng trên (`billing`, `contribution`, `collection`, `reporting`):
+
+- **Thành phần công khai:**
+  - `HouseholdStatus` (`enum`: `ACTIVE`, `CLOSED`)
+  - `HouseholdEligibility` (`record`): `householdId`, `householdCode`, `status`, `startedOn`, `closedOn`, `effectiveOn`, `eligible`
+  - `HouseholdLookup` (`public interface`, cài đặt bởi class package-private `HouseholdLookupImpl` ủy quyền vào `HouseholdService`)
+- **Chữ ký:**
+  ```java
+  HouseholdEligibility findEligibilityOn(long householdId, LocalDate effectiveOn);
+  HouseholdEligibility findEligibilityOnForShare(long householdId, LocalDate effectiveOn);
+  ```
+- **Quy tắc hiệu lực hộ tại ngày `effectiveOn`:**
+  - `startedOn` là `MIN(validFrom)` trong các bản ghi `household_membership` có vai trò `HEAD` của hộ (giữ nguyên mốc bắt đầu của chủ hộ đầu tiên dù sau đó có `HEAD_TRANSFER`).
+  - `closedOn` là `household.closedOn` (`null` nếu hộ đang `ACTIVE`).
+  - Hộ được tính hợp lệ (`eligible = true`) khi và chỉ khi `startedOn != null`, `effectiveOn >= startedOn`, và `(closedOn == null || effectiveOn < closedOn)` (khoảng nửa mở `[startedOn, closedOn)`).
+  - Không yêu cầu hộ đang có bản ghi cư trú ở một căn (`household_occupancy`) tại `effectiveOn`; hỗ trợ ghi nhận lùi ngày trước `closedOn` ngay cả khi hộ hiện đã `CLOSED`.
+  - Cả hai hàm không tự kiểm tra role HTTP (module gọi tự kiểm tra quyền tại biên use case của mình). `findEligibilityOn` chỉ đọc và không khóa dòng DB; `findEligibilityOnForShare` dùng `Propagation.MANDATORY` (bắt buộc bên gọi đã mở `@Transactional`, gọi ngoài transaction ném `IllegalTransactionStateException`) và giữ khóa chia sẻ (`PESSIMISTIC_READ` / `FOR SHARE`) trên bản ghi `household` trong transaction đang chạy để tuần tự hóa với thao tác đóng hộ (`FOR UPDATE`) và đọc được `closedOn` mới nhất đã commit.
+- **Lỗi:**
+  - `IllegalTransactionStateException` khi gọi `findEligibilityOnForShare` ngoài transaction đang mở.
+  - `422 INVALID_EFFECTIVE_DATE` khi `effectiveOn == null`.
+  - `404 NOT_FOUND` khi `householdId` không tồn tại.
+
 ### Tổng hợp lỗi thao tác ghi BM-009
 
 - `400`: `TYPE_MISMATCH` (path variable sai kiểu), `VALIDATION_FAILED` (thiếu/sai ràng buộc DTO, kèm `errors`), `INVALID_REQUEST_BODY` (JSON hỏng hoặc ngày không parse được).
@@ -362,6 +388,7 @@ Mọi trang mặc định `page=0`, `size=20`; `page >= 0`, `1 <= size <= 100`. 
 | `TYPE_MISMATCH` | `TYPE_MISMATCH` | `400` | Path variable hoặc query param sai kiểu/enum/ngày |
 | `NOT_FOUND` | `NOT_FOUND` | `404` | Không tìm thấy hộ, Person, Unit, membership, occupancy, change |
 | `INVALID_PAGE` | `INVALID_PAGE` | `422` | `page < 0` hoặc `size` ngoài `1..100` |
+| `INVALID_EFFECTIVE_DATE` | `INVALID_EFFECTIVE_DATE` | `422` | `effectiveOn == null` khi gọi `HouseholdLookup.findEligibilityOn` |
 | `HOUSEHOLD_CODE_EXISTS` | `DUPLICATE_RESOURCE` | `409` | Tạo hộ trùng `householdCode` |
 | `PERSON_MEMBERSHIP_OVERLAP` | `DUPLICATE_RESOURCE` | `409` | Person có membership chồng lấn |
 | `HOUSEHOLD_OCCUPANCY_OVERLAP` | `DUPLICATE_RESOURCE` | `409` | Hộ đã có cư trú chồng lấn khi nhận căn |

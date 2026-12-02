@@ -39,6 +39,16 @@ public interface HouseholdMembershipRepository extends JpaRepository<HouseholdMe
             @Param("householdIds") Collection<Long> householdIds,
             @Param("role") MemberRole role);
 
+    @Query("""
+            select min(m.validFrom)
+            from HouseholdMembership m
+            where m.household.id = :householdId
+              and m.role = :role
+            """)
+    Optional<LocalDate> findEarliestValidFromByHouseholdIdAndRole(
+            @Param("householdId") Long householdId,
+            @Param("role") MemberRole role);
+
     Optional<HouseholdMembership> findByIdAndHousehold_Id(Long id, Long householdId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
