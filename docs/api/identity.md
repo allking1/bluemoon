@@ -720,11 +720,20 @@ Khôi phục tài khoản bị vô hiệu hóa hoặc bị khóa do nhập sai m
 ## 6. Contract Giao tiếp Liên Module (`PersonDirectory`)
 
 Tuân thủ kiến trúc phân tầng tại [architecture.md mục 3.1](../architecture.md#31-ranh-giới-module-tầng-package-api-và-shared):
-- Các module khác (`property`, `residency`, `billing`) **tuyệt đối không được import** `PersonRepository`, `Person` (entity) hoặc service nội bộ của module `identity`.
-- Mọi thao tác kiểm tra hoặc đọc thông tin người dùng được thực hiện thông qua public interface duy nhất:
+- Các module khác (`property`, `residency`, `billing`, `collection`) **tuyệt đối không được import** `PersonRepository`, `Person` (entity) hoặc service nội bộ của module `identity`.
+- Mọi thao tác kiểm tra hoặc đọc thông tin người dùng được thực hiện thông qua public interface và record trong `com.project.bluemoon.identity.api`:
 
 ```java
 package com.project.bluemoon.identity.api;
+
+public record PersonSummary(Long id, String fullName) {}
+```
+
+```java
+package com.project.bluemoon.identity.api;
+
+import java.util.Collection;
+import java.util.Map;
 
 public interface PersonDirectory {
 
@@ -738,6 +747,18 @@ public interface PersonDirectory {
      * Kiểm tra nhanh sự tồn tại của Person theo ID.
      */
     boolean existsById(Long personId);
+
+    /**
+     * Đọc thông tin tóm tắt của một hồ sơ cư dân theo personId.
+     * Ném ResourceNotFoundException ("Hồ sơ cư dân", "id", personId) nếu không tồn tại.
+     */
+    PersonSummary getSummary(long personId);
+
+    /**
+     * Tra cứu hàng loạt thông tin tóm tắt hồ sơ cư dân theo danh sách personIds.
+     * Trả về map theo ID tìm thấy (bỏ qua ID null, không dương hoặc không tồn tại).
+     */
+    Map<Long, PersonSummary> findSummariesByIds(Collection<Long> personIds);
 }
 ```
 
