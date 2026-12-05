@@ -8,7 +8,7 @@
 - **BM-003 (Story):** Quản lý phiên làm việc, Refresh Token Rotation (`POST /api/v1/auth/refresh`), phân nhóm phiên theo `family_id` với hạn tuyệt đối 7 ngày, phát hiện tái sử dụng Refresh Token (Reuse Detection) và thu hồi phiên tức thì, đăng xuất phiên hiện tại (`POST /api/v1/auth/logout`) và đăng xuất tất cả thiết bị (`POST /api/v1/auth/logout-all`).
 - **BM-004 (Story):** Xem hồ sơ danh tính cá nhân (`GET /api/v1/auth/me`), đổi mật khẩu (`POST /api/v1/auth/change-password`), tăng `credentials_version` và thu hồi refresh token để hủy phiên trên các thiết bị khác.
 - **BM-005 (Story):** Cư dân tự đăng ký tài khoản (`POST /api/v1/auth/register`), quy trình gửi và xét duyệt xác minh cư dân (`/api/v1/verification-requests`), quản lý hồ sơ người chuẩn (`/api/v1/persons` — tạo, sửa với Optimistic Locking `version`, xem chi tiết, tìm kiếm phân trang), quản trị tài khoản và vai trò (`/api/v1/admin/accounts` — gán/thu hồi role, vô hiệu hóa/kích hoạt tài khoản).
-- **Hợp đồng liên module:** Cung cấp bean `PersonDirectory` trong `com.project.bluemoon.identity.api` để các module khác (`property`, `residency`, `billing`) kiểm tra tính hợp lệ của `Person` mà không truy cập trực tiếp repository/entity nội bộ.
+- **Hợp đồng liên module:** Cung cấp `PersonDirectory`, `AccountDirectory` và các domain event xác minh (`VerificationSubmittedEvent`, `VerificationApprovedEvent`) trong `com.project.bluemoon.identity.api` để các module khác (`property`, `residency`, `billing`, `notification`) giao tiếp qua contract công khai mà không truy cập trực tiếp repository/entity nội bộ.
 
 **Base URL:** `/api/v1`
 
@@ -717,31 +717,47 @@ Khôi phục tài khoản bị vô hiệu hóa hoặc bị khóa do nhập sai m
 
 ---
 
-## 6. Contract Giao tiếp Liên Module (`PersonDirectory`)
+## 6. Contract Giao tiếp Liên Module (`identity.api`)
 
 Tuân thủ kiến trúc phân tầng tại [architecture.md mục 3.1](../architecture.md#31-ranh-giới-module-tầng-package-api-và-shared):
-- Các module khác (`property`, `residency`, `billing`) **tuyệt đối không được import** `PersonRepository`, `Person` (entity) hoặc service nội bộ của module `identity`.
-- Mọi thao tác kiểm tra hoặc đọc thông tin người dùng được thực hiện thông qua public interface duy nhất:
+- Các module khác (`property`, `residency`, `billing`, `notification`) **tuyệt đối không được import** `PersonRepository`, `UserAccountRepository`, entity hoặc service nội bộ của module `identity`.
+- Mọi thao tác đọc thông tin người dùng và tài khoản liên module thực hiện thông qua các contract công khai trong `com.project.bluemoon.identity.api`:
 
+### 6.1. `PersonDirectory`
 ```java
 package com.project.bluemoon.identity.api;
 
 public interface PersonDirectory {
-
-    /**
-     * Xác nhận PersonId có tồn tại trong hệ thống.
-     * Ném ResourceNotFoundException ("Hồ sơ cư dân", "id", personId) nếu không tồn tại.
-     */
     void requireExists(Long personId);
-
-    /**
-     * Kiểm tra nhanh sự tồn tại của Person theo ID.
-     */
     boolean existsById(Long personId);
 }
 ```
 
-Bean cài đặt `PersonDirectoryImpl` được `identity` cung cấp trong tầng service và nạp tự động vào Spring context.
+### 6.2. `AccountDirectory`
+Phục vụ tra cứu chỉ đọc các `accountId` đang `ACTIVE` (không khóa dòng DB, trả về tập/bản đồ bất biến):
+```java
+package com.project.bluemoon.identity.api;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+public interface AccountDirectory {
+    List<Long> findAllActiveAccountIds();
+    List<Long> findActiveAccountIdsByRoleCodes(Collection<String> roleCodes);
+    Set<Long> filterActiveAccountIds(Collection<Long> accountIds);
+    Map<Long, Long> findActiveAccountIdsByPersonIds(Collection<Long> personIds);
+}
+```
+- `findActiveAccountIdsByRoleCodes`: chấp nhận dạng `"USER"` hoặc `"ROLE_USER"` (không phân biệt hoa thường); ném `IllegalArgumentException` nếu gặp role không hợp lệ.
+- `findActiveAccountIdsByPersonIds`: ánh xạ `personId -> accountId` chỉ cho tài khoản đang `ACTIVE`.
+
+### 6.3. Domain Events (`VerificationSubmittedEvent`, `VerificationApprovedEvent`)
+- `VerificationSubmittedEvent(long requestId, long accountId, String claimedFullName)`
+- `VerificationApprovedEvent(long requestId, long accountId)`
+
+Được phát qua `ApplicationEventPublisher` trong `VerificationService` để các module tầng trên (như `notification`) lắng nghe sau commit (`AFTER_COMMIT`).
 
 ---
 
