@@ -62,4 +62,40 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, Long> 
     @EntityGraph(attributePaths = {"userRoles.role", "person"})
     @Query("SELECT u FROM UserAccount u WHERE u.id IN :ids")
     List<UserAccount> findAllWithRolesByIdIn(@Param("ids") Collection<Long> ids);
+
+    @Query("SELECT u.id FROM UserAccount u WHERE u.status = :status ORDER BY u.id ASC")
+    List<Long> findIdsByStatusOrderByIdAsc(@Param("status") AccountStatus status);
+
+    @Query("""
+            SELECT DISTINCT u.id FROM UserAccount u
+            JOIN u.userRoles ur
+            JOIN ur.role r
+            WHERE u.status = :status
+              AND r.roleCode IN :roleCodes
+            ORDER BY u.id ASC
+            """)
+    List<Long> findDistinctIdsByStatusAndRoleCodesInOrderByIdAsc(
+            @Param("status") AccountStatus status,
+            @Param("roleCodes") Collection<RoleCode> roleCodes);
+
+    @Query("SELECT u.id FROM UserAccount u WHERE u.id IN :ids AND u.status = :status")
+    List<Long> findIdsByIdInAndStatus(
+            @Param("ids") Collection<Long> ids,
+            @Param("status") AccountStatus status);
+
+    @Query("""
+            SELECT u.person.id AS personId, u.id AS accountId
+            FROM UserAccount u
+            WHERE u.person.id IN :personIds
+              AND u.status = :status
+            """)
+    List<PersonAccountIdProjection> findPersonAccountIdsByPersonIdInAndStatus(
+            @Param("personIds") Collection<Long> personIds,
+            @Param("status") AccountStatus status);
+
+    interface PersonAccountIdProjection {
+        Long getPersonId();
+
+        Long getAccountId();
+    }
 }
