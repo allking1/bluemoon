@@ -29,6 +29,7 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 | BM-019 | Kịch bản dùng API tích hợp và hướng dẫn bàn giao | Enabler | 7 | Trung bình | Draft |
 | BM-020 | Hướng dẫn triển khai/backup/restore tối thiểu đã kiểm chứng | Enabler | 7 | Trung bình | Draft |
 | BM-021 | Giao diện web cho các API đã có (identity, property, residency) | Story | — | Cao | In Review (`NhatMinh0311`) |
+| BM-022 | Thông báo trong ứng dụng theo đối tượng và sự kiện (`BM-022a..022c`) | Story (đã tách 022a..022c) | — | Trung bình | Implemented / In Review (`Phuc`) |
 
 BM-007/BM-008/BM-009 chưa đủ nhỏ để mặc định đưa nguyên item vào sprint. Phải tách thành các hành vi độc lập, ví dụ xem sở hữu -> ghi nhận -> chuyển nhượng; không tách kiểu entity sprint này, service sprint sau.
 
@@ -119,6 +120,13 @@ BM-007/BM-008/BM-009 chưa đủ nhỏ để mặc định đưa nguyên item v�
 **BM-019:** API client/kịch bản minh họa dùng dữ liệu giả, chạy được từ hướng dẫn và khớp contract; demo tích hợp không thay test bắt buộc từng sprint. Không xây frontend trong item này.
 
 **BM-020:** hướng dẫn cấu hình, migration, secret, backup và restore phù hợp môi trường thực; diễn tập trên DB thử nghiệm và ghi kết quả trước khi tuyên bố sẵn sàng vận hành. Không tự deploy/public hệ thống chỉ vì có tài liệu.
+
+**BM-022 (`Phuc` - Implemented / In Review, đã tách `BM-022a..022c`):**
+- Migration `V10__create_notification.sql` tạo `notification_message`, `notification_message_target`, `notification_recipient`.
+- **BM-022a:** Hộp thư cá nhân (`/api/v1/notifications/my/**`); chỉ tài khoản `ACTIVE` được truy cập inbox, đếm chưa đọc và đánh dấu đã đọc (idempotent, chống IDOR trả `404`); tài khoản `PENDING_VERIFICATION` tiếp tục xem trạng thái đơn xác minh tại `/api/v1/verification-requests/my`.
+- **BM-022b:** Quản lý và phát hành thông báo thủ công (`/api/v1/notifications/**`) dành cho tài khoản `ACTIVE` có role `ADMIN`, `MANAGER` hoặc `ACCOUNTANT`; hỗ trợ tạo/sửa/xóa `DRAFT` (kiểm tra `version`, `PESSIMISTIC_WRITE` khi phát hành) và phát hành theo bộ lọc tầng, căn, hộ, role, danh sách tài khoản hoặc toàn bộ tài khoản `ACTIVE` qua `AccountDirectory` (`identity.api`), `UnitLookup` (`property.api`) và `ResidencyLookup` (`residency.api`).
+- **BM-022c:** Tích hợp sự kiện tự động sau commit (`AFTER_COMMIT`) với `dedup_key` chống gửi trùng cho sự kiện `VerificationSubmittedEvent`/`VerificationApprovedEvent` từ `identity.api`, và cung cấp `notification.api.NotificationPublisher`. Phase 1 chỉ dùng In-App REST, chưa gửi email.
+- Contract & kiểm chứng: [docs/api/notification.md](api/notification.md); `.\mvnw.cmd clean test -Dtest=NotificationTargetValidatorTest,NotificationRecipientResolverTest,NotificationIntegrationTest` trên DB MySQL trống `bluemoon_test_notif_v10` pass **12/12** (`BUILD SUCCESS`).
 
 ## 6. Refine và cập nhật
 
