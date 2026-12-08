@@ -125,6 +125,7 @@ class CollectionMySqlIntegrationTest {
                                         "invoiceLineId", fixture.lineId(),
                                         "amount", 300000))))))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.payerNameSnapshot").value("Owner Col " + suffix))
                 .andReturn();
         long pay2Id = mapper.readTree(pay2Res.getResponse().getContentAsString()).path("id").asLong();
 
@@ -222,6 +223,7 @@ class CollectionMySqlIntegrationTest {
                                                 "householdId", householdId,
                                                 "amount", 50000))))))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.payerNameSnapshot").value("Chu Ho " + suffix))
                 .andExpect(jsonPath("$.receipts.length()").value(2))
                 .andReturn();
         long mixPaymentId = mapper.readTree(mixRes.getResponse().getContentAsString()).path("id").asLong();
