@@ -20,10 +20,10 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 | BM-010 | Cấu hình loại phí/policy áp dụng có hiệu lực | Story | 4 | Cao | In Review (`thanhnguyen4079` - chờ merge PR) |
 | BM-011 | Lập hóa đơn theo kỳ từ dữ liệu hợp lệ | Story | 4 | Cao | In Review (`thanhnguyen4079` - chờ merge PR) |
 | BM-012 | Xem chi tiết nghĩa vụ và số còn phải thu đúng quyền | Story | 4 | Cao | In Review (`thanhnguyen4079` - chờ merge PR) |
-| BM-013 | Ghi nhận thu phí thủ công và phân bổ/biên nhận | Story | 5 | Cao | Draft |
-| BM-014 | VOID ghi thu nhập nhầm có dấu vết, không hoàn tiền | Story | 5 | Cao | Draft |
+| BM-013 | Ghi nhận thu phí thủ công và phân bổ/biên nhận | Story | 5 | Cao | In Review (`thanhnguyen4079` - chờ contribution & billing merge main) |
+| BM-014 | VOID ghi thu nhập nhầm có dấu vết, không hoàn tiền | Story | 5 | Cao | In Review (`thanhnguyen4079` - chờ contribution & billing merge main) |
 | BM-015 | Mở và quản lý đợt đóng góp tự nguyện | Story | 6 | Trung bình | In Review (`hunganh`) |
-| BM-016 | Ghi nhận đóng góp đúng đối tượng/đợt | Story | 6 | Trung bình | In Progress (`hunganh` — xong `residency.api` & `contribution.api`, chờ `collection`) |
+| BM-016 | Ghi nhận đóng góp đúng đối tượng/đợt | Story | 6 | Trung bình | In Review (`thanhnguyen4079` & `hunganh` - chờ contribution & billing merge main) |
 | BM-017 | Báo cáo thu, còn phải thu và đóng góp có thể đối chiếu | Story | 7 | Cao | Draft |
 | BM-018 | Tra cứu/tổng hợp hộ và cư trú theo filter đã chốt | Story | 7 | Trung bình | Draft |
 | BM-019 | Kịch bản dùng API tích hợp và hướng dẫn bàn giao | Enabler | 7 | Trung bình | Draft |
