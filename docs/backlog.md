@@ -17,9 +17,9 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 | BM-007 | Quản lý quan hệ sở hữu và chuyển nhượng theo ngày (`BM-007a..007d`) | Story (đã tách 007a..007d) | 2 | Cao | In Review (`thanhnguyen4079`) |
 | BM-008 | Quản lý hộ, người/thành viên và chủ hộ | Item cần chia nhỏ | 3 | Cao | In Review: đang tạo PR; chưa merge |
 | BM-009 | Ghi nhận nơi ở và biến động cư trú có lịch sử (`BM-009a..009d`) | Story (đã tách 009a..009d) | 3 | Cao | In Review; chưa merge |
-| BM-010 | Cấu hình loại phí/policy áp dụng có hiệu lực | Story | 4 | Cao | Draft |
-| BM-011 | Lập hóa đơn theo kỳ từ dữ liệu hợp lệ | Story | 4 | Cao | Draft |
-| BM-012 | Xem chi tiết nghĩa vụ và số còn phải thu đúng quyền | Story | 4 | Cao | Draft |
+| BM-010 | Cấu hình loại phí/policy áp dụng có hiệu lực | Story | 4 | Cao | In Review (`thanhnguyen4079` - chờ merge PR) |
+| BM-011 | Lập hóa đơn theo kỳ từ dữ liệu hợp lệ | Story | 4 | Cao | In Review (`thanhnguyen4079` - chờ merge PR) |
+| BM-012 | Xem chi tiết nghĩa vụ và số còn phải thu đúng quyền | Story | 4 | Cao | In Review (`thanhnguyen4079` - chờ merge PR) |
 | BM-013 | Ghi nhận thu phí thủ công và phân bổ/biên nhận | Story | 5 | Cao | Draft |
 | BM-014 | VOID ghi thu nhập nhầm có dấu vết, không hoàn tiền | Story | 5 | Cao | Draft |
 | BM-015 | Mở và quản lý đợt đóng góp tự nguyện | Story | 6 | Trung bình | In Review (`hunganh`) |

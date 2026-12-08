@@ -1,9 +1,11 @@
 package com.project.bluemoon.billing.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -20,9 +22,11 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -103,6 +107,7 @@ class BillingMySqlIntegrationTest {
         assertNotNull(createdAptInvoice, "APARTMENT must receive an invoice");
         // Ngày 01/06 chủ sở hữu vẫn là ownerA (L-04) và thành tiền làm tròn HALF_UP = 491453 (L-09)
         assertEquals(ownerA, createdAptInvoice.path("billedPersonId").asLong());
+        assertEquals("Owner A " + suffix, createdAptInvoice.path("billedPersonNameSnapshot").asText());
         assertEquals(new BigDecimal("491453"), createdAptInvoice.path("totalAmount").decimalValue());
         assertEquals("ISSUED", createdAptInvoice.path("status").asText());
 
@@ -142,6 +147,7 @@ class BillingMySqlIntegrationTest {
                                 "lines", List.of(Map.of("feeTypeId", fixedFeeTypeId))))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.billedPersonNameSnapshot").value("Owner Life " + suffix))
                 .andReturn();
         long draftId = mapper.readTree(draftRes.getResponse().getContentAsString()).path("id").asLong();
 
@@ -236,6 +242,113 @@ class BillingMySqlIntegrationTest {
                 IllegalTransactionStateException.class,
                 () -> billingObligationGateway.allocateFeeReceipts(
                         List.of(new FeeAllocationCommand(1L, new BigDecimal("10000")))));
+    }
+
+    @Test
+    @Transactional
+    void residentUserOnlySeesOwnIssuedInvoicesAndCannotViewDraftOrOthers() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+        String managerToken = createActiveUserAndLogin("MANAGER", suffix);
+        String accountantToken = createActiveUserAndLogin("ACCOUNTANT", suffix);
+
+        long residentA = createPerson(managerToken, "Cu Dan A " + suffix);
+        long residentB = createPerson(managerToken, "Cu Dan B " + suffix);
+        String userAToken = createActiveAccountForPersonAndLogin(residentA, "USER", "a_" + suffix);
+
+        long unitA = createActiveUnit(managerToken, "UA-" + suffix, "APARTMENT", "60.00");
+        long ownA = recordOwnership(managerToken, unitA, residentA, "2026-01-01");
+        assignBillingResponsibility(managerToken, unitA, residentA, "OWNER", ownA, "2026-01-01", "HD-UA");
+
+        long unitB = createActiveUnit(managerToken, "UB-" + suffix, "APARTMENT", "70.00");
+        long ownB = recordOwnership(managerToken, unitB, residentB, "2026-01-01");
+        assignBillingResponsibility(managerToken, unitB, residentB, "OWNER", ownB, "2026-01-01", "HD-UB");
+
+        long extFeeTypeId = createFeeType(managerToken, "EXTU_" + suffix, "EXTERNAL_AMOUNT", "đợt", false);
+
+        long invAIssuedId = createDraftAndOptionallyIssue(
+                accountantToken, unitA, "2026-05", extFeeTypeId, 200000, true);
+        long invADraftId = createDraftAndOptionallyIssue(
+                accountantToken, unitA, "2026-06", extFeeTypeId, 250000, false);
+        long invBIssuedId = createDraftAndOptionallyIssue(
+                accountantToken, unitB, "2026-05", extFeeTypeId, 300000, true);
+
+        mvc.perform(get("/api/v1/invoices/{id}", invAIssuedId)
+                        .header("Authorization", "Bearer " + userAToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.billedPersonId").value(residentA))
+                .andExpect(jsonPath("$.billedPersonNameSnapshot").value("Cu Dan A " + suffix));
+
+        mvc.perform(get("/api/v1/invoices/{id}", invADraftId)
+                        .header("Authorization", "Bearer " + userAToken))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(get("/api/v1/invoices/{id}", invBIssuedId)
+                        .header("Authorization", "Bearer " + userAToken))
+                .andExpect(status().isForbidden());
+
+        MvcResult listRes = mvc.perform(get("/api/v1/invoices")
+                        .header("Authorization", "Bearer " + userAToken)
+                        .param("size", "50"))
+                .andExpect(status().isOk())
+                .andReturn();
+        Set<Long> visibleIds = new HashSet<>();
+        for (JsonNode item : mapper.readTree(listRes.getResponse().getContentAsString()).path("items")) {
+            visibleIds.add(item.path("id").asLong());
+        }
+        assertTrue(visibleIds.contains(invAIssuedId));
+        assertFalse(visibleIds.contains(invADraftId));
+        assertFalse(visibleIds.contains(invBIssuedId));
+
+        mvc.perform(get("/api/v1/invoices")
+                        .header("Authorization", "Bearer " + userAToken)
+                        .param("billedPersonId", String.valueOf(residentB)))
+                .andExpect(status().isForbidden());
+    }
+
+    private long createDraftAndOptionallyIssue(
+            String accountantToken,
+            long unitId,
+            String billingMonth,
+            long feeTypeId,
+            int externalAmount,
+            boolean issue)
+            throws Exception {
+        MvcResult created = mvc.perform(post("/api/v1/invoices")
+                        .header("Authorization", "Bearer " + accountantToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "unitId", unitId,
+                                "billingMonth", billingMonth,
+                                "dueDate", billingMonth + "-25",
+                                "lines", List.of(Map.of("feeTypeId", feeTypeId, "externalAmount", externalAmount))))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long invoiceId = mapper.readTree(created.getResponse().getContentAsString()).path("id").asLong();
+        if (issue) {
+            mvc.perform(post("/api/v1/invoices/{id}/issue", invoiceId)
+                            .header("Authorization", "Bearer " + accountantToken))
+                    .andExpect(status().isOk());
+        }
+        return invoiceId;
+    }
+
+    private String createActiveAccountForPersonAndLogin(long personId, String roleCode, String suffix)
+            throws Exception {
+        String shortId = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String username = "bm_" + roleCode.toLowerCase() + "_" + suffix.toLowerCase() + "_" + shortId;
+        String password = UUID.randomUUID().toString().substring(0, 16);
+        long accountId = insertAndGetId(
+                SQL_INSERT_ACTIVE_ACCOUNT, personId, username, passwordEncoder.encode(password));
+        jdbc.update(SQL_INSERT_USER_ROLE, accountId, roleCode);
+
+        MvcResult res = mvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "username", username,
+                                "password", password))))
+                .andReturn();
+        assertEquals(200, res.getResponse().getStatus());
+        return mapper.readTree(res.getResponse().getContentAsString()).path("accessToken").asText();
     }
 
     private String createActiveUserAndLogin(String roleCode, String suffix) throws Exception {

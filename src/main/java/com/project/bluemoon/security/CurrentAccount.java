@@ -6,16 +6,36 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 @Component
 public class CurrentAccount {
+
+    public record ActiveAccount(long accountId, Long personId, Set<String> roleCodes) {
+
+        public ActiveAccount {
+            roleCodes = roleCodes == null ? Set.of() : Set.copyOf(roleCodes);
+        }
+
+        public boolean hasRole(String roleCode) {
+            if (roleCode == null || roleCode.isBlank()) {
+                return false;
+            }
+            return roleCodes.contains(normalizeRoleCode(roleCode));
+        }
+
+        public boolean hasRole(RoleCode roleCode) {
+            return roleCode != null && roleCodes.contains(roleCode.name());
+        }
+    }
 
     public Optional<UserPrincipal> getPrincipal() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -49,37 +69,63 @@ public class CurrentAccount {
         return principal;
     }
 
-    public long requireActive() {
-        UserPrincipal principal = requireAuthenticatedActivePrincipal();
-        return principal.getId();
+    public ActiveAccount requireActiveAccount() {
+        return requireActiveAccount(new String[0]);
     }
 
-    public long requireActive(RoleCode... allowedRoles) {
+    public ActiveAccount requireActiveAccount(RoleCode... allowedRoles) {
         if (allowedRoles == null || allowedRoles.length == 0) {
-            return requireActive();
+            return requireActiveAccount();
         }
         String[] roleNames = Arrays.stream(allowedRoles)
                 .map(RoleCode::name)
                 .toArray(String[]::new);
-        return requireActive(roleNames);
+        return requireActiveAccount(roleNames);
     }
 
-    public long requireActive(String... allowedRoles) {
+    public ActiveAccount requireActiveAccount(String... allowedRoles) {
         UserPrincipal principal = requireAuthenticatedActivePrincipal();
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        Set<String> roleCodes = extractRoleCodes(authentication);
 
         if (allowedRoles != null && allowedRoles.length > 0) {
-            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-            Set<String> requiredAuthorities = Arrays.stream(allowedRoles)
-                    .map(r -> r.startsWith("ROLE_") ? r : "ROLE_" + r)
-                    .collect(Collectors.toSet());
-            boolean matched = authentication.getAuthorities().stream()
-                    .anyMatch(a -> requiredAuthorities.contains(a.getAuthority()));
+            boolean matched = Arrays.stream(allowedRoles)
+                    .filter(Objects::nonNull)
+                    .map(CurrentAccount::normalizeRoleCode)
+                    .anyMatch(roleCodes::contains);
             if (!matched) {
                 throw new AccessDeniedException("Không có quyền thực hiện thao tác này");
             }
         }
 
-        return principal.getId();
+        return new ActiveAccount(principal.getId(), principal.getPersonId(), roleCodes);
+    }
+
+    public long requireActive() {
+        return requireActiveAccount().accountId();
+    }
+
+    public long requireActive(RoleCode... allowedRoles) {
+        return requireActiveAccount(allowedRoles).accountId();
+    }
+
+    public long requireActive(String... allowedRoles) {
+        return requireActiveAccount(allowedRoles).accountId();
+    }
+
+    private static Set<String> extractRoleCodes(Authentication authentication) {
+        if (authentication == null || authentication.getAuthorities() == null) {
+            return Set.of();
+        }
+        return authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .filter(a -> a != null && !a.isBlank())
+                .map(CurrentAccount::normalizeRoleCode)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    private static String normalizeRoleCode(String role) {
+        return role.startsWith("ROLE_") ? role.substring(5) : role;
     }
 
     public long requireActiveManager() {

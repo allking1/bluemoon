@@ -106,11 +106,10 @@ class BillingSecurityHttpTest {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isForbidden());
 
-        // [BLOCKED-BY-@Phuc: B2] Tạm thời USER nhận 403 cho tới khi CurrentAccount.requireActiveAccount được mở;
-        // khi B2 hoàn tất, đổi kỳ vọng dòng dưới sang status().isOk() + kiểm tra filter billedPersonId theo L-07.
+        // BM-012 / L-07: USER ACTIVE được phép gọi GET /api/v1/invoices (service tự ép lọc theo personId của mình)
         mvc.perform(get("/api/v1/invoices")
                         .header("Authorization", "Bearer " + userToken))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk());
     }
 
     private String createActiveUserAndLogin(String roleCode) throws Exception {

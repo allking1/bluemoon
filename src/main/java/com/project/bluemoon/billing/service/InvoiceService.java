@@ -131,7 +131,6 @@ public class InvoiceService {
                             + priorRevision.get().getId());
         }
 
-        // [BLOCKED-BY-@Phuc: B1] Đang dùng snapshot tạm qua BillingPersonLookup; khi Phuc mở getSummary chỉ cần đổi bên trong adapter
         String billedPersonName = billingPersonLookup.resolvePersonNameSnapshot(recipient.responsiblePersonId());
 
         // [NEED-TEAM-AGREEMENT: M5] Quy tắc đánh số invoice_number
@@ -214,7 +213,6 @@ public class InvoiceService {
         Set<Long> personIds = preloadedRecipients.values().stream()
                 .map(BillingRecipient::responsiblePersonId)
                 .collect(Collectors.toSet());
-        // [BLOCKED-BY-@Phuc: B1] Đang dùng adapter BillingPersonLookup; khi B1 xong đổi bên trong adapter sang findSummariesByIds
         Map<Long, String> personNamesById = personIds.isEmpty()
                 ? Map.of()
                 : billingPersonLookup.resolvePersonNameSnapshots(personIds);
@@ -486,7 +484,6 @@ public class InvoiceService {
                 .orElseThrow(() -> new ConflictException(
                         BillingErrors.UNIT_NO_BILLING_RESPONSIBILITY,
                         "Active unit has no billing responsibility on day 1 of billingMonth"));
-        // [BLOCKED-BY-@Phuc: B1] Đang dùng snapshot tạm qua BillingPersonLookup
         String billedPersonName = billingPersonLookup.resolvePersonNameSnapshot(recipient.responsiblePersonId());
 
         int nextRevision = previous.getRevisionNumber() + 1;
@@ -522,7 +519,6 @@ public class InvoiceService {
 
     @Transactional(readOnly = true)
     public InvoiceResponse get(long invoiceId) {
-        // [BLOCKED-BY-@Phuc: B2] Adapter BillingActorAccess cho phép MANAGER/ACCOUNTANT chạy ngay, tạm trả 403 cho USER tới khi có requireActiveAccount
         BillingActorAccess.BillingActor actor = billingActorAccess.requireInvoiceViewer();
         InvoiceEntity invoice = invoices.findDetailedById(invoiceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice", "id", invoiceId));
@@ -547,7 +543,6 @@ public class InvoiceService {
             String unitCode,
             int page,
             int size) {
-        // [BLOCKED-BY-@Phuc: B2] Adapter BillingActorAccess cho phép MANAGER/ACCOUNTANT chạy ngay, tạm trả 403 cho USER tới khi có requireActiveAccount
         BillingActorAccess.BillingActor actor = billingActorAccess.requireInvoiceViewer();
         if (page < 0 || size < 1 || size > 100) {
             throw new BusinessException(BillingErrors.INVALID_PAGE, "Page or size is invalid");
