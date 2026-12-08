@@ -1,6 +1,7 @@
 package com.project.bluemoon.billing.service;
 
 import com.project.bluemoon.identity.api.PersonDirectory;
+import com.project.bluemoon.identity.api.PersonSummary;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -9,8 +10,7 @@ import java.util.Set;
 import org.springframework.stereotype.Component;
 
 /**
- * Adapter tạm nội bộ trong billing/service để bọc điểm chặn B1 (PersonDirectory.getSummary / findSummariesByIds).
- * Chỉ dùng API đã có sẵn trên main (requireExists / existsById) để biên dịch và kiểm thử ngay.
+ * Adapter nội bộ trong billing/service tra cứu họ tên cư dân từ {@link PersonDirectory}.
  */
 @Component
 class BillingPersonLookup {
@@ -21,10 +21,8 @@ class BillingPersonLookup {
     }
 
     String resolvePersonNameSnapshot(long personId) {
-        // [BLOCKED-BY-@Phuc: B1] Khi Phuc thêm PersonDirectory.getSummary(personId), đổi hàm này thành:
-        // return personDirectory.getSummary(personId).fullName();
-        personDirectory.requireExists(personId);
-        return "PERSON-" + personId;
+        PersonSummary summary = personDirectory.getSummary(personId);
+        return normalizeFullName(summary, personId);
     }
 
     Map<Long, String> resolvePersonNameSnapshots(Collection<Long> personIds) {
@@ -40,13 +38,24 @@ class BillingPersonLookup {
         if (normalizedIds.isEmpty()) {
             return Map.of();
         }
-        // [BLOCKED-BY-@Phuc: B1] Khi Phuc thêm PersonDirectory.findSummariesByIds(personIds), đổi đoạn dưới thành batch lookup:
+        Map<Long, PersonSummary> summaries = personDirectory.findSummariesByIds(normalizedIds);
+        if (summaries == null || summaries.isEmpty()) {
+            return Map.of();
+        }
         Map<Long, String> result = new LinkedHashMap<>();
-        for (Long id : normalizedIds) {
-            if (personDirectory.existsById(id)) {
-                result.put(id, "PERSON-" + id);
+        for (Map.Entry<Long, PersonSummary> entry : summaries.entrySet()) {
+            Long id = entry.getKey();
+            if (id != null && entry.getValue() != null) {
+                result.put(id, normalizeFullName(entry.getValue(), id));
             }
         }
         return Map.copyOf(result);
+    }
+
+    private static String normalizeFullName(PersonSummary summary, long personId) {
+        if (summary != null && summary.fullName() != null && !summary.fullName().isBlank()) {
+            return summary.fullName().trim();
+        }
+        return "PERSON-" + personId;
     }
 }
