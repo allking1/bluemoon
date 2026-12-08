@@ -1,11 +1,11 @@
 package com.project.bluemoon.collection.service;
 
 import com.project.bluemoon.identity.api.PersonDirectory;
+import com.project.bluemoon.identity.api.PersonSummary;
 import org.springframework.stereotype.Component;
 
 /**
- * Adapter tạm nội bộ trong collection/service để bọc điểm chặn B1 (PersonDirectory.getSummary).
- * Cho phép biên dịch, chạy test và commit ngay mà không phải sửa identity/ trước.
+ * Adapter nội bộ trong collection/service tra cứu họ tên người nộp từ {@link PersonDirectory}.
  */
 @Component
 class CollectionPersonLookup {
@@ -16,9 +16,10 @@ class CollectionPersonLookup {
     }
 
     String resolvePayerNameSnapshot(long personId) {
-        // [BLOCKED-BY-@Phuc: B1] Khi Phuc thêm PersonDirectory.getSummary(personId), đổi hàm này thành:
-        // return personDirectory.getSummary(personId).fullName();
-        personDirectory.requireExists(personId);
+        PersonSummary summary = personDirectory.getSummary(personId);
+        if (summary != null && summary.fullName() != null && !summary.fullName().isBlank()) {
+            return summary.fullName().trim();
+        }
         return "PERSON-" + personId;
     }
 }

@@ -316,7 +316,6 @@ public class PaymentService {
 
     private String resolvePayerNameSnapshot(RecordPaymentRequest request) {
         if (request.payerPersonId() != null) {
-            // [BLOCKED-BY-@Phuc: B1] Đang dùng snapshot tạm qua CollectionPersonLookup; khi Phuc mở getSummary chỉ cần đổi bên trong adapter
             return collectionPersonLookup.resolvePayerNameSnapshot(request.payerPersonId());
         }
         return request.payerName().trim();
