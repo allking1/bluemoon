@@ -18,6 +18,10 @@ class BillingActorAccess {
         return currentAccount.requireActive("ACCOUNTANT");
     }
 
+    long requireStaffViewerAccountId() {
+        return currentAccount.requireActive("MANAGER", "ACCOUNTANT");
+    }
+
     BillingActor requireInvoiceViewer() {
         CurrentAccount.ActiveAccount actor =
                 currentAccount.requireActiveAccount("MANAGER", "ACCOUNTANT", "USER");

@@ -9,11 +9,17 @@ import com.project.bluemoon.billing.dto.response.InvoiceResponse;
 import com.project.bluemoon.billing.dto.response.InvoiceSummaryResponse;
 import com.project.bluemoon.billing.dto.response.MonthlyInvoiceGenerationResponse;
 import com.project.bluemoon.billing.entity.InvoiceStatus;
+import com.project.bluemoon.billing.service.InvoiceExcelExporter;
 import com.project.bluemoon.billing.service.InvoiceService;
 import com.project.bluemoon.shared.api.PageResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.YearMonth;
+import java.util.List;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,10 +34,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/invoices")
 public class InvoiceController {
-    private final InvoiceService service;
+    private static final String EXCEL_MIME =
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    private static final MediaType EXCEL_MEDIA_TYPE = MediaType.parseMediaType(EXCEL_MIME);
 
-    public InvoiceController(InvoiceService service) {
+    private final InvoiceService service;
+    private final InvoiceExcelExporter excelExporter;
+
+    public InvoiceController(InvoiceService service, InvoiceExcelExporter excelExporter) {
         this.service = service;
+        this.excelExporter = excelExporter;
     }
 
     @PostMapping
@@ -67,6 +79,30 @@ public class InvoiceController {
         return ResponseEntity.ok(service.get(invoiceId));
     }
 
+    @GetMapping("/{invoiceId}/export/excel")
+    public ResponseEntity<byte[]> exportSingleExcel(@PathVariable long invoiceId) {
+        InvoiceResponse invoice = service.get(invoiceId);
+        byte[] content = excelExporter.exportInvoice(invoice);
+        String baseName = invoice.invoiceNumber() != null && !invoice.invoiceNumber().isBlank()
+                ? invoice.invoiceNumber().replaceAll("[^A-Za-z0-9._-]", "_")
+                : "invoice-" + invoiceId;
+        return buildExcelResponse(content, baseName + ".xlsx");
+    }
+
+    @GetMapping("/export/excel")
+    public ResponseEntity<byte[]> exportSummaryExcel(
+            @RequestParam(required = false) Long unitId,
+            @RequestParam(required = false) Long billedPersonId,
+            @RequestParam(required = false) YearMonth billingMonth,
+            @RequestParam(required = false) InvoiceStatus status,
+            @RequestParam(required = false) String unitCode) {
+        List<InvoiceSummaryResponse> items = service.searchForExport(
+                unitId, billedPersonId, billingMonth, status, unitCode);
+        byte[] content = excelExporter.exportInvoiceSummary(billingMonth, items);
+        String suffix = billingMonth != null ? billingMonth.toString() : "all";
+        return buildExcelResponse(content, "invoices-" + suffix + ".xlsx");
+    }
+
     @PutMapping("/{invoiceId}")
     public ResponseEntity<InvoiceResponse> updateDraft(
             @PathVariable long invoiceId,
@@ -100,5 +136,15 @@ public class InvoiceController {
         return ResponseEntity
                 .created(URI.create("/api/v1/invoices/" + response.id()))
                 .body(response);
+    }
+
+    private static ResponseEntity<byte[]> buildExcelResponse(byte[] content, String filename) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(EXCEL_MEDIA_TYPE);
+        headers.setContentDisposition(
+                ContentDisposition.attachment()
+                        .filename(filename, StandardCharsets.UTF_8)
+                        .build());
+        return ResponseEntity.ok().headers(headers).body(content);
     }
 }
