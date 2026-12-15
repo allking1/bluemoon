@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet } from 'react-router'
 import { pendingVerifications } from '../api/identity'
 import { itemsForRoles, NAV_GROUP_LABELS, type NavGroup } from '../app/navigation'
 import { useAuth } from '../auth/useAuth'
+import { ChatWidget } from '../components/ChatWidget'
 import { MoonIcon } from '../components/icons'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { onVerificationsChanged } from '../lib/events'
@@ -94,6 +95,7 @@ export function AppShell() {
           <Outlet />
         </main>
       </div>
+      {user.status === 'ACTIVE' && <ChatWidget key={user.username} />}
     </div>
   )
 }
