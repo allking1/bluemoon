@@ -42,4 +42,5 @@ public final class PropertyErrors {
     public static final String UNIT_IN_USE = "UNIT_IN_USE";
     public static final String UNIT_VERSION_CONFLICT = "UNIT_VERSION_CONFLICT";
     public static final String UNIT_CONSTRAINT = "UNIT_CONSTRAINT";
+    public static final String INVALID_BILLING_MONTH = "INVALID_BILLING_MONTH";
 }
