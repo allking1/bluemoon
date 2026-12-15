@@ -603,6 +603,37 @@ public class InvoiceService {
                 pageResult.getTotalPages());
     }
 
+    @Transactional(readOnly = true)
+    public List<InvoiceSummaryResponse> searchForExport(
+            Long unitId,
+            Long billedPersonId,
+            YearMonth billingMonth,
+            InvoiceStatus status,
+            String unitCode) {
+        billingActorAccess.requireStaffViewerAccountId();
+        LocalDate monthStart = billingMonth != null ? billingMonth.atDay(1) : null;
+        Specification<InvoiceEntity> spec = InvoiceSpecifications.matches(
+                unitId, billedPersonId, monthStart, status, null, unitCode);
+        List<InvoiceEntity> matched = invoices.findAll(
+                spec,
+                PageRequest.of(
+                        0,
+                        5000,
+                        Sort.by(Sort.Direction.DESC, "billingMonth")
+                                .and(Sort.by(Sort.Direction.ASC, "unitCodeSnapshot"))
+                                .and(Sort.by(Sort.Direction.DESC, "id"))))
+                .getContent();
+        if (matched.isEmpty()) {
+            return List.of();
+        }
+        List<Long> invoiceIds = matched.stream().map(InvoiceEntity::getId).toList();
+        Map<Long, InvoiceEntity> hydratedById = invoices.findAllWithLinesByIdIn(invoiceIds).stream()
+                .collect(Collectors.toMap(InvoiceEntity::getId, Function.identity()));
+        return matched.stream()
+                .map(stub -> toInvoiceSummary(hydratedById.getOrDefault(stub.getId(), stub)))
+                .toList();
+    }
+
     /**
      * Contract nội bộ cho module {@code collection} phân bổ tiền thu vào từng dòng hóa đơn.
      * Bắt buộc chạy trong transaction đang mở của {@code collection}; khóa {@code FOR UPDATE}

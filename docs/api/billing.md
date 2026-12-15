@@ -20,6 +20,8 @@
 | BM-011 | `POST /api/v1/invoices/{invoiceId}/replace` | `ACCOUNTANT` | Hủy (nếu chưa `CANCELLED`, khi chưa thu đồng nào) và lập hóa đơn thay thế (`revisionNumber + 1`, `replacesInvoiceId`) ở `DRAFT` hoặc phát hành ngay (`issueImmediately`). |
 | BM-012 | `GET /api/v1/invoices` | `MANAGER`, `ACCOUNTANT`, `USER` | Phân trang `PageResponse<InvoiceSummaryResponse>`. `USER` chỉ được lọc/xem hóa đơn của chính `personId` mình và chỉ thấy trạng thái `ISSUED`/`CANCELLED` (`L-07`, `M8`). |
 | BM-012 | `GET /api/v1/invoices/{invoiceId}` | `MANAGER`, `ACCOUNTANT`, `USER` | Chi tiết hóa đơn + từng dòng phí + `totalAmount`, `totalPaidAmount`, `remainingAmount`, `paymentStatus` (`UNPAID` / `PARTIALLY_PAID` / `PAID`). `USER` chỉ xem được hóa đơn `ISSUED`/`CANCELLED` có `billedPersonId == personId` của mình (`L-07`). |
+| BM-012 | `GET /api/v1/invoices/{invoiceId}/export/excel` | `MANAGER`, `ACCOUNTANT`, `USER` | Xuất phiếu báo phí `.xlsx` theo form `templates/billing/invoice_template.xlsx` (append từng dòng phí, tổng cộng, số tiền bằng chữ + khung chữ ký 3 cột). Áp dụng cùng scope `L-07` cho `USER`. |
+| BM-012 | `GET /api/v1/invoices/export/excel` | `MANAGER`, `ACCOUNTANT` | Xuất bảng tổng hợp hóa đơn `.xlsx` theo bộ lọc (`unitId`, `billedPersonId`, `billingMonth`, `status`, `unitCode`, tối đa 5000 bản ghi) dựa trên `templates/billing/invoice_summary_template.xlsx`; dòng `TỔNG CỘNG` không cộng dồn các hóa đơn `CANCELLED` (tránh cộng trùng hóa đơn đã bị thay thế). |
 
 ## 2. Internal Module API (`com.project.bluemoon.billing.api`)
 

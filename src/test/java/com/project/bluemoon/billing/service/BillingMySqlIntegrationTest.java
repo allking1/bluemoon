@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.bluemoon.billing.api.BillingObligationGateway;
 import com.project.bluemoon.billing.api.FeeAllocationCommand;
 import com.project.bluemoon.billing.api.FeeReceiptAllocation;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
@@ -28,6 +29,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -302,6 +307,31 @@ class BillingMySqlIntegrationTest {
         mvc.perform(get("/api/v1/invoices")
                         .header("Authorization", "Bearer " + userAToken)
                         .param("billedPersonId", String.valueOf(residentB)))
+                .andExpect(status().isForbidden());
+
+        // Cư dân USER A tự xuất Excel hóa đơn ISSUED của mình -> 200 OK; DRAFT và của B -> 403
+        MvcResult excelRes = mvc.perform(get("/api/v1/invoices/{id}/export/excel", invAIssuedId)
+                        .header("Authorization", "Bearer " + userAToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        try (XSSFWorkbook wb = new XSSFWorkbook(
+                new ByteArrayInputStream(excelRes.getResponse().getContentAsByteArray()))) {
+            StringBuilder text = new StringBuilder();
+            for (Row r : wb.getSheetAt(0)) {
+                for (Cell c : r) {
+                    if (c.getCellType() == CellType.STRING) {
+                        text.append(c.getStringCellValue()).append('\n');
+                    }
+                }
+            }
+            assertTrue(text.toString().contains("Cu Dan A " + suffix));
+            assertTrue(text.toString().contains("TRƯỞNG BAN QUẢN LÝ"));
+        }
+        mvc.perform(get("/api/v1/invoices/{id}/export/excel", invADraftId)
+                        .header("Authorization", "Bearer " + userAToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/invoices/{id}/export/excel", invBIssuedId)
+                        .header("Authorization", "Bearer " + userAToken))
                 .andExpect(status().isForbidden());
     }
 

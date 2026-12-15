@@ -45,11 +45,14 @@ class BillingSecurityHttpTest {
     void anonymousAndPendingUsersAreBlocked() throws Exception {
         mvc.perform(get("/api/v1/fee-types")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/invoices")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/invoices/export/excel")).andExpect(status().isUnauthorized());
 
         String pendingToken = registerAndLoginPendingUser();
         mvc.perform(get("/api/v1/fee-types").header("Authorization", "Bearer " + pendingToken))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/v1/invoices").header("Authorization", "Bearer " + pendingToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/invoices/export/excel").header("Authorization", "Bearer " + pendingToken))
                 .andExpect(status().isForbidden());
     }
 
@@ -110,6 +113,20 @@ class BillingSecurityHttpTest {
         mvc.perform(get("/api/v1/invoices")
                         .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isOk());
+
+        // Export bảng tổng hợp Excel: chỉ MANAGER & ACCOUNTANT được xuất; ADMIN & USER bị 403
+        mvc.perform(get("/api/v1/invoices/export/excel")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/invoices/export/excel")
+                        .header("Authorization", "Bearer " + accountantToken))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/invoices/export/excel")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/invoices/export/excel")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
     }
 
     private String createActiveUserAndLogin(String roleCode) throws Exception {
