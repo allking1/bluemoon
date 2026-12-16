@@ -12,7 +12,17 @@ export function useIsManager(): boolean {
   return useRoles().includes('MANAGER')
 }
 
-/** Vai trò được gọi GET /persons/{id}. Kế toán chưa có quyền này nên chỉ thấy mã người. */
+/** Vai trò được gọi GET /persons/{id}: ban quản lý, quản trị và kế toán (docs/api/identity.md mục 4). */
 export function useCanReadPersons(): boolean {
+  return useRoles().some((role) => role === 'MANAGER' || role === 'ADMIN' || role === 'ACCOUNTANT')
+}
+
+/** Tạo/sửa hồ sơ người chỉ dành cho MANAGER và ADMIN; kế toán chỉ xem. */
+export function useCanWritePersons(): boolean {
   return useRoles().some((role) => role === 'MANAGER' || role === 'ADMIN')
+}
+
+/** Lập hóa đơn, ghi nhận và hủy khoản thu chỉ dành cho kế toán (docs/api/billing.md, collection.md). */
+export function useIsAccountant(): boolean {
+  return useRoles().includes('ACCOUNTANT')
 }

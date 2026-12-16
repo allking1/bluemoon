@@ -10,7 +10,6 @@ const GENDERS: readonly Gender[] = ['MALE', 'FEMALE', 'OTHER', 'UNSPECIFIED']
 
 /**
  * Tạo hoặc sửa hồ sơ Person (identity mục 4). Sửa gửi kèm `version` để chống ghi đè.
- * Lưu ý backend: số điện thoại tối đa 32 ký tự khi tạo nhưng 15 khi sửa; client theo đúng từng giới hạn.
  */
 export function PersonFormDialog({
   person,
@@ -32,7 +31,6 @@ export function PersonFormDialog({
   const [phoneNumber, setPhoneNumber] = useState(person?.phoneNumber ?? '')
   const [emailValue, setEmailValue] = useState(person?.email ?? '')
   const [errors, setErrors] = useState<Record<string, string | null>>({})
-  const phoneMax = person ? 15 : 32
 
   const input = (): PersonInput => ({
     fullName: fullName.trim(),
@@ -53,7 +51,7 @@ export function PersonFormDialog({
           fullName: first(required(fullName), maxLength(fullName, 200)),
           dateOfBirth: notFuture(dateOfBirth),
           identityNumber: maxLength(identityNumber, 32),
-          phoneNumber: maxLength(phoneNumber, phoneMax),
+          phoneNumber: maxLength(phoneNumber, 32),
           email: first(email(emailValue), maxLength(emailValue, 254)),
         }
         setErrors(result)

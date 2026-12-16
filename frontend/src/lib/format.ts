@@ -52,3 +52,10 @@ export const formatShare = (value: number | string | null | undefined) =>
   value === null || value === undefined ? i18n.t('ownership.shareUnknown') : `${formatDecimal(value)} %`
 
 export const formatCount = (value: number) => new Intl.NumberFormat(locale()).format(value)
+
+/** "2026-12" → "12/2026". */
+export function formatMonth(month: string | null | undefined): string {
+  if (!month) return '—'
+  const [y, m] = month.split('-')
+  return `${m}/${y}`
+}

@@ -93,13 +93,24 @@ async function requestRefresh(): Promise<AuthResponse | null> {
 export type RequestOptions = Omit<RequestInit, 'body'> & { json?: unknown }
 
 export function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  return send<T>(path, options, !NO_REFRESH_PATHS.has(path))
+  return send(path, options, 'application/json', !NO_REFRESH_PATHS.has(path)).then(async (res) => {
+    const text = await res.text()
+    return (text ? JSON.parse(text) : undefined) as T
+  })
 }
 
-async function send<T>(path: string, options: RequestOptions, allowRefresh: boolean): Promise<T> {
+export type DownloadedFile = { blob: Blob; filename: string | null }
+
+/** Tải file nhị phân (ví dụ .xlsx). Lỗi vẫn đọc theo ProblemDetail như apiRequest. */
+export async function apiDownload(path: string, accept: string): Promise<DownloadedFile> {
+  const res = await send(path, {}, `${accept}, application/problem+json`, true)
+  return { blob: await res.blob(), filename: filenameFrom(res.headers.get('Content-Disposition')) }
+}
+
+async function send(path: string, options: RequestOptions, accept: string, allowRefresh: boolean): Promise<Response> {
   const { json, headers: extraHeaders, ...init } = options
   const headers = new Headers(extraHeaders)
-  headers.set('Accept', 'application/json')
+  headers.set('Accept', accept)
   if (json !== undefined) headers.set('Content-Type', 'application/json')
   const tokenUsed = accessToken
   if (tokenUsed) headers.set('Authorization', `Bearer ${tokenUsed}`)
@@ -118,14 +129,28 @@ async function send<T>(path: string, options: RequestOptions, allowRefresh: bool
 
   if (res.status === 401 && allowRefresh) {
     // Một request khác đã refresh trong lúc request này đang chạy: chỉ cần gửi lại với token mới.
-    if (accessToken && accessToken !== tokenUsed) return send<T>(path, options, false)
-    if (await refreshSession()) return send<T>(path, options, false)
+    if (accessToken && accessToken !== tokenUsed) return send(path, options, accept, false)
+    if (await refreshSession()) return send(path, options, accept, false)
     sessionExpiredHandler?.()
   }
 
   if (!res.ok) throw new ApiError(res.status, await readProblem(res))
-  const text = await res.text()
-  return (text ? JSON.parse(text) : undefined) as T
+  return res
+}
+
+// Ưu tiên filename* (RFC 5987, UTF-8) rồi mới tới filename thường.
+function filenameFrom(header: string | null): string | null {
+  if (!header) return null
+  const encoded = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(header)
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded[1].trim())
+    } catch {
+      // Rơi xuống filename thường.
+    }
+  }
+  const plain = /filename\s*=\s*"?([^";]+)"?/.exec(header)
+  return plain ? plain[1].trim() : null
 }
 
 async function readProblem(res: Response): Promise<ProblemBody | null> {

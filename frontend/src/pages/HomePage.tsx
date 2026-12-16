@@ -1,12 +1,16 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import type { RoleCode } from '../api/auth'
+import { searchInvoices } from '../api/billing'
+import { searchCampaigns } from '../api/contribution'
 import { pendingVerifications, searchPersons } from '../api/identity'
+import { unreadNotificationCount } from '../api/notification'
 import { searchUnits } from '../api/property'
 import { searchHouseholds } from '../api/residency'
 import { hasAnyRole } from '../app/navigation'
 import type { PlainKey } from '../i18n/keys'
 import { useAuth } from '../auth/useAuth'
+import { currentMonth } from '../lib/dates'
 import { formatCount } from '../lib/format'
 import { usePageTitle } from '../lib/usePageTitle'
 import { useQuery } from '../lib/useQuery'
@@ -18,8 +22,11 @@ const STATS: readonly Stat[] = [
   { key: 'units', labelKey: 'home.stats.units', to: '/units', roles: ['MANAGER', 'ACCOUNTANT'], load: async () => (await searchUnits({ page: 0, size: 1 })).totalElements },
   { key: 'draftUnits', labelKey: 'home.stats.draftUnits', to: '/units?status=DRAFT', roles: ['MANAGER', 'ACCOUNTANT'], load: async () => (await searchUnits({ status: 'DRAFT', page: 0, size: 1 })).totalElements },
   { key: 'households', labelKey: 'home.stats.activeHouseholds', to: '/households', roles: ['MANAGER', 'ACCOUNTANT'], load: async () => (await searchHouseholds({ status: 'ACTIVE', page: 0, size: 1 })).totalElements },
-  { key: 'persons', labelKey: 'home.stats.persons', to: '/persons', roles: ['MANAGER', 'ADMIN'], load: async () => (await searchPersons({ page: 0, size: 1 })).totalElements },
+  { key: 'draftInvoices', labelKey: 'home.stats.draftInvoices', to: '/invoices', roles: ['ACCOUNTANT'], load: async () => (await searchInvoices({ billingMonth: currentMonth(), status: 'DRAFT', page: 0, size: 1 })).totalElements },
+  { key: 'openCampaigns', labelKey: 'home.stats.openCampaigns', to: '/campaigns', roles: ['MANAGER', 'ACCOUNTANT'], load: async () => (await searchCampaigns({ status: 'OPEN', page: 0, size: 1 })).totalElements },
+  { key: 'persons', labelKey: 'home.stats.persons', to: '/persons', roles: ['MANAGER', 'ADMIN', 'ACCOUNTANT'], load: async () => (await searchPersons({ page: 0, size: 1 })).totalElements },
   { key: 'pending', labelKey: 'home.stats.pendingVerifications', to: '/verifications', roles: ['ADMIN'], load: async () => (await pendingVerifications(0, 1)).totalElements },
+  { key: 'unread', labelKey: 'home.stats.unreadNotifications', to: '/notifications', roles: ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'USER'], load: async () => (await unreadNotificationCount()).unreadCount },
 ]
 
 export function HomePage() {

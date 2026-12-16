@@ -1,6 +1,6 @@
 // Contract: docs/api/residency.md. Ngày hiệu lực của hộ/cư trú được phép ở quá khứ hoặc tương lai.
 import { apiRequest } from './client'
-import { queryString, toPaged, type Paged } from './page'
+import { queryString, type Paged } from './page'
 
 export type HouseholdStatus = 'ACTIVE' | 'CLOSED'
 export type MemberRole = 'HEAD' | 'MEMBER'
@@ -75,7 +75,7 @@ export async function searchHouseholds(params: {
   page: number
   size: number
 }): Promise<Paged<Household>> {
-  return toPaged(await apiRequest(`/households${queryString(params)}`))
+  return apiRequest(`/households${queryString(params)}`)
 }
 
 export const getHousehold = (id: number) => apiRequest<Household>(base(id))
@@ -87,7 +87,7 @@ export const closeHousehold = (id: number, closedOn: string) =>
   apiRequest<Household>(`${base(id)}/close`, { method: 'POST', json: { closedOn } })
 
 export async function listMemberships(id: number, page: number, size: number): Promise<Paged<Membership>> {
-  return toPaged(await apiRequest(`${base(id)}/memberships${queryString({ page, size })}`))
+  return apiRequest(`${base(id)}/memberships${queryString({ page, size })}`)
 }
 
 export const addMember = (id: number, body: { personId: number; validFrom: string; relationshipToHead: string | null }) =>
@@ -103,7 +103,7 @@ export const transferHead = (id: number, body: { newHeadMembershipId: number; tr
   apiRequest<HouseholdChange>(`${base(id)}/head-transfers`, { method: 'POST', json: body })
 
 export async function listHouseholdChanges(id: number, page: number, size: number): Promise<Paged<HouseholdChange>> {
-  return toPaged(await apiRequest(`${base(id)}/changes${queryString({ page, size })}`))
+  return apiRequest(`${base(id)}/changes${queryString({ page, size })}`)
 }
 
 export const cancelHouseholdChange = (id: number, changeId: number) =>
@@ -113,7 +113,7 @@ export async function listHouseholdOccupancies(
   id: number,
   params: { effectiveOn?: string; page: number; size: number },
 ): Promise<Paged<Occupancy>> {
-  return toPaged(await apiRequest(`${base(id)}/occupancies${queryString(params)}`))
+  return apiRequest(`${base(id)}/occupancies${queryString(params)}`)
 }
 
 export const moveIn = (id: number, body: { unitId: number; validFrom: string }) =>
@@ -126,7 +126,7 @@ export const leaveOccupancy = (id: number, occupancyId: number, validTo: string)
   apiRequest<Occupancy>(`${base(id)}/occupancies/${occupancyId}/leave`, { method: 'POST', json: { validTo } })
 
 export async function listOccupancyChanges(id: number, page: number, size: number): Promise<Paged<OccupancyChange>> {
-  return toPaged(await apiRequest(`${base(id)}/occupancy-changes${queryString({ page, size })}`))
+  return apiRequest(`${base(id)}/occupancy-changes${queryString({ page, size })}`)
 }
 
 export const cancelOccupancyChange = (id: number, changeId: number) =>
@@ -136,5 +136,5 @@ export async function listUnitOccupancies(
   unitId: number,
   params: { effectiveOn?: string; page: number; size: number },
 ): Promise<Paged<Occupancy>> {
-  return toPaged(await apiRequest(`/units/${unitId}/occupancies${queryString(params)}`))
+  return apiRequest(`/units/${unitId}/occupancies${queryString(params)}`)
 }

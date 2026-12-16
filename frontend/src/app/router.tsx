@@ -2,19 +2,33 @@ import type { ReactNode } from 'react'
 import { createBrowserRouter } from 'react-router'
 import { RequireAuth } from '../auth/RequireAuth'
 import { AppShell } from '../layout/AppShell'
-import { AccountsPage } from '../pages/accounts/AccountsPage'
 import { HomePage } from '../pages/HomePage'
-import { HouseholdDetailPage } from '../pages/households/HouseholdDetailPage'
-import { HouseholdsPage } from '../pages/households/HouseholdsPage'
 import { LoginPage } from '../pages/LoginPage'
 import { NotFoundContent, NotFoundPage } from '../pages/NotFoundPage'
 import { PendingVerificationPage } from '../pages/PendingVerificationPage'
-import { PersonsPage } from '../pages/persons/PersonsPage'
-import { ProfilePage } from '../pages/ProfilePage'
 import { RegisterPage } from '../pages/RegisterPage'
-import { UnitDetailPage } from '../pages/units/UnitDetailPage'
-import { UnitsPage } from '../pages/units/UnitsPage'
-import { VerificationsPage } from '../pages/verifications/VerificationsPage'
+import {
+  AccountsPage,
+  CampaignDetailPage,
+  CampaignsPage,
+  FeeTypeDetailPage,
+  FeeTypesPage,
+  HouseholdDetailPage,
+  HouseholdsPage,
+  InboxPage,
+  InvoiceDetailPage,
+  InvoicesPage,
+  ManageNotificationsPage,
+  MyInvoicesPage,
+  PaymentDetailPage,
+  PaymentsPage,
+  PersonsPage,
+  ProfilePage,
+  ReportsPage,
+  UnitDetailPage,
+  UnitsPage,
+  VerificationsPage,
+} from './lazyPages'
 import { NAV_ITEMS } from './navigation'
 
 /** Bọc route bằng đúng danh sách vai trò của mục menu tương ứng, để menu và route không lệch nhau. */
@@ -36,10 +50,23 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <HomePage /> },
           { path: 'profile', element: <ProfilePage /> },
+          { path: 'notifications', element: <InboxPage /> },
+          { path: 'notifications/manage', element: guarded('/notifications/manage', <ManageNotificationsPage />) },
+          { path: 'my-invoices', element: guarded('/my-invoices', <MyInvoicesPage />) },
+          { path: 'my-invoices/:invoiceId', element: guarded('/my-invoices', <InvoiceDetailPage view="resident" />) },
           { path: 'units', element: guarded('/units', <UnitsPage />) },
           { path: 'units/:unitId', element: guarded('/units', <UnitDetailPage />) },
           { path: 'households', element: guarded('/households', <HouseholdsPage />) },
           { path: 'households/:householdId', element: guarded('/households', <HouseholdDetailPage />) },
+          { path: 'invoices', element: guarded('/invoices', <InvoicesPage />) },
+          { path: 'invoices/:invoiceId', element: guarded('/invoices', <InvoiceDetailPage view="staff" />) },
+          { path: 'payments', element: guarded('/payments', <PaymentsPage />) },
+          { path: 'payments/:paymentId', element: guarded('/payments', <PaymentDetailPage />) },
+          { path: 'campaigns', element: guarded('/campaigns', <CampaignsPage />) },
+          { path: 'campaigns/:campaignId', element: guarded('/campaigns', <CampaignDetailPage />) },
+          { path: 'fee-types', element: guarded('/fee-types', <FeeTypesPage />) },
+          { path: 'fee-types/:feeTypeId', element: guarded('/fee-types', <FeeTypeDetailPage />) },
+          { path: 'reports', element: guarded('/reports', <ReportsPage />) },
           { path: 'persons', element: guarded('/persons', <PersonsPage />) },
           { path: 'verifications', element: guarded('/verifications', <VerificationsPage />) },
           { path: 'accounts', element: guarded('/accounts', <AccountsPage />) },

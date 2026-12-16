@@ -1,7 +1,7 @@
 // Contract: docs/api/identity.md mục 2.2, 2.5–2.7, 3, 4, 5.
 import type { AccountStatus, AuthUser, RoleCode } from './auth'
 import { apiRequest } from './client'
-import { queryString, toPaged, type Paged } from './page'
+import { queryString, type Paged } from './page'
 
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER' | 'UNSPECIFIED'
 export type VerificationStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
@@ -70,7 +70,7 @@ export const submitVerification = (claimedFullName: string, claimedUnitCode: str
   apiRequest<VerificationRequest>('/verification-requests', { method: 'POST', json: { claimedFullName, claimedUnitCode } })
 
 export async function pendingVerifications(page: number, size: number): Promise<Paged<VerificationRequest>> {
-  return toPaged(await apiRequest(`/verification-requests/pending${queryString({ page, size })}`))
+  return apiRequest(`/verification-requests/pending${queryString({ page, size })}`)
 }
 
 export const approveVerification = (
@@ -87,7 +87,7 @@ export async function searchPersons(params: {
   page: number
   size: number
 }): Promise<Paged<Person>> {
-  return toPaged(await apiRequest(`/persons${queryString(params)}`))
+  return apiRequest(`/persons${queryString(params)}`)
 }
 
 export const getPerson = (id: number) => apiRequest<Person>(`/persons/${id}`)
@@ -96,6 +96,18 @@ export const createPerson = (input: PersonInput) => apiRequest<Person>('/persons
 
 export const updatePerson = (id: number, input: PersonInput & { version: number }) =>
   apiRequest<Person>(`/persons/${id}`, { method: 'PUT', json: input })
+
+export async function searchAccounts(params: {
+  username?: string
+  status?: AccountStatus | ''
+  role?: RoleCode | ''
+  page: number
+  size: number
+}): Promise<Paged<UserProfile>> {
+  return apiRequest(`/admin/accounts${queryString(params)}`)
+}
+
+export const getAccount = (accountId: number) => apiRequest<UserProfile>(`/admin/accounts/${accountId}`)
 
 export const assignRole = (accountId: number, roleCode: RoleCode) =>
   apiRequest<UserProfile>(`/admin/accounts/${accountId}/roles`, { method: 'POST', json: { roleCode } })

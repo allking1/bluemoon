@@ -141,3 +141,89 @@ export function SelectField<V extends string>({
     </FieldShell>
   )
 }
+
+/** Chọn tháng "YYYY-MM" (kỳ hóa đơn). */
+export function MonthField(props: CommonProps) {
+  return (
+    <FieldShell label={props.label} error={props.error} hint={props.hint} optional={props.optional}>
+      {({ id, describedBy, invalid }) => (
+        <input
+          id={id}
+          className="bm-input"
+          type="month"
+          value={props.value}
+          onChange={(event) => props.onChange(event.target.value)}
+          disabled={props.disabled}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+        />
+      )}
+    </FieldShell>
+  )
+}
+
+/** Ngày giờ theo giờ Việt Nam, giá trị "YYYY-MM-DDTHH:mm" (xem lib/dates businessDateTimeLocal). */
+export function DateTimeField({ max, ...props }: CommonProps & { max?: string }) {
+  return (
+    <FieldShell label={props.label} error={props.error} hint={props.hint} optional={props.optional}>
+      {({ id, describedBy, invalid }) => (
+        <input
+          id={id}
+          className="bm-input"
+          type="datetime-local"
+          value={props.value}
+          max={max}
+          onChange={(event) => props.onChange(event.target.value)}
+          disabled={props.disabled}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+        />
+      )}
+    </FieldShell>
+  )
+}
+
+export function TextAreaField({ rows = 4, maxLength, ...props }: CommonProps & { rows?: number; maxLength?: number }) {
+  return (
+    <FieldShell label={props.label} error={props.error} hint={props.hint} optional={props.optional}>
+      {({ id, describedBy, invalid }) => (
+        <textarea
+          id={id}
+          className="bm-input bm-textarea"
+          rows={rows}
+          value={props.value}
+          maxLength={maxLength}
+          onChange={(event) => props.onChange(event.target.value)}
+          disabled={props.disabled}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+        />
+      )}
+    </FieldShell>
+  )
+}
+
+export function CheckboxField({
+  label,
+  checked,
+  onChange,
+  hint,
+  disabled,
+}: {
+  label: string
+  checked: boolean
+  onChange: (checked: boolean) => void
+  hint?: ReactNode
+  disabled?: boolean
+}) {
+  const id = useId()
+  return (
+    <div className="bm-check">
+      <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <div>
+        <label htmlFor={id}>{label}</label>
+        {hint && <p className="bm-hint">{hint}</p>}
+      </div>
+    </div>
+  )
+}

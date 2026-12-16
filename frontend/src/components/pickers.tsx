@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { searchPersons, type Person } from '../api/identity'
 import { MAX_PAGE_SIZE } from '../api/page'
 import { searchUnits, type Unit } from '../api/property'
+import { searchHouseholds, type Household } from '../api/residency'
 import { formatArea } from '../lib/format'
 import { EntityPicker } from './EntityPicker'
 
@@ -77,6 +78,29 @@ export function UnitPicker({ label, hint, error, value, onChange, residentialOnl
             · {t('units.floorShort', { floor: unit.floorNumber })} · {t(`enum.UnitType.${unit.unitType}`)} ·{' '}
             {formatArea(unit.billableAreaM2)}
           </span>
+        </span>
+      )}
+    />
+  )
+}
+
+/** Tìm hộ theo mã hộ (mọi trạng thái; hộ đã đóng vẫn có thể nhận khoản đóng góp ghi lùi ngày). */
+export function HouseholdPicker({ label, hint, error, value, onChange }: PickerProps<Household>) {
+  const { t } = useTranslation()
+  return (
+    <EntityPicker<Household>
+      label={label}
+      hint={hint ?? t('picker.householdHint')}
+      error={error}
+      placeholder={t('picker.householdPlaceholder')}
+      selected={value}
+      onSelect={onChange}
+      getKey={(household) => household.householdId}
+      search={async (query) => (await searchHouseholds({ householdCode: query, page: 0, size: 20 })).items}
+      renderItem={(household) => (
+        <span>
+          <strong>{household.householdCode}</strong>{' '}
+          <span className="bm-muted">· {t(`enum.HouseholdStatus.${household.status}`)}</span>
         </span>
       )}
     />
