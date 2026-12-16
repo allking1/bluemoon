@@ -5,6 +5,7 @@ import { pendingVerifications } from '../api/identity'
 import { unreadNotificationCount } from '../api/notification'
 import { itemsForRoles, NAV_GROUP_LABELS, type NavGroup } from '../app/navigation'
 import { useAuth } from '../auth/useAuth'
+import { ChatWidget } from '../components/ChatWidget'
 import { BellIcon, MoonIcon } from '../components/icons'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { LoadingRows } from '../components/QueryStates'
@@ -125,6 +126,7 @@ export function AppShell() {
           </Suspense>
         </main>
       </div>
+      {user.status === 'ACTIVE' && <ChatWidget key={user.username} />}
     </div>
   )
 }

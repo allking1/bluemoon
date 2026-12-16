@@ -4,6 +4,7 @@ import com.project.bluemoon.property.entity.BillingResponsibilityEntity;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Collection;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -46,4 +47,13 @@ public interface BillingResponsibilityRepository
     boolean existsByOwnershipIdExceedingEnd(
             @Param("ownershipId") Long ownershipId,
             @Param("validTo") LocalDate validTo);
+    @Query("""
+            select r from BillingResponsibilityEntity r
+            where r.unitId in :unitIds
+              and r.validFrom <= :date
+              and (r.validTo is null or r.validTo > :date)
+            """)
+    List<BillingResponsibilityEntity> findEffectiveByUnitIdsOnDate(
+            @Param("unitIds") Collection<Long> unitIds,
+            @Param("date") LocalDate date);
 }

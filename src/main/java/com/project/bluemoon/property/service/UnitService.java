@@ -102,6 +102,12 @@ public class UnitService {
                 result.getTotalPages());
     }
 
+    @Transactional(readOnly = true)
+    public List<UnitSummary> findAllActiveSummaries() {
+        return units.findAllByStatusOrderByIdAsc(UnitStatus.ACTIVE).stream()
+                .map(this::toSummary)
+                .toList();
+    }
     @Transactional
     public UnitResponse activate(long id) {
         currentAccount.requireActiveManager();
