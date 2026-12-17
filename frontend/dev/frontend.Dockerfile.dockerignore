@@ -1,0 +1,7 @@
+# Context là frontend/; bỏ qua thư mục cài đặt, bản build cũ và file bí mật local.
+node_modules/
+dist/
+dev/.env
+dev/mock/.data/
+.env
+.env.*

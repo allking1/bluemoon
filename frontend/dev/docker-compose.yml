@@ -1,4 +1,4 @@
-# CHỈ DÙNG CHO DEV: MySQL + backend BlueMoon chạy trong container để phát triển frontend.
+# CHỈ DÙNG CHO DEV/DEMO: chạy đủ 3 container MySQL + backend + frontend BlueMoon trong cùng mạng Docker.
 # Cách dùng: xem frontend/README.md. Biến môi trường đọc từ dev/.env (đã gitignore).
 name: bluemoon-dev
 
@@ -43,6 +43,15 @@ services:
       GEMINI_GLOBAL_RATE_LIMIT_PER_MINUTE: ${GEMINI_GLOBAL_RATE_LIMIT_PER_MINUTE:-15}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: dev/frontend.Dockerfile
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:80"
 
 volumes:
   db-data:

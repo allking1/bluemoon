@@ -5,9 +5,11 @@ Giao diện web cho BlueMoon, viết bằng React + Vite + TypeScript, có i18n 
 - Hệ thiết kế, màu, nhãn, quy tắc lỗi và i18n: [DESIGN.md](DESIGN.md).
 - Item backlog: BM-021.
 
-## Chạy môi trường dev
+## Chạy môi trường dev / demo
 
-Cần **Node 24+** và **Docker** (có `docker compose`). Không cần cài JDK hay MySQL trên máy: backend và MySQL chạy trong container.
+### Cách 1 — Chạy trọn bộ 3 container (`db` + `backend` + `frontend`) bằng Docker
+
+Chỉ cần **Docker** (có `docker compose`). Không cần cài JDK, MySQL hay Node trên máy.
 
 1. Tạo file biến môi trường cho dev (đã gitignore):
 
@@ -15,16 +17,18 @@ Cần **Node 24+** và **Docker** (có `docker compose`). Không cần cài JDK 
    cp dev/.env.example dev/.env
    ```
 
-   Điền `DB_ROOT_PASSWORD`, `JWT_SECRET` (ít nhất 32 ký tự, vd `openssl rand -base64 48`) và `DEV_SEED_PASSWORD`.
+   Điền `DB_ROOT_PASSWORD`, `JWT_SECRET` (ít nhất 32 ký tự, vd `openssl rand -base64 48`) và `DEV_SEED_PASSWORD` (tùy chọn `GEMINI_API_KEY` nếu muốn thử chatbot).
 
-2. Build và chạy backend + MySQL (lần đầu mất vài phút để tải image JDK 25 và dependency Maven):
+2. Build và chạy cả 3 container (lần đầu mất vài phút để tải image JDK 25, Node 24 và dependency):
 
    ```bash
    docker compose -f dev/docker-compose.yml up -d --build
    docker compose -f dev/docker-compose.yml logs -f backend   # chờ dòng "Started BluemoonApplication"
    ```
 
-   Backend: <http://127.0.0.1:8080>, Swagger: <http://127.0.0.1:8080/swagger-ui.html>. MySQL dev mở ở `127.0.0.1:3307`.
+   - Giao diện web (Nginx proxy `/api` → `http://backend:8080`): <http://localhost:5173>
+   - Backend: <http://127.0.0.1:8080>, Swagger: <http://127.0.0.1:8080/swagger-ui.html>
+   - MySQL dev: `127.0.0.1:3307`
 
 3. Tạo tài khoản dev `dev_admin`, `dev_manager`, `dev_accountant`, `dev_resident` (cư dân) với mật khẩu là `DEV_SEED_PASSWORD`:
 
@@ -34,20 +38,22 @@ Cần **Node 24+** và **Docker** (có `docker compose`). Không cần cài JDK 
 
    Chạy lại script sẽ đặt lại mật khẩu và mở khóa các tài khoản này.
 
-4. Chạy giao diện:
+### Cách 2 — Chạy `npm run dev` trên máy (khi cần hot-reload hoặc dùng Mock API)
 
-   ```bash
-   npm install
-   npm run dev
-   ```
+Cần **Node 24+** và **Docker**:
 
-   Mở <http://localhost:5173>. Vite chuyển mọi request `/api` sang backend, nên không cần CORS.
-   Các module backend chưa merge vào `main` được trả lời bằng mock ngay trong dev server (xem mục dưới).
+```bash
+docker compose -f dev/docker-compose.yml up -d --build db backend
+npm install
+npm run dev
+```
 
-**Sau khi pull code backend mới:** `docker compose -f dev/docker-compose.yml up -d --build backend`.
+Mở <http://localhost:5173>. Vite chuyển mọi request `/api` sang backend, nên không cần CORS. Các module backend chưa merge vào `main` có thể dùng mock ngay trong dev server (xem mục dưới).
+
+**Sau khi pull code mới:** `docker compose -f dev/docker-compose.yml up -d --build` (hoặc chỉ thêm `backend` / `frontend` ở cuối để build riêng từng service).
 **Dừng:** `docker compose -f dev/docker-compose.yml down` (giữ dữ liệu), thêm `-v` để xóa DB và làm lại từ đầu.
 
-`dev/` chỉ dùng cho phát triển trên máy. Đây không phải cách triển khai hệ thống (triển khai thuộc BM-020).
+`dev/` chỉ dùng cho phát triển và demo trên máy. Đây không phải cách triển khai hệ thống (triển khai thuộc BM-020).
 
 ## Mock API cho module backend chưa merge
 
