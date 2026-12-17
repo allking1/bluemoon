@@ -1,5 +1,6 @@
 package com.project.bluemoon.identity.service;
 
+import com.project.bluemoon.identity.api.PersonSummary;
 import com.project.bluemoon.identity.dto.request.CreatePersonRequest;
 import com.project.bluemoon.identity.dto.request.UpdatePersonRequest;
 import com.project.bluemoon.identity.dto.response.PersonResponse;
@@ -25,7 +26,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -316,5 +319,58 @@ class PersonServiceTest {
         assertThrows(ResourceNotFoundException.class, () -> personService.requireExists(-5L));
 
         verify(personRepository, never()).existsById(any());
+    }
+
+    @Test
+    @DisplayName("getSummary trả về PersonSummary khi Person tồn tại")
+    void testGetSummary_Success() {
+        Person person = new Person("Nguyễn Văn A");
+        person.setId(10L);
+        when(personRepository.findById(10L)).thenReturn(Optional.of(person));
+
+        PersonSummary summary = personService.getSummary(10L);
+
+        assertEquals(10L, summary.id());
+        assertEquals("Nguyễn Văn A", summary.fullName());
+    }
+
+    @Test
+    @DisplayName("getSummary ném ResourceNotFoundException khi không tồn tại hoặc ID không dương")
+    void testGetSummary_NotFoundOrNonPositive() {
+        when(personRepository.findById(99L)).thenReturn(Optional.empty());
+
+        assertThrows(ResourceNotFoundException.class, () -> personService.getSummary(99L));
+        assertThrows(ResourceNotFoundException.class, () -> personService.getSummary(0L));
+        assertThrows(ResourceNotFoundException.class, () -> personService.getSummary(-1L));
+        verify(personRepository, never()).findById(0L);
+        verify(personRepository, never()).findById(-1L);
+    }
+
+    @Test
+    @DisplayName("findSummariesByIds lọc ID hợp lệ và trả về map theo các ID tìm thấy")
+    void testFindSummariesByIds_ReturnsMatchedMap() {
+        Person p1 = new Person("Nguyễn Văn A");
+        p1.setId(1L);
+        Person p2 = new Person("Trần Thị B");
+        p2.setId(2L);
+        when(personRepository.findAllById(any())).thenReturn(List.of(p1, p2));
+
+        Map<Long, PersonSummary> result = personService.findSummariesByIds(
+                Arrays.asList(1L, 2L, 999L, null, 0L, -3L, 1L));
+
+        assertEquals(2, result.size());
+        assertEquals(new PersonSummary(1L, "Nguyễn Văn A"), result.get(1L));
+        assertEquals(new PersonSummary(2L, "Trần Thị B"), result.get(2L));
+        assertFalse(result.containsKey(999L));
+    }
+
+    @Test
+    @DisplayName("findSummariesByIds trả về map rỗng khi đầu vào rỗng hoặc không có ID dương")
+    void testFindSummariesByIds_EmptyOrInvalidIds() {
+        assertTrue(personService.findSummariesByIds(null).isEmpty());
+        assertTrue(personService.findSummariesByIds(List.of()).isEmpty());
+        assertTrue(personService.findSummariesByIds(Arrays.asList(null, 0L, -10L)).isEmpty());
+
+        verify(personRepository, never()).findAllById(any());
     }
 }

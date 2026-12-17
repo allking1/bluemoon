@@ -23,6 +23,10 @@ public interface HouseholdRepository extends JpaRepository<Household, Long> {
     @Query("select h from Household h where h.id = :id")
     Optional<Household> findByIdForUpdate(@Param("id") Long id);
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select h from Household h where h.id = :id")
+    Optional<Household> findByIdForShare(@Param("id") Long id);
+
     @Query("""
             select h from Household h
             where (:codePattern is null or lower(h.code) like :codePattern escape '\\')

@@ -17,13 +17,13 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 | BM-007 | Quản lý quan hệ sở hữu và chuyển nhượng theo ngày (`BM-007a..007d`) | Story (đã tách 007a..007d) | 2 | Cao | In Review (`thanhnguyen4079`) |
 | BM-008 | Quản lý hộ, người/thành viên và chủ hộ | Item cần chia nhỏ | 3 | Cao | In Review: đang tạo PR; chưa merge |
 | BM-009 | Ghi nhận nơi ở và biến động cư trú có lịch sử (`BM-009a..009d`) | Story (đã tách 009a..009d) | 3 | Cao | In Review; chưa merge |
-| BM-010 | Cấu hình loại phí/policy áp dụng có hiệu lực | Story | 4 | Cao | Draft |
-| BM-011 | Lập hóa đơn theo kỳ từ dữ liệu hợp lệ | Story | 4 | Cao | Draft |
-| BM-012 | Xem chi tiết nghĩa vụ và số còn phải thu đúng quyền | Story | 4 | Cao | Draft |
-| BM-013 | Ghi nhận thu phí thủ công và phân bổ/biên nhận | Story | 5 | Cao | Draft |
-| BM-014 | VOID ghi thu nhập nhầm có dấu vết, không hoàn tiền | Story | 5 | Cao | Draft |
-| BM-015 | Mở và quản lý đợt đóng góp tự nguyện | Story | 6 | Trung bình | Draft |
-| BM-016 | Ghi nhận đóng góp đúng đối tượng/đợt | Story | 6 | Trung bình | Draft |
+| BM-010 | Cấu hình loại phí/policy áp dụng có hiệu lực | Story | 4 | Cao | In Review (`thanhnguyen4079` - chờ merge PR) |
+| BM-011 | Lập hóa đơn theo kỳ từ dữ liệu hợp lệ | Story | 4 | Cao | In Review (`thanhnguyen4079` - chờ merge PR) |
+| BM-012 | Xem chi tiết nghĩa vụ và số còn phải thu đúng quyền | Story | 4 | Cao | In Review (`thanhnguyen4079` - chờ merge PR) |
+| BM-013 | Ghi nhận thu phí thủ công và phân bổ/biên nhận | Story | 5 | Cao | In Review (`thanhnguyen4079` - chờ contribution & billing merge main) |
+| BM-014 | VOID ghi thu nhập nhầm có dấu vết, không hoàn tiền | Story | 5 | Cao | In Review (`thanhnguyen4079` - chờ contribution & billing merge main) |
+| BM-015 | Mở và quản lý đợt đóng góp tự nguyện | Story | 6 | Trung bình | In Review (`hunganh`) |
+| BM-016 | Ghi nhận đóng góp đúng đối tượng/đợt | Story | 6 | Trung bình | In Review (`thanhnguyen4079` & `hunganh` - chờ contribution & billing merge main) |
 | BM-017 | Báo cáo thu, còn phải thu và đóng góp có thể đối chiếu | Story | 7 | Cao | Draft |
 | BM-018 | Tra cứu/tổng hợp hộ và cư trú theo filter đã chốt | Story | 7 | Trung bình | Draft |
 | BM-019 | Kịch bản dùng API tích hợp và hướng dẫn bàn giao | Enabler | 7 | Trung bình | Draft |
@@ -109,9 +109,9 @@ BM-007/BM-008/BM-009 chưa đủ nhỏ để mặc định đưa nguyên item v�
 
 ## 5. Acceptance draft: Contribution và Reporting
 
-**BM-015:** tạo/quản lý đợt có mục đích/thời gian/trạng thái hợp lệ; không chuyển đóng góp tự nguyện thành phí bắt buộc.
+**BM-015 (`hunganh` - In Review):** tạo/quản lý đợt có mục đích/thời gian/trạng thái hợp lệ; không chuyển đóng góp tự nguyện thành phí bắt buộc. Đã triển khai migration `V10__create_contribution_campaign.sql` và đầy đủ API `/api/v1/contribution-campaigns` (tạo nháp, sửa nháp kiểm tra `version`, tìm kiếm/lọc phân trang, xem chi tiết, mở `DRAFT → OPEN`, đóng `OPEN → CLOSED`) theo [contract Contribution](api/contribution.md#bm-015--quản-lý-đợt-đóng-góp-tự-nguyện).
 
-**BM-016:** ghi nhận cho đúng đợt/đối tượng, có nguồn tiền/biên nhận theo contract được chọn; tổng contribution không đếm cùng giao dịch hai lần; người chưa đóng không tự phát sinh công nợ.
+**BM-016 (`hunganh` - In Progress, chờ tích hợp `collection`):** ghi nhận cho đúng đợt/đối tượng, có nguồn tiền/biên nhận theo contract được chọn; tổng contribution không đếm cùng giao dịch hai lần; người chưa đóng không tự phát sinh công nợ. Đã hoàn thành phần tra cứu hiệu lực hộ `[startedOn, closedOn)` (gồm `findEligibilityOn` và `findEligibilityOnForShare` dùng `Propagation.MANDATORY` khóa `FOR SHARE` tuần tự hóa với đóng hộ) qua `residency.api.HouseholdLookup` ([contract Residency](api/residency.md#hợp-đồng-liên-module-residencyapi-bm-016)) và hợp đồng kiểm tra đợt/hộ `contribution.api.ContributionTargetValidator` ([contract Contribution](api/contribution.md#bm-016--hợp-đồng-liên-module-contributionapi-cho-collection), [bàn giao Collection](reviews/BM-016-collection-handover.md)); phần tạo `payment`/`receipt`, chống ghi trùng, `VOID` và chốt quy tắc đóng hộ lùi ngày sau khi khoản thu đã commit (OPEN) còn chờ phối hợp với module `collection`.
 
 **BM-017:** filter kỳ/ngày nhận tiền/trạng thái được định nghĩa; tổng có thể đối chiếu về dữ liệu nguồn, xử lý dữ liệu rỗng/hủy đúng; quyền báo cáo không lộ dữ liệu ngoài phạm vi.
 

@@ -727,9 +727,30 @@ Tuân thủ kiến trúc phân tầng tại [architecture.md mục 3.1](../archi
 ```java
 package com.project.bluemoon.identity.api;
 
+public record PersonSummary(Long id, String fullName) {}
+```
+
+```java
+package com.project.bluemoon.identity.api;
+
+import java.util.Collection;
+import java.util.Map;
+
 public interface PersonDirectory {
     void requireExists(Long personId);
     boolean existsById(Long personId);
+
+    /**
+     * Đọc thông tin tóm tắt của một hồ sơ cư dân theo personId.
+     * Ném ResourceNotFoundException ("Hồ sơ cư dân", "id", personId) nếu không tồn tại.
+     */
+    PersonSummary getSummary(long personId);
+
+    /**
+     * Tra cứu hàng loạt thông tin tóm tắt hồ sơ cư dân theo danh sách personIds.
+     * Trả về map theo ID tìm thấy (bỏ qua ID null, không dương hoặc không tồn tại).
+     */
+    Map<Long, PersonSummary> findSummariesByIds(Collection<Long> personIds);
 }
 ```
 

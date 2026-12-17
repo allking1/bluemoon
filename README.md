@@ -37,6 +37,7 @@ Mục này mô tả code/config thực tế. Roadmap, sơ đồ và checklist kh
 | [architecture.md](docs/architecture.md) | Module, DTO, dependency, API và SQL migration |
 | [Sơ đồ package](src/main/java/com/project/bluemoon/README.md) | Nơi đặt code và trách nhiệm từng thư mục |
 | [development.md](docs/development.md) | Điều kiện môi trường, cấu hình và lệnh chạy |
+| [frontend/README.md](frontend/README.md) | Cách chạy web frontend cùng backend dev trong container; [DESIGN.md](frontend/DESIGN.md) cho hệ thiết kế |
 | [testing.md](docs/testing.md) | Test theo rủi ro, bằng chứng và DoD |
 | [agile.md](docs/agile.md) | Vai trò, Planning/Daily/Review/Retro và nguồn trạng thái |
 | [roadmap.md](docs/roadmap.md) | Dự báo sprint, điều chỉnh theo kết quả thực tế |

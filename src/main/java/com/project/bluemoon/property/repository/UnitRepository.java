@@ -41,4 +41,11 @@ public interface UnitRepository extends JpaRepository<UnitEntity, Long>, JpaSpec
             @Param("status") UnitStatus status,
             @Param("ids") Collection<Long> ids);
 
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select u from UnitEntity u where u.id = :id")
+    Optional<UnitEntity> findByIdForShare(@Param("id") Long id);
+
+    List<UnitEntity> findAllByStatusOrderByIdAsc(UnitStatus status);
+
+    List<UnitEntity> findAllByStatusAndIdInOrderByIdAsc(UnitStatus status, Collection<Long> ids);
 }

@@ -1,6 +1,7 @@
 package com.project.bluemoon.identity.service;
 
 import com.project.bluemoon.identity.api.PersonDirectory;
+import com.project.bluemoon.identity.api.PersonSummary;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -8,6 +9,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -55,5 +59,30 @@ class PersonDirectoryTest {
 
         verify(personService).existsById(15L);
         verify(personService).existsById(20L);
+    }
+
+    @Test
+    @DisplayName("getSummary ủy quyền tới PersonService và trả về PersonSummary")
+    void testGetSummary_DelegatesToPersonService() {
+        PersonSummary summary = new PersonSummary(10L, "Nguyễn Văn A");
+        when(personService.getSummary(10L)).thenReturn(summary);
+
+        PersonSummary result = personDirectory.getSummary(10L);
+
+        assertEquals(summary, result);
+        verify(personService).getSummary(10L);
+    }
+
+    @Test
+    @DisplayName("findSummariesByIds ủy quyền tới PersonService và trả về map theo ID")
+    void testFindSummariesByIds_DelegatesToPersonService() {
+        List<Long> ids = List.of(10L, 20L);
+        Map<Long, PersonSummary> expected = Map.of(10L, new PersonSummary(10L, "Nguyễn Văn A"));
+        when(personService.findSummariesByIds(ids)).thenReturn(expected);
+
+        Map<Long, PersonSummary> result = personDirectory.findSummariesByIds(ids);
+
+        assertEquals(expected, result);
+        verify(personService).findSummariesByIds(ids);
     }
 }

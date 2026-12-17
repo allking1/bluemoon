@@ -1,0 +1,20 @@
+# Tài liệu API module Collection (`BM-013`, `BM-014`, `BM-016`)
+
+> [!NOTE]
+> **Phạm vi quyền xem (`L-12` / `B6`):** Hiện `GET /api/v1/payments/**` mở cho `ACCOUNTANT` và `MANAGER` (`ACTIVE`); chưa mở cho `USER` xem đóng góp theo hộ (dự kiến ở bước sau nếu chốt `O-01` và `residency.api` cung cấp tra cứu hộ theo `personId`).
+
+## 1. Danh sách REST Endpoints
+
+| Method & Path | Quyền (`ACTIVE`) | Header / Query | Chức năng & Ghi chú hợp đồng |
+| --- | --- | --- | --- |
+| `POST /api/v1/payments` | `ACCOUNTANT` | Header `Idempotency-Key` (`1..64` ký tự ASCII không khoảng trắng) | Ghi nhận thanh toán thực nhận (`CASH` / `BANK_TRANSFER`) kèm danh sách `receipts` (`FEE` và/hoặc `CONTRIBUTION`). Trùng `(recordedByAccountId, idempotencyKey)` + cùng SHA-256 `requestHash` trả `200 OK` bản cũ; khác payload trả `409 IDEMPOTENCY_KEY_CONFLICT`. Nếu truyền `payerPersonId`, tự lấy họ tên thật qua `PersonDirectory.getSummary`; nếu nộp hộ vãng lai, dùng `payerName`. |
+| `POST /api/v1/payments/{paymentId}/void` | `ACCOUNTANT` | — | Đánh dấu `VOIDED` do nhập nhầm (bắt buộc `reason`); giữ nguyên bản ghi (`L-11`), không hard-delete, không hoàn tiền; hoàn đảo `paid_amount` trên `invoice_line` cùng transaction. |
+| `GET /api/v1/payments` | `ACCOUNTANT`, `MANAGER` | `status`, `paymentMethod`, `payerPersonId`, `receivedFrom`, `receivedTo`, `paymentNumber`, `page`, `size` | Danh sách thanh toán phân trang `PageResponse<PaymentSummaryResponse>`. |
+| `GET /api/v1/payments/{paymentId}` | `ACCOUNTANT`, `MANAGER` | — | Chi tiết thanh toán kèm toàn bộ `receipts`. |
+
+## 2. Mã lỗi nghiệp vụ (`CollectionErrors`)
+
+| Mã lỗi | HTTP Status | Ý nghĩa |
+| --- | --- | --- |
+| `INVALID_PAGE`, `INVALID_IDEMPOTENCY_KEY`, `INVALID_PAYER_INFO`, `INVALID_PAYMENT_AMOUNT`, `PAYMENT_AMOUNT_MISMATCH`, `INVALID_BANK_REFERENCE`, `INVALID_RECEIVED_AT`, `INVALID_DATE_RANGE`, `INVALID_RECEIPT_TARGET` | `422` (`BusinessException`) | Dữ liệu thu tiền, `Idempotency-Key`, `bankReference` hoặc phân bổ không hợp lệ |
+| `IDEMPOTENCY_KEY_CONFLICT`, `DUPLICATE_RECEIPT_TARGET`, `PAYMENT_ALREADY_VOIDED`, `PAYMENT_CONSTRAINT` *(cùng các mã `409` chuyển tiếp từ `billing.api` / `contribution.api` như `PAYMENT_EXCEEDS_REMAINING_DEBT`, `CAMPAIGN_STATUS_NOT_OPEN`)* | `409` (`ConflictException`) | Trùng `Idempotency-Key` khác payload, vượt dư nợ, đã `VOID`, hoặc đợt/hộ không hợp lệ |

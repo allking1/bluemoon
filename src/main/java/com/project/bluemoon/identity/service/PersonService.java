@@ -1,5 +1,6 @@
 package com.project.bluemoon.identity.service;
 
+import com.project.bluemoon.identity.api.PersonSummary;
 import com.project.bluemoon.identity.dto.request.CreatePersonRequest;
 import com.project.bluemoon.identity.dto.request.UpdatePersonRequest;
 import com.project.bluemoon.identity.dto.response.PersonResponse;
@@ -21,6 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class PersonService {
@@ -124,6 +130,37 @@ public class PersonService {
         if (!existsById(personId)) {
             throw new ResourceNotFoundException("Hồ sơ cư dân", "id", personId);
         }
+    }
+
+    @Transactional(readOnly = true)
+    public PersonSummary getSummary(long personId) {
+        if (personId <= 0) {
+            throw new ResourceNotFoundException("Hồ sơ cư dân", "id", personId);
+        }
+        Person person = personRepository.findById(personId)
+                .orElseThrow(() -> new ResourceNotFoundException("Hồ sơ cư dân", "id", personId));
+        return new PersonSummary(person.getId(), person.getFullName());
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, PersonSummary> findSummariesByIds(Collection<Long> personIds) {
+        if (personIds == null || personIds.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> normalizedIds = new LinkedHashSet<>();
+        for (Long id : personIds) {
+            if (id != null && id > 0) {
+                normalizedIds.add(id);
+            }
+        }
+        if (normalizedIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, PersonSummary> summaries = new LinkedHashMap<>();
+        for (Person person : personRepository.findAllById(normalizedIds)) {
+            summaries.put(person.getId(), new PersonSummary(person.getId(), person.getFullName()));
+        }
+        return Map.copyOf(summaries);
     }
 
     @Transactional(readOnly = true)
