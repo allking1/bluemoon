@@ -154,11 +154,11 @@ export function InvoiceTable({ items, caption, linkBase, showUnit = true }: { it
           {items.map((invoice) => (
             <tr key={invoice.id}>
               <th scope="row">
-                <Link to={`${linkBase}/${invoice.id}`} style={{ textDecoration: 'none' }} className="bm-tabular">
+                <Link to={`${linkBase}/${invoice.id}`} style={{ textDecoration: 'none' }} className="bm-tabular bm-nowrap">
                   {invoice.invoiceNumber}
                 </Link>
               </th>
-              {showUnit && <td>{invoice.unitCodeSnapshot}</td>}
+              {showUnit && <td className="bm-nowrap">{invoice.unitCodeSnapshot}</td>}
               <td className="bm-tabular">{formatMonth(invoice.billingMonth)}</td>
               <td>{invoice.billedPersonNameSnapshot}</td>
               <td className="bm-num">{formatVnd(invoice.totalAmount)}</td>
