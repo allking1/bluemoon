@@ -18,6 +18,10 @@ class ChatbotRulesLoaderTest {
         assertTrue(instruction.contains("BlueMoon"));
         assertTrue(instruction.contains("BUILDING_TENANT"));
         assertTrue(instruction.contains("[validFrom, validTo)"));
+        assertTrue(instruction.contains("Luật Nhà ở"));
+        assertTrue(instruction.contains("Luật Đất đai"));
+        assertTrue(instruction.contains("Phân biệt rõ"));
+        assertTrue(instruction.contains("tham khảo"));
     }
 
     @Test
