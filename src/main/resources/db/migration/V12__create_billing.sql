@@ -1,4 +1,4 @@
--- Migration: V11__create_billing.sql
+-- Migration: V12__create_billing.sql
 -- Module: billing (BM-010, BM-011, BM-012)
 -- Nội dung: tạo bảng fee_type, fee_rate, invoice, invoice_line
 -- Phụ thuộc: V1 (person, user_account), V4 (unit), V5 (billing_responsibility)

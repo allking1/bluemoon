@@ -1,4 +1,4 @@
--- Migration: V12__create_collection.sql
+-- Migration: V13__create_collection.sql
 -- Module: collection (BM-013, BM-014, BM-016)
 -- Nội dung: tạo bảng payment và receipt
 -- Phụ thuộc: V1 (person, user_account), V6 (household), V10 (contribution_campaign), V11 (invoice_line)

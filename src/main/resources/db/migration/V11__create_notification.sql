@@ -1,4 +1,4 @@
--- Migration: V10__create_notification.sql
+-- Migration: V11__create_notification.sql
 -- Module: notification (BM-022)
 -- Nội dung: tạo bảng notification_message, notification_message_target, notification_recipient
 -- Phụ thuộc: V1 (user_account)
