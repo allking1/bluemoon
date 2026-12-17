@@ -1,0 +1,23 @@
+// Trang nghiệp vụ tải theo route để lần mở đầu chỉ tải khung, trang đăng nhập và tổng quan.
+import { lazy } from 'react'
+
+export const AccountsPage = lazy(() => import('../pages/accounts/AccountsPage').then((module) => ({ default: module.AccountsPage })))
+export const CampaignDetailPage = lazy(() => import('../pages/campaigns/CampaignDetailPage').then((module) => ({ default: module.CampaignDetailPage })))
+export const CampaignsPage = lazy(() => import('../pages/campaigns/CampaignsPage').then((module) => ({ default: module.CampaignsPage })))
+export const FeeTypeDetailPage = lazy(() => import('../pages/fees/FeeTypeDetailPage').then((module) => ({ default: module.FeeTypeDetailPage })))
+export const FeeTypesPage = lazy(() => import('../pages/fees/FeeTypesPage').then((module) => ({ default: module.FeeTypesPage })))
+export const HouseholdDetailPage = lazy(() => import('../pages/households/HouseholdDetailPage').then((module) => ({ default: module.HouseholdDetailPage })))
+export const HouseholdsPage = lazy(() => import('../pages/households/HouseholdsPage').then((module) => ({ default: module.HouseholdsPage })))
+export const InvoiceDetailPage = lazy(() => import('../pages/invoices/InvoiceDetailPage').then((module) => ({ default: module.InvoiceDetailPage })))
+export const InvoicesPage = lazy(() => import('../pages/invoices/InvoicesPage').then((module) => ({ default: module.InvoicesPage })))
+export const MyInvoicesPage = lazy(() => import('../pages/invoices/MyInvoicesPage').then((module) => ({ default: module.MyInvoicesPage })))
+export const InboxPage = lazy(() => import('../pages/notifications/InboxPage').then((module) => ({ default: module.InboxPage })))
+export const ManageNotificationsPage = lazy(() => import('../pages/notifications/ManageNotificationsPage').then((module) => ({ default: module.ManageNotificationsPage })))
+export const PaymentDetailPage = lazy(() => import('../pages/payments/PaymentDetailPage').then((module) => ({ default: module.PaymentDetailPage })))
+export const PaymentsPage = lazy(() => import('../pages/payments/PaymentsPage').then((module) => ({ default: module.PaymentsPage })))
+export const PersonsPage = lazy(() => import('../pages/persons/PersonsPage').then((module) => ({ default: module.PersonsPage })))
+export const ProfilePage = lazy(() => import('../pages/ProfilePage').then((module) => ({ default: module.ProfilePage })))
+export const ReportsPage = lazy(() => import('../pages/reports/ReportsPage').then((module) => ({ default: module.ReportsPage })))
+export const UnitDetailPage = lazy(() => import('../pages/units/UnitDetailPage').then((module) => ({ default: module.UnitDetailPage })))
+export const UnitsPage = lazy(() => import('../pages/units/UnitsPage').then((module) => ({ default: module.UnitsPage })))
+export const VerificationsPage = lazy(() => import('../pages/verifications/VerificationsPage').then((module) => ({ default: module.VerificationsPage })))

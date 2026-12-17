@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# CHỈ DÙNG CHO DEV: tạo hoặc đặt lại 3 tài khoản ACTIVE trong DB container dev:
-#   dev_admin (ADMIN), dev_manager (MANAGER), dev_accountant (ACCOUNTANT).
+# CHỈ DÙNG CHO DEV: tạo hoặc đặt lại 4 tài khoản ACTIVE trong DB container dev:
+#   dev_admin (ADMIN), dev_manager (MANAGER), dev_accountant (ACCOUNTANT), dev_resident (USER).
 # Mật khẩu lấy từ DEV_SEED_PASSWORD trong dev/.env (đã gitignore). Script không chứa mật khẩu
 # hay hash nào (docs/development.md: không hardcode password trong source).
 # Chạy sau khi backend đã khởi động xong (Flyway đã tạo bảng).
@@ -52,6 +52,7 @@ SQL
   seed_account dev_admin      'Dev Quản trị'  ADMIN
   seed_account dev_manager    'Dev Ban quản lý' MANAGER
   seed_account dev_accountant 'Dev Kế toán'   ACCOUNTANT
+  seed_account dev_resident   'Dev Cư dân'    USER
   echo "COMMIT;"
 } | mysql_db
 
@@ -61,6 +62,6 @@ FROM user_account a
 LEFT JOIN user_role ur ON ur.account_id = a.account_id
 LEFT JOIN app_role r ON r.role_id = ur.role_id
 LEFT JOIN person p ON p.person_id = a.person_id
-WHERE a.username IN ('dev_admin', 'dev_manager', 'dev_accountant')
+WHERE a.username IN ('dev_admin', 'dev_manager', 'dev_accountant', 'dev_resident')
 GROUP BY a.account_id, a.username, a.status, p.full_name;"
 echo "Xong. Đăng nhập bằng các username trên với DEV_SEED_PASSWORD trong dev/.env."

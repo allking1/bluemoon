@@ -139,12 +139,24 @@ Mỗi nhãn là một khóa dịch dạng `enum.<TênEnum>.<GIÁ_TRỊ>`, ví d�
 | `Gender` | `MALE` → Nam · `FEMALE` → Nữ · `OTHER` → Khác · `UNSPECIFIED` → Không xác định | chữ thường |
 | `HouseholdChangeType` | `LEAVE` → Rời hộ · `HEAD_TRANSFER` → Đổi chủ hộ | chữ thường |
 | `OccupancyChangeType` | `MOVE_IN` → Nhận căn · `TRANSFER` → Chuyển căn · `LEAVE` → Rời căn | chữ thường |
+| `CalculationMethod` | `AREA_RATE` → Theo diện tích · `QUANTITY_RATE` → Theo số lượng · `FIXED` → Cố định mỗi căn · `EXTERNAL_AMOUNT` → Nhập số tiền | chữ thường |
+| `InvoiceStatus` | `DRAFT` → Nháp · `ISSUED` → Đã phát hành · `CANCELLED` → Đã hủy | neutral · success · neutral |
+| `InvoicePaymentStatus` | `UNPAID` → Chưa thu · `PARTIALLY_PAID` → Thu một phần · `PAID` → Đã thu đủ | primary-tint (chấm rỗng) · primary-tint (chấm đặc) · success; chỉ hiện khi hóa đơn đã phát hành |
+| `PaymentMethod` | `CASH` → Tiền mặt · `BANK_TRANSFER` → Chuyển khoản | chữ thường |
+| `PaymentStatus` | `POSTED` → Đã ghi nhận · `VOIDED` → Đã hủy (VOID) | success · neutral |
+| `ReceiptPurposeType` | `FEE` → Phí · `CONTRIBUTION` → Đóng góp | chữ thường |
+| `CampaignStatus` | `DRAFT` → Nháp · `OPEN` → Đang mở · `CLOSED` → Đã đóng | neutral · success · neutral |
+| `NotificationStatus` | `DRAFT` → Nháp · `PUBLISHED` → Đã phát hành | neutral · success |
+| `NotificationPriority` | `NORMAL` → Thường · `IMPORTANT` → Quan trọng · `URGENT` → Khẩn | không badge · primary-tint (chấm rỗng) · primary-tint (chấm đặc) |
+| `NotificationCategory`, `NotificationTargetType`, `UnitAudience` | xem `src/i18n/locales/vi.ts` | chữ thường |
 
 Ghi chú:
 
 - `REJECTED` trong danh sách quản trị là badge neutral, vì đó là kết quả đã xong chứ không phải lỗi. Khi chính cư dân xem đơn bị từ chối của mình, hiển thị một thông báo kiểu danger kèm lý do. Đây là lúc cần báo cho người dùng, đúng mục 3.2.
 - Thay đổi đã lên lịch (ngày hiệu lực sau hôm nay) có badge "Đã lên lịch" (primary-tint). Thay đổi đã hủy có badge "Đã hủy" (neutral).
 - Mã căn (`unitCode`), mã hộ và số CCCD hiển thị nguyên văn, không dịch.
+- Hóa đơn còn nợ, thu một phần, hay thông báo mức "Khẩn" đều là việc cần làm hoặc nội dung, không phải lỗi của hệ thống: dùng màu chính, không dùng vàng/đỏ (mục 3.2).
+- Số hóa đơn, số chứng từ, mã phí, mã đợt hiển thị nguyên văn, không dịch.
 
 ## 6. Ngày, giờ, số, tiền
 
@@ -167,7 +179,9 @@ Mọi định dạng dùng `Intl` theo locale đang chọn (mục 12); ví dụ 
 - "Hôm nay" luôn tính theo `Asia/Ho_Chi_Minh` (L-14), không theo giờ máy người dùng.
 - **Không bao giờ hiển thị `validTo` thô làm ngày kết thúc.**
 
-Khi gửi lên server: ngày gửi dạng `YYYY-MM-DD`, tiền và diện tích gửi dạng chuỗi số để giữ đúng `BigDecimal`. Không tự tính tổng tiền ở client rồi gửi lên; server là nơi tính.
+Khi gửi lên server: ngày gửi dạng `YYYY-MM-DD`, tiền và diện tích gửi dạng chuỗi số để giữ đúng `BigDecimal`. Thành tiền của dòng hóa đơn luôn do server tính; client không gửi. Riêng khi ghi nhận thu, contract yêu cầu gửi `totalAmount` bằng tổng các khoản phân bổ: client cộng các số nguyên đồng (bằng `BigInt`, không qua số thực) để người dùng thấy tổng trước khi lưu, và server kiểm tra lại (`PAYMENT_AMOUNT_MISMATCH`).
+
+Người dùng nhập tiền được dạng `1.500.000`, `1,500,000` hay `1500000`; client bỏ dấu phân cách trước khi gửi. Đơn giá phí có thể lẻ tới 4 chữ số thập phân nên hiển thị tối đa 4 chữ số lẻ; mọi số tiền khác hiển thị nguyên đồng.
 
 ## 7. Thành phần
 

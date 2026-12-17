@@ -1,17 +1,21 @@
+import { Suspense, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useEffect } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
 import { pendingVerifications } from '../api/identity'
+import { unreadNotificationCount } from '../api/notification'
 import { itemsForRoles, NAV_GROUP_LABELS, type NavGroup } from '../app/navigation'
 import { useAuth } from '../auth/useAuth'
 import { ChatWidget } from '../components/ChatWidget'
-import { MoonIcon } from '../components/icons'
+import { BellIcon, MoonIcon } from '../components/icons'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
-import { onVerificationsChanged } from '../lib/events'
+import { LoadingRows } from '../components/QueryStates'
+import { onNotificationsChanged, onVerificationsChanged } from '../lib/events'
 import { initials } from '../lib/initials'
 import { useQuery } from '../lib/useQuery'
 
-const GROUP_ORDER: readonly NavGroup[] = ['main', 'operations', 'admin']
+const GROUP_ORDER: readonly NavGroup[] = ['main', 'operations', 'finance', 'admin']
+/** Hộp thư chưa có đẩy thời gian thực (SSE để phase sau, O-13), nên hỏi lại số chưa đọc theo chu kỳ. */
+const UNREAD_POLL_MS = 60_000
 
 /** Khung ứng dụng hướng C3: header sáng, sidebar nhóm theo nghiệp vụ (DESIGN.md 7.1). */
 export function AppShell() {
@@ -25,6 +29,17 @@ export function AppShell() {
   )
   const reloadPendingCount = pendingCount.reload
   useEffect(() => onVerificationsChanged(reloadPendingCount), [reloadPendingCount])
+  // Mọi tài khoản đang hoạt động đều có hộp thư (BM-022a).
+  const unread = useQuery(() => unreadNotificationCount().then((result) => result.unreadCount), [])
+  const reloadUnread = unread.reload
+  useEffect(() => {
+    const timer = window.setInterval(reloadUnread, UNREAD_POLL_MS)
+    const stop = onNotificationsChanged(reloadUnread)
+    return () => {
+      window.clearInterval(timer)
+      stop()
+    }
+  }, [reloadUnread])
   if (state.status !== 'authenticated') return null // RequireAuth đã chặn trước
 
   const { user } = state
@@ -52,6 +67,14 @@ export function AppShell() {
               {t(`enum.RoleCode.${role}`)}
             </span>
           ))}
+          <Link to="/notifications" className="bm-bell" aria-label={t('nav.notificationsUnread', { count: unread.data ?? 0 })}>
+            <BellIcon />
+            {(unread.data ?? 0) > 0 && (
+              <span className="bm-count" aria-hidden="true">
+                {(unread.data ?? 0) > 99 ? '99+' : unread.data}
+              </span>
+            )}
+          </Link>
           <span className="bm-avatar" aria-hidden="true">
             {initials(displayName)}
           </span>
@@ -75,12 +98,18 @@ export function AppShell() {
                 <ul>
                   {groupItems.map((item) => (
                     <li key={item.path}>
-                      <NavLink to={item.path} end={item.path === '/'} className="bm-nav-link">
+                      <NavLink to={item.path} end={item.end} className="bm-nav-link">
                         {t(item.labelKey)}
                         {item.path === '/verifications' && (pendingCount.data ?? 0) > 0 && (
                           <span className="bm-count">
                             {pendingCount.data}
                             <span className="sr-only"> {t('nav.pendingSuffix')}</span>
+                          </span>
+                        )}
+                        {item.path === '/notifications' && (unread.data ?? 0) > 0 && (
+                          <span className="bm-count">
+                            {unread.data}
+                            <span className="sr-only"> {t('nav.unreadSuffix')}</span>
                           </span>
                         )}
                       </NavLink>
@@ -92,7 +121,9 @@ export function AppShell() {
           })}
         </nav>
         <main id="main" className="bm-main" tabIndex={-1}>
-          <Outlet />
+          <Suspense fallback={<LoadingRows />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
       {user.status === 'ACTIVE' && <ChatWidget key={user.username} />}

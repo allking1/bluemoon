@@ -70,7 +70,7 @@ a:hover { color: var(--bm-primary-hover); }
 .bm-chip {
   display: inline-flex; align-items: center; font-size: 13px; font-weight: 600;
   color: var(--bm-primary-hover); background: var(--bm-primary-tint);
-  border-radius: var(--bm-radius-pill); padding: 4px 12px;
+  border-radius: var(--bm-radius-pill); padding: 4px 12px; white-space: nowrap;
 }
 
 /* Khung ứng dụng (DESIGN.md 7.1) */
@@ -146,7 +146,7 @@ a:hover { color: var(--bm-primary-hover); }
   display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end;
   padding: 16px 20px 18px; border-bottom: 1px solid var(--bm-divider-section);
 }
-.bm-filters > .bm-field { flex: 1 1 160px; min-width: 0; }
+.bm-filters > .bm-field { flex: 1 1 160px; min-width: 0; max-width: 360px; }
 
 /* Bảng (DESIGN.md 7.4) */
 .bm-table-wrap { overflow-x: auto; }
@@ -155,8 +155,9 @@ a:hover { color: var(--bm-primary-hover); }
 .bm-table th, .bm-table td { padding: 13px 12px; text-align: left; vertical-align: middle; }
 .bm-table thead th {
   font-size: 13px; font-weight: 700; color: var(--bm-text-muted); padding-top: 10px; padding-bottom: 10px;
-  background: var(--bm-surface-subtle); border-bottom: 1px solid var(--bm-border);
+  background: var(--bm-surface-subtle); border-bottom: 1px solid var(--bm-border); white-space: nowrap;
 }
+.bm-table tbody th .bm-hint { font-weight: 400; }
 .bm-table tbody td, .bm-table tbody th { border-bottom: 1px solid var(--bm-divider); }
 .bm-table tbody tr:last-child td, .bm-table tbody tr:last-child th { border-bottom: 0; }
 .bm-table th:first-child, .bm-table td:first-child { padding-left: 20px; }
@@ -251,6 +252,47 @@ a:hover { color: var(--bm-primary-hover); }
 .bm-stat { padding: 16px 18px; display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: inherit; }
 .bm-stat:hover { color: inherit; border-color: var(--bm-input-border); }
 .bm-stat__value { font-size: 26px; font-weight: 700; color: var(--bm-heading); font-variant-numeric: tabular-nums; }
+
+/* Ô nhập nhiều dòng, ô chọn */
+.bm-textarea { padding: 10px 12px; min-height: 96px; resize: vertical; line-height: 1.5; }
+.bm-check { display: flex; gap: 10px; align-items: flex-start; }
+.bm-check input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--bm-primary); flex: none; }
+.bm-check label { font-weight: 600; font-size: 15px; }
+
+/* Thông báo trên header */
+.bm-bell {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; border-radius: var(--bm-radius-button); color: var(--bm-heading);
+}
+.bm-bell:hover { background: var(--bm-nav-hover); color: var(--bm-heading); }
+.bm-bell .bm-count { position: absolute; top: 2px; right: 0; }
+
+/* Dòng phí / khoản phân bổ trong form */
+.bm-line-row {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr) 44px;
+  gap: 10px; align-items: end; padding: 12px; border: 1px solid var(--bm-border); border-radius: var(--bm-radius-input);
+}
+.bm-line-row__auto { min-height: var(--bm-control-height); display: flex; align-items: center; color: var(--bm-text-muted); font-size: 14px; }
+@media (max-width: 720px) { .bm-line-row { grid-template-columns: 1fr; } }
+
+/* Tổng tiền */
+.bm-totals { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.bm-totals > div { padding: 14px 16px; border: 1px solid var(--bm-border); border-radius: var(--bm-radius-input); background: var(--bm-surface-subtle); }
+.bm-totals dt { font-size: 13px; color: var(--bm-text-muted); margin-bottom: 4px; }
+.bm-totals dd { margin: 0; font-size: 20px; font-weight: 700; color: var(--bm-heading); font-variant-numeric: tabular-nums; }
+
+/* Hộp thư thông báo */
+.bm-inbox { list-style: none; margin: 0; padding: 0; }
+.bm-inbox > li { border-bottom: 1px solid var(--bm-divider); }
+.bm-inbox > li:last-child { border-bottom: 0; }
+.bm-inbox__item { display: flex; gap: 14px; padding: 16px 20px; align-items: flex-start; }
+.bm-inbox__dot { flex: none; width: 10px; height: 10px; margin-top: 7px; border-radius: 50%; border: 2px solid var(--bm-primary); }
+.bm-inbox__dot--unread { background: var(--bm-primary); }
+.bm-inbox__body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.bm-inbox__title { font-weight: 700; color: var(--bm-heading); }
+.bm-inbox__item--read .bm-inbox__title { font-weight: 600; }
+.bm-inbox__content { white-space: pre-line; overflow-wrap: anywhere; }
+.bm-pre { white-space: pre-line; overflow-wrap: anywhere; }
 
 /* Hộp chat nổi trợ lý BlueMoon (BM-022, chỉ dùng token C3) */
 .bm-chat {

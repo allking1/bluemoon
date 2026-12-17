@@ -1,7 +1,7 @@
 import type { RoleCode } from '../api/auth'
 import type { PlainKey } from '../i18n/keys'
 
-export type NavGroup = 'main' | 'operations' | 'admin'
+export type NavGroup = 'main' | 'operations' | 'finance' | 'admin'
 
 export type NavItem = {
   path: string
@@ -9,18 +9,29 @@ export type NavItem = {
   group: NavGroup
   /** Vai trò được thấy mục này, theo ma trận quyền trong docs/api/*.md. */
   roles: readonly RoleCode[]
+  /** Chỉ đánh dấu đang mở khi đúng đường dẫn này (có mục khác nằm dưới cùng tiền tố). */
+  end?: boolean
 }
 
 const ALL_ROLES: readonly RoleCode[] = ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'USER']
+const STAFF: readonly RoleCode[] = ['MANAGER', 'ACCOUNTANT']
 
 // Sở hữu và người chịu phí không có danh sách toàn hệ thống (API theo từng căn),
 // nên nằm trong trang chi tiết căn thay vì là một mục menu riêng.
 export const NAV_ITEMS: readonly NavItem[] = [
-  { path: '/', labelKey: 'nav.home', group: 'main', roles: ALL_ROLES },
+  { path: '/', labelKey: 'nav.home', group: 'main', roles: ALL_ROLES, end: true },
+  { path: '/notifications', labelKey: 'nav.notifications', group: 'main', roles: ALL_ROLES, end: true },
+  { path: '/my-invoices', labelKey: 'nav.myInvoices', group: 'main', roles: ['USER'] },
   { path: '/profile', labelKey: 'nav.profile', group: 'main', roles: ALL_ROLES },
-  { path: '/units', labelKey: 'nav.units', group: 'operations', roles: ['MANAGER', 'ACCOUNTANT'] },
-  { path: '/households', labelKey: 'nav.households', group: 'operations', roles: ['MANAGER', 'ACCOUNTANT'] },
-  { path: '/persons', labelKey: 'nav.persons', group: 'admin', roles: ['MANAGER', 'ADMIN'] },
+  { path: '/units', labelKey: 'nav.units', group: 'operations', roles: STAFF },
+  { path: '/households', labelKey: 'nav.households', group: 'operations', roles: STAFF },
+  { path: '/invoices', labelKey: 'nav.invoices', group: 'finance', roles: STAFF },
+  { path: '/payments', labelKey: 'nav.payments', group: 'finance', roles: STAFF },
+  { path: '/campaigns', labelKey: 'nav.campaigns', group: 'finance', roles: STAFF },
+  { path: '/fee-types', labelKey: 'nav.feeTypes', group: 'finance', roles: STAFF },
+  { path: '/reports', labelKey: 'nav.reports', group: 'finance', roles: STAFF },
+  { path: '/persons', labelKey: 'nav.persons', group: 'admin', roles: ['MANAGER', 'ADMIN', 'ACCOUNTANT'] },
+  { path: '/notifications/manage', labelKey: 'nav.manageNotifications', group: 'admin', roles: ['ADMIN', 'MANAGER', 'ACCOUNTANT'] },
   { path: '/verifications', labelKey: 'nav.verifications', group: 'admin', roles: ['ADMIN'] },
   { path: '/accounts', labelKey: 'nav.accounts', group: 'admin', roles: ['ADMIN'] },
 ]
@@ -28,6 +39,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
 export const NAV_GROUP_LABELS: Record<NavGroup, PlainKey | null> = {
   main: null,
   operations: 'nav.groupOperations',
+  finance: 'nav.groupFinance',
   admin: 'nav.groupAdmin',
 }
 

@@ -31,6 +31,16 @@ const STATUS_TONES: Record<string, { tone: BadgeTone; hollow: boolean }> = {
   REJECTED: { tone: 'neutral', hollow: true },
   PENDING: { tone: 'info', hollow: true },
   PENDING_VERIFICATION: { tone: 'info', hollow: true },
+  // Hóa đơn, thu tiền, đợt đóng góp, thông báo. Còn nợ là việc cần làm, không phải lỗi: dùng màu chính.
+  ISSUED: { tone: 'success', hollow: false },
+  CANCELLED: { tone: 'neutral', hollow: true },
+  UNPAID: { tone: 'info', hollow: true },
+  PARTIALLY_PAID: { tone: 'info', hollow: false },
+  PAID: { tone: 'success', hollow: false },
+  POSTED: { tone: 'success', hollow: false },
+  VOIDED: { tone: 'neutral', hollow: true },
+  OPEN: { tone: 'success', hollow: false },
+  PUBLISHED: { tone: 'success', hollow: false },
 }
 
 /** Badge cho giá trị enum trạng thái; nhãn lấy từ khóa enum.<Enum>.<VALUE>. */

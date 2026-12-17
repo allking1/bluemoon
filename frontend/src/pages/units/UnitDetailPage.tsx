@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { activateUnit, deleteUnit, getUnit, listBillingResponsibilities, type Unit } from '../../api/property'
-import { useCanReadPersons, useIsManager } from '../../auth/useRoles'
+import { useIsManager } from '../../auth/useRoles'
 import { Alert } from '../../components/Alert'
 import { StatusBadge } from '../../components/Badge'
 import { FormDialog } from '../../components/Dialog'
@@ -18,12 +18,13 @@ import { NotFoundContent } from '../NotFoundPage'
 import { BillingTab } from './BillingTab'
 import { OwnershipTab } from './OwnershipTab'
 import { UnitFormDialog } from './UnitFormDialog'
+import { UnitInvoicesTab } from './UnitInvoicesTab'
 import { UnitResidentsTab } from './UnitResidentsTab'
 
-type TabId = 'ownership' | 'billing' | 'residents'
-const TAB_IDS: readonly TabId[] = ['ownership', 'billing', 'residents']
+type TabId = 'ownership' | 'billing' | 'residents' | 'invoices'
+const TAB_IDS: readonly TabId[] = ['ownership', 'billing', 'residents', 'invoices']
 
-/** Hồ sơ căn: thông tin, sở hữu, người chịu phí và hộ đang ở, xem theo ngày hiệu lực. */
+/** Hồ sơ căn: thông tin, sở hữu, người chịu phí, hộ đang ở (xem theo ngày hiệu lực) và hóa đơn. */
 export function UnitDetailPage() {
   const { unitId } = useParams()
   const id = Number(unitId)
@@ -35,7 +36,6 @@ function UnitDetail({ id }: { id: number }) {
   const { t } = useTranslation()
   usePageTitle('units.detailTitle')
   const canWrite = useIsManager()
-  const canReadPersons = useCanReadPersons()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab') as TabId | null
@@ -92,7 +92,6 @@ function UnitDetail({ id }: { id: number }) {
           {data.status === 'ACTIVE' && billingToday.data?.length === 0 && (
             <Alert tone="warning">{t('units.noBillingWarning')}</Alert>
           )}
-          {!canReadPersons && <Alert tone="info">{t('person.namesHidden')}</Alert>}
 
           <section className="bm-card" aria-labelledby="unit-info">
             <div className="bm-card__header">
@@ -113,12 +112,14 @@ function UnitDetail({ id }: { id: number }) {
                 { id: 'ownership', label: t('ownership.tab') },
                 { id: 'billing', label: t('billing.tab') },
                 { id: 'residents', label: t('units.residentsTab') },
+                { id: 'invoices', label: t('units.invoicesTab') },
               ]}
             />
             <TabPanel id={tab} idPrefix="unit">
               {tab === 'ownership' && <OwnershipTab unit={data} canWrite={canWrite} onChanged={refresh} />}
               {tab === 'billing' && <BillingTab unit={data} canWrite={canWrite} onChanged={refresh} />}
               {tab === 'residents' && <UnitResidentsTab unitId={data.id} />}
+              {tab === 'invoices' && <UnitInvoicesTab unit={data} />}
             </TabPanel>
           </div>
 

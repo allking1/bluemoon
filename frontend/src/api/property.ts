@@ -1,6 +1,6 @@
 // Contract: docs/api/property.md. Ngày dạng YYYY-MM-DD; sở hữu và chịu phí không nhận ngày tương lai.
 import { apiRequest } from './client'
-import { queryString, toPaged, type Paged } from './page'
+import { queryString, type Paged } from './page'
 
 export type UnitType = 'APARTMENT' | 'PENTHOUSE' | 'KIOSK'
 export const UNIT_TYPES: readonly UnitType[] = ['APARTMENT', 'PENTHOUSE', 'KIOSK']
@@ -61,7 +61,7 @@ export async function searchUnits(params: {
   page: number
   size: number
 }): Promise<Paged<Unit>> {
-  return toPaged(await apiRequest(`/units${queryString(params)}`))
+  return apiRequest(`/units${queryString(params)}`)
 }
 
 export const getUnit = (id: number) => apiRequest<Unit>(`/units/${id}`)

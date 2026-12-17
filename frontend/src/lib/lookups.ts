@@ -1,4 +1,6 @@
 // Bộ nhớ đệm tra cứu tên theo ID. API hộ/sở hữu/cư trú chỉ trả personId, unitId, householdId.
+import { getFeeType, type FeeType } from '../api/billing'
+import { getCampaign, type Campaign } from '../api/contribution'
 import { getPerson, type Person } from '../api/identity'
 import { getUnit, type Unit } from '../api/property'
 import { getHousehold, type Household } from '../api/residency'
@@ -23,3 +25,5 @@ function cached<T>(loader: (id: number) => Promise<T>) {
 export const personLookup = cached<Person>(getPerson)
 export const unitLookup = cached<Unit>(getUnit)
 export const householdLookup = cached<Household>(getHousehold)
+export const feeTypeLookup = cached<FeeType>(getFeeType)
+export const campaignLookup = cached<Campaign>(getCampaign)

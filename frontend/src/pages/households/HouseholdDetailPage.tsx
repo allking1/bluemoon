@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { closeHousehold, getHousehold } from '../../api/residency'
-import { useCanReadPersons, useIsManager } from '../../auth/useRoles'
+import { useIsManager } from '../../auth/useRoles'
 import { Alert } from '../../components/Alert'
 import { StatusBadge } from '../../components/Badge'
 import { FormDialog } from '../../components/Dialog'
@@ -36,7 +36,6 @@ function HouseholdDetail({ id }: { id: number }) {
   const { t } = useTranslation()
   usePageTitle('households.detailTitle')
   const canWrite = useIsManager()
-  const canReadPersons = useCanReadPersons()
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab') as TabId | null
   const tab: TabId = tabParam && TAB_IDS.includes(tabParam) ? tabParam : 'members'
@@ -77,7 +76,6 @@ function HouseholdDetail({ id }: { id: number }) {
                 )
               }
             />
-            {!canReadPersons && <Alert tone="info">{t('person.namesHidden')}</Alert>}
 
             <section className="bm-card" aria-labelledby="household-info">
               <div className="bm-card__header">

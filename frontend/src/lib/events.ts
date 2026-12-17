@@ -10,3 +10,15 @@ export function onVerificationsChanged(listener: () => void): () => void {
   window.addEventListener(VERIFICATIONS_CHANGED, listener)
   return () => window.removeEventListener(VERIFICATIONS_CHANGED, listener)
 }
+
+const NOTIFICATIONS_CHANGED = 'bluemoon:notifications-changed'
+
+/** Báo rằng hộp thư thông báo đã đổi (đánh dấu đã đọc, vừa phát hành), để số chưa đọc trên header tải lại. */
+export function notifyNotificationsChanged() {
+  window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED))
+}
+
+export function onNotificationsChanged(listener: () => void): () => void {
+  window.addEventListener(NOTIFICATIONS_CHANGED, listener)
+  return () => window.removeEventListener(NOTIFICATIONS_CHANGED, listener)
+}

@@ -2,7 +2,7 @@
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useCanReadPersons } from '../auth/useRoles'
-import { householdLookup, personLookup, unitLookup } from '../lib/lookups'
+import { campaignLookup, householdLookup, personLookup, unitLookup } from '../lib/lookups'
 import { useQuery } from '../lib/useQuery'
 
 export function PersonName({ id }: { id: number }) {
@@ -27,4 +27,10 @@ export function HouseholdRef({ id }: { id: number }) {
   const { t } = useTranslation()
   const query = useQuery(() => householdLookup.get(id), [id])
   return <Link to={`/households/${id}`}>{query.data?.householdCode ?? t('households.householdNumber', { id })}</Link>
+}
+
+export function CampaignRef({ id }: { id: number }) {
+  const { t } = useTranslation()
+  const query = useQuery(() => campaignLookup.get(id), [id])
+  return <Link to={`/campaigns/${id}`}>{query.data?.campaignCode ?? t('campaigns.campaignNumber', { id })}</Link>
 }

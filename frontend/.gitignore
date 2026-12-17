@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Dữ liệu của mock API khi dev
+/dev/mock/.data/

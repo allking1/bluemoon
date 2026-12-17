@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { searchPersons, type Person } from '../../api/identity'
 import { PAGE_SIZE } from '../../api/page'
+import { useCanWritePersons } from '../../auth/useRoles'
 import { TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
@@ -11,10 +12,11 @@ import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
 import { PersonFormDialog } from './PersonFormDialog'
 
-/** Hồ sơ người dùng chung cho cư dân, chủ hộ, chủ sở hữu, người chịu phí (MANAGER/ADMIN). */
+/** Hồ sơ người dùng chung cho cư dân, chủ hộ, chủ sở hữu, người chịu phí. MANAGER/ADMIN sửa, kế toán chỉ xem. */
 export function PersonsPage() {
   const { t } = useTranslation()
   usePageTitle('nav.persons')
+  const canWrite = useCanWritePersons()
   const [draft, setDraft] = useState({ fullName: '', identityNumber: '' })
   const [filters, setFilters] = useState(draft)
   const [page, setPage] = useState(0)
@@ -36,9 +38,11 @@ export function PersonsPage() {
         title={t('nav.persons')}
         description={t('persons.description')}
         actions={
-          <button type="button" className="bm-btn bm-btn--primary" onClick={() => setEditing('new')}>
-            {t('persons.create')}
-          </button>
+          canWrite && (
+            <button type="button" className="bm-btn bm-btn--primary" onClick={() => setEditing('new')}>
+              {t('persons.create')}
+            </button>
+          )
         }
       />
       <section className="bm-card">
@@ -68,9 +72,11 @@ export function PersonsPage() {
                       <th scope="col">{t('person.identityNumber')}</th>
                       <th scope="col">{t('person.phoneNumber')}</th>
                       <th scope="col">{t('person.email')}</th>
-                      <th scope="col" className="bm-actions">
-                        {t('common.actions')}
-                      </th>
+                      {canWrite && (
+                        <th scope="col" className="bm-actions">
+                          {t('common.actions')}
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
@@ -84,12 +90,14 @@ export function PersonsPage() {
                         <td className="bm-tabular">{person.identityNumber ?? '—'}</td>
                         <td className="bm-tabular">{person.phoneNumber ?? '—'}</td>
                         <td>{person.email ?? '—'}</td>
-                        <td className="bm-actions">
-                          <button type="button" className="bm-btn bm-btn--link" onClick={() => setEditing(person)}>
-                            {t('common.edit')}
-                            <span className="sr-only"> {person.fullName}</span>
-                          </button>
-                        </td>
+                        {canWrite && (
+                          <td className="bm-actions">
+                            <button type="button" className="bm-btn bm-btn--link" onClick={() => setEditing(person)}>
+                              {t('common.edit')}
+                              <span className="sr-only"> {person.fullName}</span>
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
