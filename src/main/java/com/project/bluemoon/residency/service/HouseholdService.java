@@ -1,6 +1,7 @@
 package com.project.bluemoon.residency.service;
 
 import com.project.bluemoon.identity.api.PersonDirectory;
+import com.project.bluemoon.residency.api.HouseholdEligibility;
 import com.project.bluemoon.residency.dto.request.AddHouseholdMemberRequest;
 import com.project.bluemoon.residency.dto.request.CloseHouseholdRequest;
 import com.project.bluemoon.residency.dto.request.CreateHouseholdRequest;
@@ -39,6 +40,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -118,6 +120,55 @@ public class HouseholdService {
         currentAccount.requireActiveManagerOrAccountant();
         Household household = findHousehold(householdId);
         return toHouseholdResponse(household);
+    }
+
+    /**
+     * Cross-module read contract for household eligibility on {@code effectiveOn} without HTTP
+     * role checks or database row locking.
+     */
+    @Transactional(readOnly = true)
+    public HouseholdEligibility findEligibilityOn(long householdId, LocalDate effectiveOn) {
+        validateEffectiveOn(effectiveOn);
+        Household household = findHousehold(householdId);
+        return evaluateEligibility(household, effectiveOn);
+    }
+
+    /**
+     * Cross-module read contract for household eligibility on {@code effectiveOn} that requires an
+     * active enclosing transaction ({@code Propagation.MANDATORY}) to hold a shared row lock
+     * ({@code FOR SHARE}) on the household record until the caller commits.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public HouseholdEligibility findEligibilityOnForShare(long householdId, LocalDate effectiveOn) {
+        validateEffectiveOn(effectiveOn);
+        Household household = households.findByIdForShare(householdId)
+                .orElseThrow(() -> new ResourceNotFoundException("Household not found"));
+        return evaluateEligibility(household, effectiveOn);
+    }
+
+    private static void validateEffectiveOn(LocalDate effectiveOn) {
+        if (effectiveOn == null) {
+            throw new BusinessException("INVALID_EFFECTIVE_DATE", "Effective date is required");
+        }
+    }
+
+    private HouseholdEligibility evaluateEligibility(Household household, LocalDate effectiveOn) {
+        long householdId = household.getId();
+        LocalDate startedOn = memberships
+                .findEarliestValidFromByHouseholdIdAndRole(householdId, MemberRole.HEAD)
+                .orElse(null);
+        LocalDate closedOn = household.getClosedOn();
+        boolean eligible = startedOn != null
+                && !effectiveOn.isBefore(startedOn)
+                && (closedOn == null || effectiveOn.isBefore(closedOn));
+        return new HouseholdEligibility(
+                householdId,
+                household.getCode(),
+                toPublicStatus(household.getStatus()),
+                startedOn,
+                closedOn,
+                effectiveOn,
+                eligible);
     }
 
     @Transactional(readOnly = true)
@@ -488,5 +539,13 @@ public class HouseholdService {
                 change.getTargetMembershipId(), change.getSourcePersonId(),
                 change.getTargetPersonId(), change.getRecordedByAccountId(),
                 change.getRecordedAt(), change.getCancelledByAccountId(), change.getCancelledAt());
+    }
+
+    private static com.project.bluemoon.residency.api.HouseholdStatus toPublicStatus(
+            HouseholdStatus status) {
+        return switch (status) {
+            case ACTIVE -> com.project.bluemoon.residency.api.HouseholdStatus.ACTIVE;
+            case CLOSED -> com.project.bluemoon.residency.api.HouseholdStatus.CLOSED;
+        };
     }
 }

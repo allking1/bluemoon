@@ -1,0 +1,40 @@
+package com.project.bluemoon.billing.dto.response;
+
+import com.project.bluemoon.billing.entity.InvoicePaymentStatus;
+import com.project.bluemoon.billing.entity.InvoiceStatus;
+import com.project.bluemoon.property.api.UnitType;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+
+public record InvoiceResponse(
+        Long id,
+        String invoiceNumber,
+        Long unitId,
+        YearMonth billingMonth,
+        int revisionNumber,
+        Long responsibilityId,
+        Long billedPersonId,
+        String billedPersonNameSnapshot,
+        String unitCodeSnapshot,
+        UnitType unitTypeSnapshot,
+        BigDecimal billableAreaM2Snapshot,
+        LocalDate dueDate,
+        InvoiceStatus status,
+        InvoicePaymentStatus paymentStatus,
+        BigDecimal totalAmount,
+        BigDecimal totalPaidAmount,
+        BigDecimal remainingAmount,
+        Long replacesInvoiceId,
+        Long createdByAccountId,
+        Instant createdAt,
+        Long issuedByAccountId,
+        Instant issuedAt,
+        Long cancelledByAccountId,
+        Instant cancelledAt,
+        String cancellationReason,
+        Long version,
+        List<InvoiceLineResponse> lines
+) {}
