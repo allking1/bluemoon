@@ -3,6 +3,7 @@ package com.project.bluemoon.property.repository;
 import com.project.bluemoon.property.entity.UnitOwnershipEntity;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Collection;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -49,4 +50,15 @@ public interface UnitOwnershipRepository extends JpaRepository<UnitOwnershipEnti
             @Param("personId") Long personId,
             @Param("validFrom") LocalDate validFrom,
             @Param("validTo") LocalDate validTo);
+    @Query("""
+            select distinct o.ownerPersonId from UnitOwnershipEntity o
+            where o.unitId in :unitIds
+              and o.validFrom <= :date
+              and (o.validTo is null or o.validTo > :date)
+            """)
+    List<Long> findEffectiveOwnerPersonIdsByUnitIdsOnDate(
+            @Param("unitIds") Collection<Long> unitIds,
+            @Param("date") LocalDate date);
+
+  
 }

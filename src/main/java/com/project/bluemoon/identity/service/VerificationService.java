@@ -1,5 +1,7 @@
 package com.project.bluemoon.identity.service;
 
+import com.project.bluemoon.identity.api.VerificationApprovedEvent;
+import com.project.bluemoon.identity.api.VerificationSubmittedEvent;
 import com.project.bluemoon.identity.dto.request.VerificationReviewRequest;
 import com.project.bluemoon.identity.dto.request.VerificationSubmitRequest;
 import com.project.bluemoon.identity.dto.response.PersonSummaryResponse;
@@ -10,6 +12,8 @@ import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -30,6 +34,7 @@ public class VerificationService {
     private final AppRoleRepository appRoleRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final AuditLogRepository auditLogRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public VerificationService(AccountVerificationRequestRepository verificationRepository,
                                UserAccountRepository accountRepository,
@@ -37,12 +42,25 @@ public class VerificationService {
                                AppRoleRepository appRoleRepository,
                                RefreshTokenRepository refreshTokenRepository,
                                AuditLogRepository auditLogRepository) {
+        this(verificationRepository, accountRepository, personRepository, appRoleRepository,
+                refreshTokenRepository, auditLogRepository, null);
+    }
+
+    @Autowired
+    public VerificationService(AccountVerificationRequestRepository verificationRepository,
+                               UserAccountRepository accountRepository,
+                               PersonRepository personRepository,
+                               AppRoleRepository appRoleRepository,
+                               RefreshTokenRepository refreshTokenRepository,
+                               AuditLogRepository auditLogRepository,
+                               ApplicationEventPublisher eventPublisher) {
         this.verificationRepository = verificationRepository;
         this.accountRepository = accountRepository;
         this.personRepository = personRepository;
         this.appRoleRepository = appRoleRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.auditLogRepository = auditLogRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -80,6 +98,11 @@ public class VerificationService {
         AuditLog audit = new AuditLog(account, "SUBMIT_VERIFICATION", "ACCOUNT_VERIFICATION_REQUEST",
                 saved.getId(), "Gửi yêu cầu xác minh tài khoản", saved.getSubmittedAt());
         auditLogRepository.save(audit);
+
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new VerificationSubmittedEvent(
+                    saved.getId(), account.getId(), saved.getClaimedFullName()));
+        }
 
         return mapToResponse(saved);
     }
@@ -171,6 +194,11 @@ public class VerificationService {
         AuditLog audit = new AuditLog(adminAccount, "VERIFICATION_APPROVED", "ACCOUNT_VERIFICATION_REQUEST",
                 requestId, "Duyệt xác minh tài khoản " + userAccount.getUsername() + " liên kết Person " + matchedPerson.getId(), now);
         auditLogRepository.save(audit);
+
+        if (eventPublisher != null) {
+            eventPublisher.publishEvent(new VerificationApprovedEvent(
+                    savedRequest.getId(), userAccount.getId()));
+        }
 
         return mapToResponse(savedRequest);
     }

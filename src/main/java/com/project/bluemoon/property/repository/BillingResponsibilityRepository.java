@@ -48,6 +48,16 @@ public interface BillingResponsibilityRepository
             @Param("ownershipId") Long ownershipId,
             @Param("validTo") LocalDate validTo);
     @Query("""
+            select distinct r.responsiblePersonId from BillingResponsibilityEntity r
+            where r.unitId in :unitIds
+              and r.validFrom <= :date
+              and (r.validTo is null or r.validTo > :date)
+            """)
+    List<Long> findEffectiveResponsiblePersonIdsByUnitIdsOnDate(
+            @Param("unitIds") Collection<Long> unitIds,
+            @Param("date") LocalDate date);
+
+    @Query("""
             select r from BillingResponsibilityEntity r
             where r.unitId in :unitIds
               and r.validFrom <= :date

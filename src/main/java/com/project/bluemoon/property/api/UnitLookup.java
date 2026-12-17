@@ -1,6 +1,11 @@
 package com.project.bluemoon.property.api;
 
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import com.project.bluemoon.shared.exception.BusinessException;
+import java.time.LocalDate;
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
 
 public interface UnitLookup {
 
@@ -9,4 +14,11 @@ public interface UnitLookup {
      * Ném {@link ResourceNotFoundException} (404) nếu không tồn tại. Không khóa dòng DB.
      */
     UnitSummary findSummary(long unitId);
+
+    List<Long> findActiveUnitIdsByFloors(Collection<Integer> floorNumbers);
+
+    Set<Long> filterActiveUnitIds(Collection<Long> unitIds);
+
+    Set<Long> findActiveOwnerAndBillingPersonIdsByUnitIds(
+            Collection<Long> unitIds, LocalDate effectiveDate);
 }

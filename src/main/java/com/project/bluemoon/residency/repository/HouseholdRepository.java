@@ -36,4 +36,14 @@ public interface HouseholdRepository extends JpaRepository<Household, Long> {
             @Param("codePattern") String codePattern,
             @Param("status") HouseholdStatus status,
             Pageable pageable);
+
+    @Query("""
+            select h.id
+            from Household h
+            where h.id in :householdIds
+              and h.status = :status
+            """)
+    List<Long> findIdsByIdInAndStatus(
+            @Param("householdIds") Collection<Long> householdIds,
+            @Param("status") HouseholdStatus status);
 }

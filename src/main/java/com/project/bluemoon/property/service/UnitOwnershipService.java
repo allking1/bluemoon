@@ -38,6 +38,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -65,6 +67,41 @@ public class UnitOwnershipService {
         this.personDirectory = personDirectory;
         this.currentAccount = currentAccount;
         this.clock = clock;
+    }
+        /**
+     * Contract cho notification: trả tập personId đang là chủ sở hữu hoặc người chịu phí
+     * hiệu lực tại {@code effectiveDate} trên các căn đang ACTIVE trong {@code unitIds}.
+     */
+    @Transactional(readOnly = true)
+    public Set<Long> findActiveOwnerAndBillingPersonIdsByUnitIds(
+            Collection<Long> unitIds, LocalDate effectiveDate) {
+        if (effectiveDate == null) {
+            throw new IllegalArgumentException("effectiveDate must not be null");
+        }
+        if (unitIds == null || unitIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> normalizedIds = new LinkedHashSet<>();
+        for (Long id : unitIds) {
+            if (id != null && id > 0) {
+                normalizedIds.add(id);
+            }
+        }
+        if (normalizedIds.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> activeUnitIds = units.findIdsByStatusAndIdIn(UnitStatus.ACTIVE, normalizedIds);
+        if (activeUnitIds.isEmpty()) {
+            return Set.of();
+        }
+
+        Set<Long> personIds = new LinkedHashSet<>();
+        personIds.addAll(
+                ownerships.findEffectiveOwnerPersonIdsByUnitIdsOnDate(activeUnitIds, effectiveDate));
+        personIds.addAll(
+                responsibilities.findEffectiveResponsiblePersonIdsByUnitIdsOnDate(
+                        activeUnitIds, effectiveDate));
+        return Set.copyOf(personIds);
     }
 
     @Transactional

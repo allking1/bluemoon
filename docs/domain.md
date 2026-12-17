@@ -92,6 +92,7 @@ Chọn `identity` làm chủ quản Person là BASELINE tổ chức code để t
 | O-10 | Metadata truy vết tối thiểu, lưu trữ và có/không có bảng audit chung | Story liên quan; VOID luôn giữ người/thời điểm/lý do |
 | O-11 | JSON date/time/amount, pagination và mã lỗi trong contract API | Trước API tương ứng; UTC/zone theo L-14 |
 | O-12 | Vai trò nhóm, capacity, ngày bắt đầu/cadence và deadline | Sprint Planning; không tự điền lịch/ước lượng |
+| O-13 | **BM-022 Notification (CONFIRMED, 2026-12-01):** Phase 1 triển khai In-App REST (chưa gửi email, SSE để phase sau). Chỉ tài khoản `ACTIVE` mới được gọi `/api/v1/notifications/my/**`; tài khoản `PENDING_VERIFICATION` tiếp tục dùng `/api/v1/verification-requests/my`. Quyền tạo/sửa/xóa `DRAFT` và phát hành thông báo mở cho tài khoản `ACTIVE` có role `ADMIN`, `MANAGER` hoặc `ACCOUNTANT`. Hỗ trợ lọc đối tượng gửi theo tầng (`BY_FLOOR`), căn (`BY_UNIT`), hộ (`BY_HOUSEHOLD`), role (`BY_ROLE`), tài khoản cụ thể (`SPECIFIC_ACCOUNTS`) và toàn bộ tài khoản `ACTIVE` (`ALL_ACTIVE_ACCOUNTS`). Thông báo liên quan hóa đơn tuân thủ phạm vi `L-07`. | BM-022 (CONFIRMED) |
 
 **BM-008 (CONFIRMED, 2026-11-11):** Khi tạo hộ với chủ hộ ban đầu, `validFrom` được phép là ngày quá khứ hoặc tương lai. Hệ thống lưu đúng ngày hiệu lực được gửi; quan hệ chủ hộ chỉ có hiệu lực từ ngày đó. Chủ hộ là một membership `HEAD`; khoảng hiệu lực là `[validFrom, validTo)`, `validTo = null` nghĩa là chưa kết thúc. Mỗi hộ tối đa một chủ hộ đang mở và mỗi Person tối đa một quan hệ hộ chính đang mở.
 

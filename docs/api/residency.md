@@ -417,3 +417,39 @@ Tuân thủ ranh giới module tại `AGENTS.md` mục 7 và `docs/architecture.
 | `INVALID_OCCUPANCY_DATE` | `INVALID_OCCUPANCY_DATE` | `409` | `transferDate` hoặc `validTo` không sau `validFrom` |
 | `SAME_UNIT` | `SAME_UNIT` | `409` | Chuyển căn sang đúng căn đang ở |
 | `OCCUPANCY_CONSTRAINT` | `OCCUPANCY_CONSTRAINT` | `409` | Lỗi constraint DB khi nhận căn hoặc chuyển căn |
+
+---
+
+## API nội bộ liên module — `ResidencyLookup`
+
+Contract Java nội bộ cho phép các module tầng cao hơn (như `notification`) tra cứu người nhận theo hộ và theo căn mà không truy cập entity, repository hay service nội bộ của Residency.
+
+- **Package & triển khai:**
+  - `public interface com.project.bluemoon.residency.api.ResidencyLookup`
+  - Bean package-private `@Component class ResidencyLookupImpl implements ResidencyLookup` trong `com.project.bluemoon.residency.api`, ủy quyền trực tiếp vào service đọc nội bộ `com.project.bluemoon.residency.service.ResidencyReadService`.
+  - Giữ độc lập hoàn toàn với `HouseholdLookup` (trên nhánh `contribution`).
+- **Quy ước chung:**
+  - Chỉ đọc (`@Transactional(readOnly = true)`), không khóa dòng DB và không kiểm tra quyền HTTP / trạng thái tài khoản qua `CurrentAccount`; module gọi tự chịu trách nhiệm kiểm tra phân quyền ở biên nghiệp vụ của mình.
+  - Chỉ trả về tập `Set<Long>` bất biến chứa ID (`householdId` hoặc `personId`); không trả JPA entity và không giải quyết sang `accountId` `ACTIVE` hay gửi thông báo (việc ánh xạ `personId -> ACTIVE accountId` thuộc module gọi).
+  - Ngày hiệu lực dùng khoảng nửa mở `[validFrom, validTo)` (`validFrom <= effectiveOn` và `(validTo IS NULL OR validTo > effectiveOn)`): ngày bắt đầu được tính, ngày kết thúc bị loại. Module gọi truyền ngày phát hành/hiệu lực theo múi giờ Việt Nam (`Asia/Ho_Chi_Minh`) qua tham số `effectiveOn`.
+  - Truy vấn theo lô (`IN (...)`) tại repository, dùng `DISTINCT personId`.
+- **Xử lý đầu vào rỗng, trùng lặp và `effectiveOn` bị thiếu:**
+  - Nếu `householdIds` hoặc `unitIds` là `null`, rỗng, hoặc chỉ chứa các phần tử `null`, hàm trả `Set.of()` ngay mà không truy vấn DB. Các ID trùng lặp và phần tử `null` trong danh sách đầu vào được khử trùng / bỏ qua trước khi truy vấn theo lô.
+  - Nếu `effectiveOn` bị thiếu (`null`), các hàm nhận `effectiveOn` ném `IllegalArgumentException("effectiveOn must not be null")` ngay lập tức (fail-fast, kể cả khi tập ID truyền vào rỗng), vì ngày hiệu lực là tham số bắt buộc của contract nội bộ.
+
+### Danh sách hàm
+
+1. **`Set<Long> filterActiveHouseholdIds(Collection<Long> householdIds)`**
+   - Trả về tập `householdId` tồn tại và có trạng thái `ACTIVE` (bao gồm cả hộ chưa gắn căn). Hộ `CLOSED` hoặc ID không tồn tại bị loại.
+   - Dùng để module gọi phân biệt hộ không hợp lệ / đã đóng với hộ hợp lệ nhưng chưa có người nhận.
+
+2. **`Set<Long> findActiveMemberPersonIdsByHouseholdIds(Collection<Long> householdIds, LocalDate effectiveOn)`**
+   - Trả về tập `personId` (`DISTINCT`) của cả `HEAD` và `MEMBER` có membership đang hiệu lực tại `effectiveOn` theo `[validFrom, validTo)` trong các hộ `ACTIVE`.
+   - Hộ `ACTIVE` chưa gắn căn vẫn được tính; hộ `CLOSED` bị loại kể cả khi `effectiveOn` là ngày trước `closedOn`.
+   - Ném `IllegalArgumentException` nếu `effectiveOn == null`.
+
+3. **`Set<Long> findActiveResidentPersonIdsByUnitIds(Collection<Long> unitIds, LocalDate effectiveOn)`**
+   - Trả về tập `personId` (`DISTINCT`) của cả `HEAD` và `MEMBER` thuộc các hộ `ACTIVE` đang cư trú chính tại các `unitIds` được chọn, trong đó **cả** khoảng cư trú (`household_occupancy`) **và** khoảng thành viên (`household_membership`) cùng có hiệu lực tại `effectiveOn` theo `[validFrom, validTo)`.
+   - Vào đúng ngày chuyển căn (`transferDate`), khoảng cư trú cũ kết thúc với `validTo = transferDate` (bị loại) và khoảng cư trú mới bắt đầu với `validFrom = transferDate` (được tính), nên thành viên chỉ xuất hiện trong kết quả của căn mới.
+   - Hộ chưa gắn căn hoặc hộ `CLOSED` không xuất hiện trong kết quả.
+   - Ném `IllegalArgumentException` nếu `effectiveOn == null`.
