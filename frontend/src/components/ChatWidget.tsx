@@ -252,6 +252,7 @@ export function ChatWidget() {
                 {sending ? t('chatbot.sending') : t('chatbot.send')}
               </button>
             </div>
+            <p className="bm-hint bm-chat__disclaimer">{t('chatbot.aiAccuracyNotice')}</p>
             <p className="bm-hint bm-chat__privacy">{t('chatbot.privacyNotice')}</p>
           </form>
         </section>
