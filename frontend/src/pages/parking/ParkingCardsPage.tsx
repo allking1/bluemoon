@@ -9,13 +9,14 @@ import {
 } from '../../api/parkingCards'
 import type { Household } from '../../api/residency'
 import { useIsManager } from '../../auth/useRoles'
-import { StatusBadge } from '../../components/Badge'
+import { Badge, StatusBadge } from '../../components/Badge'
 import { FormDialog } from '../../components/Dialog'
 import { DateField, SelectField, TextAreaField, TextField } from '../../components/form'
 import { HouseholdPicker } from '../../components/pickers'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
+import { todayIso } from '../../lib/dates'
 import { HouseholdRef } from '../../components/refs'
 import { formatDate } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
@@ -37,6 +38,7 @@ export function ParkingCardsPanel({
 }: { resident?: boolean; householdId?: number; canIssue?: boolean }) {
   const { t } = useTranslation()
   const manager = useIsManager()
+  const today = todayIso()
   const showHousehold = !resident && householdId === undefined
   const [draft, setDraft] = useState<Filters>(initialFilters)
   const [filters, setFilters] = useState<Filters>(initialFilters)
@@ -115,7 +117,7 @@ export function ParkingCardsPanel({
                         {showHousehold && <td><HouseholdRef id={card.householdId} fallback={`#${card.householdId}`} /></td>}
                         <td>{t(`parking.vehicles.${card.vehicleType}`)}</td>
                         <td>{card.cardNumber ?? '—'}</td>
-                        <td><StatusBadge status={card.status} label={t(`parking.states.${card.status}`)} />
+                        <td><ParkingCardStatusBadge card={card} today={today} />
                           {(card.revokeReason ?? card.reviewReason) &&
                             <div className="bm-muted">{card.revokeReason ?? card.reviewReason}</div>}
                         </td>
@@ -138,6 +140,23 @@ export function ParkingCardsPanel({
         onClose={() => setDialog(null)} onDone={cards.reload} />}
     </div>
   )
+}
+
+function ParkingCardStatusBadge({ card, today }: { card: ParkingCard; today: string }) {
+  const { t } = useTranslation()
+  if (card.status === 'REVOKED' && card.validTo && card.validTo > today) {
+    return <>
+      <Badge tone="info" hollow label={t('parking.revocationScheduled')} />
+      <div className="bm-muted">{t('parking.stopsOn', { date: formatDate(card.validTo) })}</div>
+    </>
+  }
+  if (card.status === 'ACTIVE' && card.validFrom && card.validFrom > today) {
+    return <>
+      <Badge tone="info" hollow label={t('parking.activationScheduled')} />
+      <div className="bm-muted">{t('parking.startsOn', { date: formatDate(card.validFrom) })}</div>
+    </>
+  }
+  return <StatusBadge status={card.status} label={t(`parking.states.${card.status}`)} />
 }
 
 function ParkingCardDialog({

@@ -1,15 +1,16 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { searchPaymentRequests } from '../../api/collection'
 import { Link, useNavigate, useParams } from 'react-router'
 import { closeCampaign, getCampaign, openCampaign, type Campaign } from '../../api/contribution'
 import { useIsAccountant, useIsManager } from '../../auth/useRoles'
 import { Alert } from '../../components/Alert'
-import { StatusBadge } from '../../components/Badge'
+import { PeriodBadge, StatusBadge } from '../../components/Badge'
 import { FormDialog } from '../../components/Dialog'
 import { PageHeader } from '../../components/PageHeader'
 import { QueryContent } from '../../components/QueryStates'
-import { todayIso } from '../../lib/dates'
-import { formatDateTime, formatPeriod } from '../../lib/format'
+import { lastEffectiveDay, periodState } from '../../lib/dates'
+import { formatDate, formatDateTime, formatPeriod } from '../../lib/format'
 import { campaignLookup } from '../../lib/lookups'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
@@ -47,7 +48,19 @@ function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }
   return (
     <QueryContent query={campaign}>
       {(data) => {
-        const ended = Boolean(data.endsOn) && data.endsOn! <= todayIso()
+        const period = periodState(data.startsOn, data.endsOn ?? null)
+        const ended = period === 'ended'
+        const receiving = data.status === 'OPEN' && period === 'current'
+        let residentNotice: string = t('myCampaigns.closedNotice')
+        if (data.status === 'OPEN') {
+          if (period === 'scheduled') {
+            residentNotice = t('myCampaigns.scheduledNotice', { date: formatDate(data.startsOn) })
+          } else if (ended && data.endsOn) {
+            residentNotice = t('myCampaigns.endedNotice', { date: formatDate(lastEffectiveDay(data.endsOn)) })
+          } else {
+            residentNotice = t('myCampaigns.openContributeHint')
+          }
+        }
         return (
           <div className="bm-stack" style={{ gap: 20 }}>
             <PageHeader
@@ -59,12 +72,14 @@ function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }
               title={
                 <span className="bm-row" style={{ gap: 12 }}>
                   {data.campaignName}
-                  <StatusBadge status={data.status} label={t(`enum.CampaignStatus.${data.status}`)} />
+                  {isResidentView && data.status === 'OPEN'
+                    ? <PeriodBadge validFrom={data.startsOn} validTo={data.endsOn ?? null} />
+                    : <StatusBadge status={data.status} label={t(`enum.CampaignStatus.${data.status}`)} />}
                 </span>
               }
               actions={
                 isResidentView ? (
-                  data.status === 'OPEN' && !ended && (
+                  receiving && (
                     <button type="button" className="bm-btn bm-btn--primary" onClick={() => setDialog('contributeQr')}>
                       {t('paymentRequests.contributeNow')}
                     </button>
@@ -133,7 +148,7 @@ function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }
             </section>
             {isResidentView ? (
               <Alert tone="info">
-                {data.status === 'OPEN' ? t('myCampaigns.openContributeHint') : t('myCampaigns.closedNotice')}
+                {residentNotice}
               </Alert>
             ) : (
               <Alert tone="info">{t('campaigns.totalsPending')}</Alert>
@@ -161,6 +176,15 @@ function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }
 
 function TransitionDialog({ campaign, kind, onClose, onDone }: { campaign: Campaign; kind: 'open' | 'close'; onClose: () => void; onDone: () => void }) {
   const { t } = useTranslation()
+  const outstanding = useQuery(async () => {
+    if (kind !== 'close') return null
+    const params = { campaignId: campaign.campaignId, page: 0, size: 1 }
+    const [submitted, pending] = await Promise.all([
+      searchPaymentRequests({ ...params, status: 'SUBMITTED' }),
+      searchPaymentRequests({ ...params, status: 'PENDING' }),
+    ])
+    return { submitted: submitted.totalElements, pending: pending.totalElements }
+  }, [kind, campaign.campaignId])
   return (
     <FormDialog
       title={kind === 'open' ? t('campaigns.openTitle', { code: campaign.campaignCode }) : t('campaigns.closeTitle', { code: campaign.campaignCode })}
@@ -173,6 +197,10 @@ function TransitionDialog({ campaign, kind, onClose, onDone }: { campaign: Campa
       }}
     >
       <p>{kind === 'open' ? t('campaigns.openEffect') : t('campaigns.closeEffect')}</p>
+      {kind === 'close' && outstanding.loading && <p role="status">{t('campaigns.closeCheckingQr')}</p>}
+      {Boolean(outstanding.error) && <Alert tone="warning">{t('campaigns.closeQrUnavailable')}</Alert>}
+      {outstanding.data && outstanding.data.submitted + outstanding.data.pending > 0 &&
+        <Alert tone="warning">{t('campaigns.closeOutstandingQr', outstanding.data)}</Alert>}
     </FormDialog>
   )
 }

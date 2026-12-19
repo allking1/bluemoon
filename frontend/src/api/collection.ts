@@ -140,6 +140,7 @@ export const searchPaymentRequests = (params: {
   status?: PaymentRequestStatus | ''
   referenceCode?: string
   payerPersonId?: number | null
+  campaignId?: number
   page: number
   size: number
 }) => apiRequest<Paged<PaymentRequest>>(`/payment-requests${queryString(params)}`)
