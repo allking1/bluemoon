@@ -15,12 +15,14 @@ import {
   type UnitAudience,
 } from '../../api/notification'
 import type { Unit } from '../../api/property'
-import type { Household } from '../../api/residency'
 import { FormDialog } from '../../components/Dialog'
 import { CheckboxField, SelectField, TextAreaField, TextField } from '../../components/form'
-import { HouseholdPicker, UnitPicker } from '../../components/pickers'
-import { HouseholdRef, UnitRef } from '../../components/refs'
+import { UnitPicker } from '../../components/pickers'
+import { UnitRef } from '../../components/refs'
+import { Alert } from '../../components/Alert'
+import { useCanReadPropertyAndResidency, useRoles } from '../../auth/useRoles'
 import { notifyNotificationsChanged } from '../../lib/events'
+import { AccountTargetLabel, AccountTargets, FloorTargets, HouseholdTargetLabel, HouseholdTargets } from './targets'
 import { first, hasErrors, maxLength, required } from '../../lib/validation'
 
 const ROLES: readonly RoleCode[] = ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'USER']
@@ -50,24 +52,34 @@ export function NotificationFormDialog({
   const [audience, setAudience] = useState<UnitAudience | ''>(notification?.unitAudience ?? 'ALL_RELATED')
   const [roles, setRoles] = useState<RoleCode[]>(initialType === 'BY_ROLE' ? (initialValues as RoleCode[]) : [])
   const [floors, setFloors] = useState(initialType === 'BY_FLOOR' ? initialValues.join(', ') : '')
-  const [accountIds, setAccountIds] = useState(initialType === 'SPECIFIC_ACCOUNTS' ? initialValues.join(', ') : '')
+  const [floorList, setFloorList] = useState<number[]>(initialType === 'BY_FLOOR' ? initialValues.map(Number) : [])
+  const [accountIds, setAccountIds] = useState<number[]>(initialType === 'SPECIFIC_ACCOUNTS' ? initialValues.map(Number) : [])
   const [unitIds, setUnitIds] = useState<number[]>(initialType === 'BY_UNIT' ? initialValues.map(Number) : [])
   const [householdIds, setHouseholdIds] = useState<number[]>(initialType === 'BY_HOUSEHOLD' ? initialValues.map(Number) : [])
   const [publishNow, setPublishNow] = useState(false)
   const [errors, setErrors] = useState<Record<string, string | null>>({})
+  // Mỗi kiểu gửi cần quyền tra cứu tương ứng: căn/hộ cần GET /units, /households (MANAGER, ACCOUNTANT);
+  // tài khoản cụ thể cần GET /admin/accounts (ADMIN). Không có quyền thì ẩn kiểu đó. Bản nháp có sẵn kiểu đó
+  // (do người khác soạn) vẫn giữ lựa chọn để không đổi ngầm đối tượng nhận, nhưng khóa danh sách.
+  const canPickUnits = useCanReadPropertyAndResidency()
+  const canPickAccounts = useRoles().includes('ADMIN')
+  const canPick = (value: NotificationTargetType | '') =>
+    value === 'BY_UNIT' || value === 'BY_HOUSEHOLD' ? canPickUnits : value === 'SPECIFIC_ACCOUNTS' ? canPickAccounts : true
+  const targetOptions = NOTIFICATION_TARGET_TYPES.filter((value) => canPick(value) || value === initialType)
+  const lockedTarget = !canPick(targetType)
 
   function targetValues(): string[] {
     switch (targetType) {
       case 'BY_ROLE':
         return roles
       case 'BY_FLOOR':
-        return splitList(floors)
+        return canPickUnits ? floorList.map(String) : splitList(floors)
       case 'BY_UNIT':
         return unitIds.map(String)
       case 'BY_HOUSEHOLD':
         return householdIds.map(String)
       case 'SPECIFIC_ACCOUNTS':
-        return splitList(accountIds)
+        return accountIds.map(String)
       default:
         return []
     }
@@ -80,7 +92,6 @@ export function NotificationFormDialog({
     if (targetType === 'BY_FLOOR' && !values.every((value) => /^-?\d+$/.test(value) && Number(value) >= -5 && Number(value) <= 200)) {
       return t('notifications.floorsInvalid')
     }
-    if (targetType === 'SPECIFIC_ACCOUNTS' && !values.every((value) => /^[1-9]\d*$/.test(value))) return t('notifications.accountIdsInvalid')
     return null
   }
 
@@ -145,10 +156,17 @@ export function NotificationFormDialog({
         label={t('notifications.targetType')}
         value={targetType}
         onChange={setTargetType}
-        options={NOTIFICATION_TARGET_TYPES.map((value) => ({ value, label: t(`enum.NotificationTargetType.${value}`) }))}
+        options={targetOptions.map((value) => ({ value, label: t(`enum.NotificationTargetType.${value}`) }))}
         error={errors.targetType}
-        hint={t('notifications.targetHint')}
+        hint={[
+          t('notifications.targetHint'),
+          canPickUnits ? null : t('notifications.unitTargetsStaffOnly'),
+          canPickAccounts ? null : t('notifications.accountTargetsAdminOnly'),
+        ]
+          .filter(Boolean)
+          .join(' ')}
       />
+      {lockedTarget && <Alert tone="warning">{t('notifications.targetLocked')}</Alert>}
       {targetType === 'BY_ROLE' && (
         <fieldset className="bm-stack" style={{ border: 0, padding: 0, margin: 0 }}>
           <legend className="bm-label">{t('notifications.roles')}</legend>
@@ -163,19 +181,27 @@ export function NotificationFormDialog({
           {errors.target && <p className="bm-field-error">{errors.target}</p>}
         </fieldset>
       )}
-      {targetType === 'BY_FLOOR' && (
-        <TextField label={t('notifications.floors')} value={floors} onChange={setFloors} error={errors.target} hint={t('notifications.floorsHint')} />
-      )}
+      {targetType === 'BY_FLOOR' &&
+        (canPickUnits ? (
+          <FloorTargets value={floorList} onChange={setFloorList} error={errors.target} />
+        ) : (
+          <TextField label={t('notifications.floors')} value={floors} onChange={setFloors} error={errors.target} hint={t('notifications.floorsHint')} />
+        ))}
       {targetType === 'SPECIFIC_ACCOUNTS' && (
-        <TextField label={t('notifications.accountIds')} value={accountIds} onChange={setAccountIds} error={errors.target} hint={t('notifications.accountIdsHint')} />
+        <IdList
+          ids={accountIds}
+          render={(id) => (canPickAccounts ? <AccountTargetLabel id={id} /> : t('notifications.accountNumber', { id }))}
+          onRemove={(id) => setAccountIds(accountIds.filter((item) => item !== id))}
+          picker={canPickAccounts && <AccountTargets value={accountIds} onChange={setAccountIds} error={errors.target} />}
+        />
       )}
       {targetType === 'BY_UNIT' && (
         <IdList
           ids={unitIds}
-          render={(id) => <UnitRef id={id} />}
+          render={(id) => (canPickUnits ? <UnitRef id={id} /> : t('units.unitNumber', { id }))}
           onRemove={(id) => setUnitIds(unitIds.filter((item) => item !== id))}
           picker={
-            <UnitPicker
+            canPickUnits && <UnitPicker
               label={t('notifications.addUnit')}
               value={null}
               error={errors.target}
@@ -187,18 +213,9 @@ export function NotificationFormDialog({
       {targetType === 'BY_HOUSEHOLD' && (
         <IdList
           ids={householdIds}
-          render={(id) => <HouseholdRef id={id} />}
+          render={(id) => (canPickUnits ? <HouseholdTargetLabel id={id} /> : t('households.householdNumber', { id }))}
           onRemove={(id) => setHouseholdIds(householdIds.filter((item) => item !== id))}
-          picker={
-            <HouseholdPicker
-              label={t('notifications.addHousehold')}
-              value={null}
-              error={errors.target}
-              onChange={(household: Household | null) =>
-                household && !householdIds.includes(household.householdId) && setHouseholdIds([...householdIds, household.householdId])
-              }
-            />
-          }
+          picker={canPickUnits && <HouseholdTargets value={householdIds} onChange={setHouseholdIds} error={errors.target} />}
         />
       )}
       {usesAudience && (

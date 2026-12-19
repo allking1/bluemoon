@@ -517,3 +517,19 @@ body:has(.bm-chat) .bm-noel-gifts-right {
 :root[data-theme='noel'] .bm-chat__logo {
   box-shadow: 0 0 0 1.5px var(--bm-noel-gold);
 }
+
+/* Chọn tầng nhận thông báo: lưới các tầng có thật */
+.bm-floor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; max-height: 260px; overflow-y: auto; padding: 2px; }
+.bm-floor {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px;
+  border: 1px solid var(--bm-input-border); border-radius: var(--bm-radius-button); background: var(--bm-surface);
+  font: inherit; text-align: left; cursor: pointer; color: var(--bm-heading);
+}
+.bm-floor:hover { background: var(--bm-nav-hover); }
+.bm-floor[aria-pressed='true'] { border-color: var(--bm-primary); background: var(--bm-nav-hover); box-shadow: inset 0 0 0 1px var(--bm-primary); }
+.bm-floor__name { font-weight: 700; }
+
+/* Kết quả tìm hộ nhận thông báo */
+.bm-pick-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--bm-border); border-radius: var(--bm-radius-button); max-height: 260px; overflow-y: auto; }
+.bm-pick-list__item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; }
+.bm-pick-list__item + .bm-pick-list__item { border-top: 1px solid var(--bm-divider); }
