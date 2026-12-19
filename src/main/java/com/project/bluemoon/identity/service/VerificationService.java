@@ -8,6 +8,7 @@ import com.project.bluemoon.identity.dto.response.PersonSummaryResponse;
 import com.project.bluemoon.identity.dto.response.VerificationRequestResponse;
 import com.project.bluemoon.identity.entity.*;
 import com.project.bluemoon.identity.repository.*;
+import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -34,17 +36,9 @@ public class VerificationService {
     private final AppRoleRepository appRoleRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final AuditLogRepository auditLogRepository;
+    private final CurrentAccount currentAccount;
     private final ApplicationEventPublisher eventPublisher;
-
-    public VerificationService(AccountVerificationRequestRepository verificationRepository,
-                               UserAccountRepository accountRepository,
-                               PersonRepository personRepository,
-                               AppRoleRepository appRoleRepository,
-                               RefreshTokenRepository refreshTokenRepository,
-                               AuditLogRepository auditLogRepository) {
-        this(verificationRepository, accountRepository, personRepository, appRoleRepository,
-                refreshTokenRepository, auditLogRepository, null);
-    }
+    private final Clock clock;
 
     @Autowired
     public VerificationService(AccountVerificationRequestRepository verificationRepository,
@@ -53,18 +47,23 @@ public class VerificationService {
                                AppRoleRepository appRoleRepository,
                                RefreshTokenRepository refreshTokenRepository,
                                AuditLogRepository auditLogRepository,
-                               ApplicationEventPublisher eventPublisher) {
+                               CurrentAccount currentAccount,
+                               ApplicationEventPublisher eventPublisher,
+                               Clock clock) {
         this.verificationRepository = verificationRepository;
         this.accountRepository = accountRepository;
         this.personRepository = personRepository;
         this.appRoleRepository = appRoleRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.auditLogRepository = auditLogRepository;
+        this.currentAccount = currentAccount;
         this.eventPublisher = eventPublisher;
+        this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
     @Transactional
-    public VerificationRequestResponse submitRequest(Long accountId, VerificationSubmitRequest request) {
+    public VerificationRequestResponse submitRequest(VerificationSubmitRequest request) {
+        long accountId = currentAccount.requireAuthenticatedAccountId();
         UserAccount account = accountRepository.findById(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", accountId));
 
@@ -81,12 +80,13 @@ public class VerificationService {
                 ? request.getClaimedUnitCode().trim()
                 : null;
 
+        Instant now = Instant.now(clock);
         AccountVerificationRequest verificationRequest = new AccountVerificationRequest(
                 account,
                 request.getClaimedFullName().trim(),
                 unitCode
         );
-        verificationRequest.setSubmittedAt(Instant.now());
+        verificationRequest.setSubmittedAt(now);
 
         AccountVerificationRequest saved;
         try {
@@ -108,7 +108,8 @@ public class VerificationService {
     }
 
     @Transactional(readOnly = true)
-    public List<VerificationRequestResponse> getMyRequests(Long accountId) {
+    public List<VerificationRequestResponse> getMyRequests() {
+        long accountId = currentAccount.requireAuthenticatedAccountId();
         return verificationRepository.findByAccountIdOrderBySubmittedAtDesc(accountId).stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
@@ -116,6 +117,7 @@ public class VerificationService {
 
     @Transactional(readOnly = true)
     public PageResponse<VerificationRequestResponse> getPendingRequests(int page, int size) {
+        currentAccount.requireActive("ADMIN");
         Pageable pageable = IdentityPageRequests.of(page, size);
         return PageResponse.from(
                 verificationRepository.findByStatusOrderBySubmittedAtAsc(VerificationStatus.PENDING, pageable),
@@ -124,7 +126,8 @@ public class VerificationService {
     }
 
     @Transactional
-    public VerificationRequestResponse approve(Long requestId, VerificationReviewRequest reviewRequest, Long adminAccountId) {
+    public VerificationRequestResponse approve(Long requestId, VerificationReviewRequest reviewRequest) {
+        long adminAccountId = currentAccount.requireActive("ADMIN");
         if (reviewRequest.getMatchedPersonId() == null) {
             throw new BusinessException("MISSING_MATCHED_PERSON", "Hồ sơ người được đối chiếu (matchedPersonId) là bắt buộc khi duyệt");
         }
@@ -154,7 +157,6 @@ public class VerificationService {
         Person matchedPerson = personRepository.findById(reviewRequest.getMatchedPersonId())
                 .orElseThrow(() -> new ResourceNotFoundException("Hồ sơ cư dân", "id", reviewRequest.getMatchedPersonId()));
 
-        // Check uniqueness: one Person can only be linked to at most one account
         Optional<UserAccount> existingAccount = accountRepository.findByPersonId(matchedPerson.getId());
         if (existingAccount.isPresent() && !existingAccount.get().getId().equals(request.getAccount().getId())) {
             throw new ConflictException("PERSON_ALREADY_LINKED",
@@ -164,9 +166,8 @@ public class VerificationService {
         AppRole userRole = appRoleRepository.findByRoleCode(RoleCode.USER)
                 .orElseGet(() -> appRoleRepository.save(new AppRole(RoleCode.USER, "Cư dân")));
 
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
 
-        // 1. Update verification request to APPROVED
         request.setStatus(VerificationStatus.APPROVED);
         request.setMatchedPerson(matchedPerson);
         request.setEvidenceRef(reviewRequest.getEvidenceRef().trim());
@@ -175,11 +176,10 @@ public class VerificationService {
         request.setReviewedBy(adminAccount);
         AccountVerificationRequest savedRequest = verificationRepository.save(request);
 
-        // 2. Link person, activate account, assign USER role, increase credentials_version
         userAccount.setPerson(matchedPerson);
         userAccount.setStatus(AccountStatus.ACTIVE);
         userAccount.setCredentialsVersion(userAccount.getCredentialsVersion() + 1);
-        userAccount.addRole(userRole, adminAccount);
+        userAccount.addRole(userRole, adminAccount, now);
         try {
             accountRepository.saveAndFlush(userAccount);
         } catch (DataIntegrityViolationException ex) {
@@ -187,10 +187,8 @@ public class VerificationService {
                     "Hồ sơ người này đã được liên kết với một tài khoản khác");
         }
 
-        // 3. Revoke any pending tokens so user must re-login under verified context
         refreshTokenRepository.revokeAllByAccountId(userAccount.getId(), "ACCOUNT_APPROVED", now);
 
-        // 4. Record audit log
         AuditLog audit = new AuditLog(adminAccount, "VERIFICATION_APPROVED", "ACCOUNT_VERIFICATION_REQUEST",
                 requestId, "Duyệt xác minh tài khoản " + userAccount.getUsername() + " liên kết Person " + matchedPerson.getId(), now);
         auditLogRepository.save(audit);
@@ -204,7 +202,8 @@ public class VerificationService {
     }
 
     @Transactional
-    public VerificationRequestResponse reject(Long requestId, VerificationReviewRequest reviewRequest, Long adminAccountId) {
+    public VerificationRequestResponse reject(Long requestId, VerificationReviewRequest reviewRequest) {
+        long adminAccountId = currentAccount.requireActive("ADMIN");
         if (!StringUtils.hasText(reviewRequest.getReviewReason())) {
             throw new BusinessException("MISSING_REASON", "Lý do từ chối (reviewReason) là bắt buộc");
         }
@@ -219,7 +218,7 @@ public class VerificationService {
         UserAccount adminAccount = accountRepository.findById(adminAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản quản trị", "id", adminAccountId));
 
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
 
         request.setStatus(VerificationStatus.REJECTED);
         request.setReviewReason(reviewRequest.getReviewReason().trim());
@@ -231,7 +230,7 @@ public class VerificationService {
         AccountVerificationRequest savedRequest = verificationRepository.save(request);
 
         AuditLog audit = new AuditLog(adminAccount, "VERIFICATION_REJECTED", "ACCOUNT_VERIFICATION_REQUEST",
-                requestId, "Từ chối xác minh tài khoản: " + reviewRequest.getReviewReason(), now);
+                requestId, "Từ chối xác minh tài khoản: " + reviewRequest.getReviewReason().trim(), now);
         auditLogRepository.save(audit);
 
         return mapToResponse(savedRequest);

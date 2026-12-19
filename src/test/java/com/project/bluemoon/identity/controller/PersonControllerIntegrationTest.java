@@ -23,9 +23,11 @@ import java.time.LocalDate;
 
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -133,9 +135,26 @@ class PersonControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
+                .andExpect(header().string("Location", startsWith("/api/v1/persons/")))
                 .andExpect(jsonPath("$.id", notNullValue()))
                 .andExpect(jsonPath("$.fullName", is("Đỗ Thị Mai")))
                 .andExpect(jsonPath("$.identityNumber", is("079195000123")));
+    }
+
+    @Test
+    @DisplayName("Tạo Person với ngày sinh ở tương lai bị từ chối 422 INVALID_DATE_OF_BIRTH")
+    void testCreatePerson_FutureDateOfBirth_Returns422() throws Exception {
+        CreatePersonRequest request = new CreatePersonRequest(
+                "Future Person", LocalDate.now().plusDays(2), Gender.OTHER, null, null, null
+        );
+
+        mockMvc.perform(post("/api/v1/persons")
+                        .header("Authorization", "Bearer " + managerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code", is("INVALID_DATE_OF_BIRTH")))
+                .andExpect(jsonPath("$.errorCode", is("INVALID_DATE_OF_BIRTH")));
     }
 
     @Test
@@ -187,6 +206,14 @@ class PersonControllerIntegrationTest {
                 .andExpect(jsonPath("$.items[0].fullName", is("Nguyen Van A")))
                 .andExpect(jsonPath("$.items[0].identityNumber", is("079195000111")))
                 .andExpect(jsonPath("$.totalElements", is(1)));
+
+        // Tìm theo tiền tố CCCD (như PersonPicker của frontend) phải trả về cả 2 bản ghi
+        mockMvc.perform(get("/api/v1/persons")
+                        .param("identityNumber", "079195")
+                        .header("Authorization", "Bearer " + managerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()", is(2)))
+                .andExpect(jsonPath("$.totalElements", is(2)));
     }
 
     @Test

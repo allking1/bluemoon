@@ -41,15 +41,12 @@ public class AuditLog {
     @Column(name = "occurred_at", nullable = false, updatable = false)
     private Instant occurredAt;
 
+    private static final int MAX_REASON_LENGTH = 255;
+
     public AuditLog() {}
 
     public AuditLog(UserAccount actorAccount, String actionCode, String entityType, Long entityId, String reason) {
-        this.actorAccount = actorAccount;
-        this.actionCode = actionCode;
-        this.entityType = entityType;
-        this.entityId = entityId;
-        this.reason = reason;
-        this.occurredAt = Instant.now();
+        this(actorAccount, actionCode, entityType, entityId, reason, Instant.now());
     }
 
     public AuditLog(UserAccount actorAccount, String actionCode, String entityType, Long entityId, String reason, Instant occurredAt) {
@@ -57,8 +54,16 @@ public class AuditLog {
         this.actionCode = actionCode;
         this.entityType = entityType;
         this.entityId = entityId;
-        this.reason = reason;
+        this.reason = normalizeReason(reason);
         this.occurredAt = occurredAt != null ? occurredAt : Instant.now();
+    }
+
+    private static String normalizeReason(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "Không nêu lý do";
+        }
+        String trimmed = raw.trim();
+        return trimmed.length() <= MAX_REASON_LENGTH ? trimmed : trimmed.substring(0, MAX_REASON_LENGTH);
     }
 
     @PrePersist

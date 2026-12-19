@@ -62,7 +62,7 @@
 | `/api/v1/admin/accounts/{id}/enable` | `POST` | Account `ACTIVE` + `ROLE_ADMIN` | Kích hoạt lại tài khoản |
 
 > [!NOTE]
-> Các endpoint nghiệp vụ của `identity` (như quản lý `Person`, quản trị `Admin`, duyệt xác minh) yêu cầu tài khoản người thao tác phải ở trạng thái `ACTIVE` cùng vai trò tương ứng (được bảo vệ thông qua cấu hình Spring Security `hasActiveRole(...)` và `CurrentAccount`).
+> Các endpoint nghiệp vụ của `identity` (như quản lý `Person`, quản trị `Admin`, duyệt xác minh) yêu cầu tài khoản người thao tác phải ở trạng thái `ACTIVE` cùng vai trò tương ứng, được kiểm tra trực tiếp tại tầng service thông qua `CurrentAccount`.
 
 ### 1.3. Cấu trúc Token & Quản lý phiên
 - **Access JWT:**
@@ -78,10 +78,11 @@
 - **Refresh Token & Cookie Policy:**
   - Token ngẫu nhiên an toàn 32 bytes CSPRNG mã hóa Base64 URL không padding.
   - Lưu trữ trong cơ sở dữ liệu dưới dạng băm nhị phân SHA-256 (`BINARY(32)`).
-  - Được trả về trong body đồng thời thiết lập qua header `Set-Cookie`:
+  - Được thiết lập **chỉ qua header `Set-Cookie` (`HttpOnly`)**, không trả về trong JSON body để bảo vệ trước XSS:
     ```http
-    Set-Cookie: refresh_token=<secret_base64url_token>; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax
+    Set-Cookie: refresh_token=<secret_base64url_token>; Path=/api/v1/auth; Max-Age=604800; HttpOnly; SameSite=Lax
     ```
+    *(Cờ `Secure` cấu hình qua `bluemoon.auth.refresh-cookie-secure` / biến môi trường `AUTH_REFRESH_COOKIE_SECURE`, mặc định `false` cho môi trường HTTP cục bộ và đặt `true` khi triển khai HTTPS; `Path` cấu hình qua `bluemoon.auth.refresh-cookie-path`, mặc định `/api/v1/auth`).*
   - Thời hạn tuyệt đối cố định 7 ngày kể từ thời điểm đăng nhập ban đầu của `family_id`.
 
 ---
@@ -110,7 +111,6 @@ Xác thực tài khoản bằng tên đăng nhập và mật khẩu. Nếu đăn
   {
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
     "expiresIn": 900,
-    "refreshToken": "4x_Tz8A1Vb-q_v09r2k8W6L7_g1M9Z8xQ...",
     "user": {
       "username": "admin",
       "status": "ACTIVE",
@@ -124,7 +124,7 @@ Xác thực tài khoản bằng tên đăng nhập và mật khẩu. Nếu đăn
     }
   }
   ```
-- **Set-Cookie Header:** `refresh_token=<token>; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800`
+- **Set-Cookie Header:** `refresh_token=<token>; HttpOnly; SameSite=Lax; Path=/api/v1/auth; Max-Age=604800` (kèm `Secure` khi bật `AUTH_REFRESH_COOKIE_SECURE=true`)
 - **Quy tắc nghiệp vụ & Lỗi:**
   - `400 Bad Request`: Thiếu `username` hoặc `password`.
   - `401 Unauthorized`: Sai username hoặc mật khẩu (`BadCredentialsException`). Mỗi lần nhập sai tăng `failed_login_count` thêm 1. Khi đạt 5 lần sai liên tiếp, tài khoản bị tạm khóa 15 phút (`locked_until = now + 15m`).
@@ -185,7 +185,6 @@ Cấp Access JWT mới bằng Refresh Token hợp lệ. Hỗ trợ nhận token 
   {
     "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
     "expiresIn": 900,
-    "refreshToken": "new_refreshed_secret_token...",
     "user": {
       "username": "resident_lan",
       "status": "ACTIVE",
@@ -199,6 +198,7 @@ Cấp Access JWT mới bằng Refresh Token hợp lệ. Hỗ trợ nhận token 
     }
   }
   ```
+- **Set-Cookie Header:** xoay vòng cookie `refresh_token` với `Path=/api/v1/auth` và `Max-Age` còn lại theo hạn tuyệt đối 7 ngày.
 - **Chính sách xoay vòng & Reuse Detection:**
   - Token cũ được đánh dấu đã sử dụng (`used_at = now`).
   - Sinh token mới trong cùng `family_id` với hạn tuyệt đối giữ nguyên theo token gốc ban đầu (`expires_at`).
@@ -537,13 +537,13 @@ Hồ sơ `Person` là nguồn sự thật duy nhất về thông tin con ngườ
   | Trường | Kiểu | Bắt buộc | Ràng buộc |
   |---|---|---|---|
   | `fullName` | String | Có | `@NotBlank`, tối đa 200 ký tự |
-  | `dateOfBirth` | LocalDate | Không | Định dạng `YYYY-MM-DD` |
+  | `dateOfBirth` | LocalDate | Không | Định dạng `YYYY-MM-DD`, không ở tương lai theo `Asia/Ho_Chi_Minh` |
   | `gender` | Enum | Không | Giá trị: `MALE`, `FEMALE`, `OTHER`, `UNSPECIFIED` |
   | `identityNumber` | String | Không | Tối đa 32 ký tự, duy nhất trong hệ thống nếu có |
   | `phoneNumber` | String | Không | Tối đa 32 ký tự |
   | `email` | String | Không | `@Email`, tối đa 254 ký tự |
 
-- **Response (`201 Created` - `PersonResponse`):**
+- **Response (`201 Created` - `PersonResponse`, kèm header `Location: /api/v1/persons/{id}`):**
   ```json
   {
     "id": 16,
@@ -559,6 +559,7 @@ Hồ sơ `Person` là nguồn sự thật duy nhất về thông tin con ngườ
   ```
 - **Lỗi:**
   - `400 Bad Request`: `VALIDATION_FAILED` — Họ tên rỗng hoặc email sai định dạng.
+  - `422 Unprocessable Entity`: `INVALID_DATE_OF_BIRTH` — Ngày sinh ở tương lai so với ngày hiện tại tại `Asia/Ho_Chi_Minh`.
   - `409 Conflict`: `IDENTITY_NUMBER_EXISTS` — Số định danh (CCCD/CMND) đã tồn tại trên hồ sơ người khác.
 
 ---
@@ -583,7 +584,7 @@ Cập nhật thông tin hồ sơ `Person`. Sử dụng cơ chế khóa lạc qua
   | Trường | Kiểu | Bắt buộc | Ràng buộc |
   |---|---|---|---|
   | `fullName` | String | Có | `@NotBlank`, tối đa 200 ký tự |
-  | `dateOfBirth` | LocalDate | Không | Định dạng `YYYY-MM-DD` |
+  | `dateOfBirth` | LocalDate | Không | Định dạng `YYYY-MM-DD`, không ở tương lai theo `Asia/Ho_Chi_Minh` |
   | `gender` | Enum | Không | `MALE`, `FEMALE`, `OTHER`, `UNSPECIFIED` |
   | `identityNumber` | String | Không | Tối đa 32 ký tự, duy nhất trong hệ thống nếu có |
   | `phoneNumber` | String | Không | Tối đa 32 ký tự |
@@ -696,9 +697,15 @@ Chỉ dành riêng cho quản trị viên (`ROLE_ADMIN` với tài khoản `ACTI
 ### 5.3. Vô hiệu hóa tài khoản (`POST /api/v1/admin/accounts/{id}/disable`)
 Chuyển trạng thái tài khoản thành `DISABLED`. Tài khoản bị vô hiệu hóa sẽ lập tức bị chặn mọi request tiếp theo và không thể đăng nhập.
 
-- **Method / Path:** `POST /api/v1/admin/accounts/{id}/disable?reason=Vi+pham+quy+dinh`
+- **Method / Path:** `POST /api/v1/admin/accounts/{id}/disable`
 - **Quyền:** Account `ACTIVE` có `ROLE_ADMIN`
-- **Query Parameter:** `reason` (tùy chọn, chuỗi mô tả lý do).
+- **Request Body (`DisableAccountRequest` — khuyến nghị, tùy chọn):**
+  ```json
+  {
+    "reason": "Vi phạm quy định chung cư"
+  }
+  ```
+- **Query Parameter (tương thích ngược, tùy chọn):** `reason` (dùng khi không truyền body; ưu tiên `body.reason`).
 - **Response (`200 OK` - `UserProfileResponse`):** `status = DISABLED`.
 - **Ràng buộc:** Không được tự vô hiệu hóa tài khoản của chính mình (`SELF_MODIFICATION_BLOCKED` - `422`). Tăng `credentials_version` và thu hồi toàn bộ refresh token (`revoke_reason = 'ACCOUNT_DISABLED'`).
 
@@ -778,7 +785,7 @@ public interface AccountDirectory {
 - `VerificationSubmittedEvent(long requestId, long accountId, String claimedFullName)`
 - `VerificationApprovedEvent(long requestId, long accountId)`
 
-Được phát qua `ApplicationEventPublisher` trong `VerificationService` để các module tầng trên (như `notification`) lắng nghe sau commit (`AFTER_COMMIT`).
+Được phát qua `ApplicationEventPublisher` trong `RegistrationService` và `VerificationService` để các module tầng trên (như `notification`) lắng nghe sau commit (`AFTER_COMMIT`).
 
 ---
 

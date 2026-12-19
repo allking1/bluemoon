@@ -1,5 +1,6 @@
 package com.project.bluemoon.identity.service;
 
+import com.project.bluemoon.identity.api.VerificationSubmittedEvent;
 import com.project.bluemoon.identity.dto.request.RegisterRequest;
 import com.project.bluemoon.identity.dto.response.AuthUserResponse;
 import com.project.bluemoon.identity.entity.AccountStatus;
@@ -17,9 +18,13 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -28,6 +33,8 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class RegistrationServiceTest {
+
+    private static final Instant FIXED_NOW = Instant.parse("2026-12-19T05:00:00Z");
 
     @Mock
     private UserAccountRepository accountRepository;
@@ -44,6 +51,9 @@ class RegistrationServiceTest {
     @Mock
     private AuthService authService;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private RegistrationService registrationService;
 
     @BeforeEach
@@ -53,12 +63,14 @@ class RegistrationServiceTest {
                 verificationRequestRepository,
                 auditLogRepository,
                 passwordEncoder,
-                authService
+                authService,
+                eventPublisher,
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
         );
     }
 
     @Test
-    @DisplayName("Đăng ký tài khoản mới: tạo account PENDING_VERIFICATION và đơn xác minh PENDING")
+    @DisplayName("Đăng ký tài khoản mới: tạo account PENDING_VERIFICATION, đơn xác minh PENDING và phát VerificationSubmittedEvent")
     void testRegister_Success() {
         RegisterRequest request = new RegisterRequest("newuser", "plainpassword", "Nguyễn Văn A", "A-1201");
 
@@ -68,6 +80,10 @@ class RegistrationServiceTest {
         UserAccount savedAccount = new UserAccount("newuser", "encoded-pass", AccountStatus.PENDING_VERIFICATION);
         savedAccount.setId(10L);
         when(accountRepository.saveAndFlush(any(UserAccount.class))).thenReturn(savedAccount);
+
+        AccountVerificationRequest savedReq = new AccountVerificationRequest(savedAccount, "Nguyễn Văn A", "A-1201");
+        savedReq.setId(55L);
+        when(verificationRequestRepository.saveAndFlush(any(AccountVerificationRequest.class))).thenReturn(savedReq);
 
         AuthUserResponse mockResponse = new AuthUserResponse(
                 "newuser", AccountStatus.PENDING_VERIFICATION, Collections.emptySet(), null);
@@ -84,13 +100,20 @@ class RegistrationServiceTest {
         assertEquals("newuser", accountCaptor.getValue().getUsername());
         assertEquals("encoded-pass", accountCaptor.getValue().getPassword());
         assertEquals(AccountStatus.PENDING_VERIFICATION, accountCaptor.getValue().getStatus());
+        assertEquals(FIXED_NOW, accountCaptor.getValue().getCreatedAt());
 
         ArgumentCaptor<AccountVerificationRequest> reqCaptor = ArgumentCaptor.forClass(AccountVerificationRequest.class);
-        verify(verificationRequestRepository).save(reqCaptor.capture());
+        verify(verificationRequestRepository).saveAndFlush(reqCaptor.capture());
         assertEquals("Nguyễn Văn A", reqCaptor.getValue().getClaimedFullName());
         assertEquals("A-1201", reqCaptor.getValue().getClaimedUnitCode());
 
         verify(auditLogRepository).save(any(AuditLog.class));
+
+        ArgumentCaptor<VerificationSubmittedEvent> eventCaptor = ArgumentCaptor.forClass(VerificationSubmittedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertEquals(55L, eventCaptor.getValue().requestId());
+        assertEquals(10L, eventCaptor.getValue().accountId());
+        assertEquals("Nguyễn Văn A", eventCaptor.getValue().claimedFullName());
     }
 
     @Test
@@ -101,6 +124,7 @@ class RegistrationServiceTest {
 
         assertThrows(ConflictException.class, () -> registrationService.register(request));
         verify(accountRepository, never()).save(any(UserAccount.class));
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test

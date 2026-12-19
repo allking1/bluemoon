@@ -82,7 +82,11 @@ public class UserAccount {
     }
 
     public void addRole(AppRole role, UserAccount assignedBy) {
-        UserRole userRole = new UserRole(this, role, assignedBy, Instant.now());
+        addRole(role, assignedBy, Instant.now());
+    }
+
+    public void addRole(AppRole role, UserAccount assignedBy, Instant assignedAt) {
+        UserRole userRole = new UserRole(this, role, assignedBy, assignedAt != null ? assignedAt : Instant.now());
         this.userRoles.add(userRole);
     }
 
