@@ -3,7 +3,7 @@
 **Trạng thái:** Draft / In Progress (V1 stateless — chưa lưu lịch sử hội thoại vào DB).
 
 **Phạm vi chức năng:**
-- **BM-022 (Story — Giai đoạn 1 Backend):** Cung cấp endpoint hỏi đáp quy tắc nghiệp vụ chung cư BlueMoon và giải đáp tham khảo kiến thức phổ thông về Luật Nhà ở, Luật Đất đai, Luật Cư trú, Quy chế quản lý nhà chung cư Việt Nam. Backend nạp tài liệu quy tắc Markdown nội bộ (`src/main/resources/chatbot/business-rules.md`) cùng chỉ dẫn 2 tầng làm `system_instruction`, kết hợp ngữ cảnh hội thoại ngắn và câu hỏi của người dùng rồi gọi **Gemini API** (tương thích gói **Free Tier**). AI có thể đưa thông tin chưa chính xác hoặc chưa cập nhật mới nhất nên giao diện luôn hiển thị lưu ý để người dùng kiểm chứng lại.
+- **BM-022 (Story — Giai đoạn 1 Backend):** Cung cấp endpoint hỏi đáp ngắn gọn (mặc định dưới 100 từ, cho phép linh hoạt thêm 20–30% để đảm bảo chất lượng hoặc mở rộng khi người dùng yêu cầu chi tiết) chỉ trong 2 phạm vi: quy tắc nghiệp vụ chung cư BlueMoon và pháp luật Việt Nam liên quan đến đất đai, chung cư, nhà ở (Luật Nhà ở, Luật Đất đai, Luật Kinh doanh BĐS, Luật Cư trú, Quy chế quản lý sử dụng nhà chung cư). Backend nạp chỉ dẫn hệ thống tiếng Anh cùng tài liệu quy tắc Markdown nội bộ (`src/main/resources/chatbot/business-rules.md`) làm `system_instruction`, mặc định trả lời tiếng Việt (trả lời tiếng Anh nếu người dùng hỏi tiếng Anh), đi thẳng vào vấn đề không trích mã nghiệp vụ máy móc, rồi gọi **Gemini API** (tương thích gói **Free Tier**). AI có thể đưa thông tin chưa chính xác hoặc chưa cập nhật mới nhất nên giao diện và câu trả lời pháp luật luôn kèm lưu ý để người dùng kiểm chứng lại.
 - **Không đổi schema DB:** V1 không tạo bảng hay Flyway migration mới (lịch sử ngắn do client giữ trong phiên và gửi kèm tối đa 6 tin nhắn gần nhất).
 - **Bảo mật & Dữ liệu cá nhân:**
   - `GEMINI_API_KEY` chỉ lưu phía server qua biến môi trường, truyền qua HTTP header `x-goog-api-key` (không đưa lên URL, không ghi log, không trả về client).
@@ -109,7 +109,7 @@ Cấu hình nằm dưới `bluemoon.chatbot.*` trong `src/main/resources/applica
 | Biến môi trường | Thuộc tính YAML | Mặc định | Ghi chú |
 |---|---|---|---|
 | `GEMINI_API_KEY` | `bluemoon.chatbot.api-key` | *(rỗng — không có giá trị bí mật mặc định)* | Bắt buộc khi gọi thật; lấy từ Google AI Studio. **Không commit lên Git.** |
-| `GEMINI_MODEL` | `bluemoon.chatbot.model` | `gemini-3-flash-preview` | Model Gemini 3 khuyến nghị cho Free Tier (hoặc đổi sang `gemini-3.1-flash-lite-preview`, `gemini-flash-latest`). |
+| `GEMINI_MODEL` | `bluemoon.chatbot.model` | `gemini-3-flash-preview` | Model Gemini 3 khuyến nghị cho Free Tier (hoặc đổi sang `gemini-3.1-flash-lite`, `gemini-flash-latest`). |
 | `GEMINI_BASE_URL` | `bluemoon.chatbot.base-url` | `https://generativelanguage.googleapis.com` | Base URL của Gemini REST API. |
 | `GEMINI_TIMEOUT_SECONDS` | `bluemoon.chatbot.timeout-seconds` | `60` | Thời gian chờ tối đa mỗi lần gọi HTTP sang Gemini. |
 | `GEMINI_MAX_OUTPUT_TOKENS` | `bluemoon.chatbot.max-output-tokens` | `2048` | Giới hạn token đầu ra (đủ cho câu trả lời chi tiết tiếng Việt). |

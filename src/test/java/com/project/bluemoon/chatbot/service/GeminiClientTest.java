@@ -129,4 +129,17 @@ class GeminiClientTest {
 
         assertEquals(ChatbotErrors.CHAT_EMPTY_RESPONSE, ex.getCode());
     }
+
+    @Test
+    void parsesValidJsonResponseEvenWhenContentTypeIsOctetStream() {
+        server.expect(requestTo("https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent"))
+                .andRespond(withSuccess(
+                        "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Chủ sở hữu chịu phí.\"}]}}]}",
+                        MediaType.APPLICATION_OCTET_STREAM));
+
+        String answer = client.generateAnswer("RULES", List.of(), "Ai chịu phí?");
+
+        assertEquals("Chủ sở hữu chịu phí.", answer);
+        server.verify();
+    }
 }
