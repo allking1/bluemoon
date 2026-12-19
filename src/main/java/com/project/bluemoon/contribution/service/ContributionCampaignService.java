@@ -17,6 +17,7 @@ import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import com.project.bluemoon.shared.time.TimeConstants;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import org.slf4j.Logger;
@@ -109,9 +110,13 @@ public class ContributionCampaignService {
 
     @Transactional(readOnly = true)
     public ContributionCampaignResponse get(long campaignId) {
-        currentAccount.requireActiveManagerOrAccountant();
+        CurrentAccount.ActiveAccount actor = requireCampaignReader();
+        boolean staff = isCampaignStaff(actor);
         ContributionCampaign campaign = campaigns.findById(campaignId)
                 .orElseThrow(() -> notFound(campaignId));
+        if (!staff && campaign.getStatus() == ContributionCampaignStatus.DRAFT) {
+            throw notFound(campaignId);
+        }
         return toResponse(campaign);
     }
 
@@ -123,8 +128,12 @@ public class ContributionCampaignService {
             LocalDate effectiveOn,
             int page,
             int size) {
-        currentAccount.requireActiveManagerOrAccountant();
+        CurrentAccount.ActiveAccount actor = requireCampaignReader();
+        boolean staff = isCampaignStaff(actor);
         validatePageBounds(page, size);
+        if (!staff && status == ContributionCampaignStatus.DRAFT) {
+            return new PageResponse<>(List.of(), page, size, 0L, 0);
+        }
 
         String codePattern = toContainsLikePattern(normalizeNullableText(campaignCode));
         String namePattern = toContainsLikePattern(normalizeNullableText(campaignName));
@@ -132,6 +141,7 @@ public class ContributionCampaignService {
                 codePattern,
                 namePattern,
                 status,
+                staff,
                 effectiveOn,
                 PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id")));
         return PageResponse.from(result, this::toResponse);
@@ -265,6 +275,14 @@ public class ContributionCampaignService {
                 .replace("%", "\\%")
                 .replace("_", "\\_");
         return "%" + escaped + "%";
+    }
+
+    private CurrentAccount.ActiveAccount requireCampaignReader() {
+        return currentAccount.requireActiveAccount("MANAGER", "ACCOUNTANT", "USER");
+    }
+
+    private static boolean isCampaignStaff(CurrentAccount.ActiveAccount actor) {
+        return actor.hasRole("MANAGER") || actor.hasRole("ACCOUNTANT");
     }
 
     private static ResourceNotFoundException notFound(long campaignId) {

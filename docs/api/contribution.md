@@ -8,7 +8,7 @@ Module Contribution quản lý các đợt đóng góp tự nguyện (BM-015) v�
 - **Ngày hiệu lực:** `LocalDate` (`YYYY-MM-DD`), khoảng nửa mở **`[startsOn, endsOn)`** (`endsOn = null` là chưa đặt ngày kết thúc). Ngày `startsOn` nằm trong khoảng hiệu lực; `endsOn` (nếu có) là ngày đầu tiên đợt không còn hiệu lực (`endsOn > startsOn`). "Hôm nay" tính theo múi giờ **`Asia/Ho_Chi_Minh`**.
 - **Thời điểm ghi nhận:** UTC ISO-8601 (`Instant`, ví dụ `2026-11-30T08:00:00Z`).
 - **Phân trang:** sử dụng `PageResponse<T>` dùng chung (`items`, `page`, `size`, `totalElements`, `totalPages`), mặc định `page = 0`, `size = 20`, giới hạn `page >= 0` và `1 <= size <= 100`.
-- **Phân quyền HTTP:** Toàn bộ endpoint yêu cầu `Authorization: Bearer <access-token>` của tài khoản ở trạng thái `ACTIVE`. Thao tác ghi (`POST`, `PUT`) yêu cầu role `MANAGER`; thao tác đọc (`GET`) cho phép role `MANAGER` hoặc `ACCOUNTANT`. Tài khoản chưa đăng nhập trả `401`; thiếu quyền (`ADMIN`, `USER`, role khác) hoặc tài khoản chưa `ACTIVE` trả `403`.
+- **Phân quyền HTTP:** Toàn bộ endpoint yêu cầu `Authorization: Bearer <access-token>` của tài khoản ở trạng thái `ACTIVE`. Thao tác ghi (`POST`, `PUT`) yêu cầu role `MANAGER`; thao tác đọc (`GET`) cho phép `MANAGER`, `ACCOUNTANT` (thấy tất cả trạng thái `DRAFT`, `OPEN`, `CLOSED`) và `USER` (chỉ thấy các đợt `OPEN` và `CLOSED`, ẩn hoàn toàn `DRAFT`). Tài khoản chưa đăng nhập trả `401`; thiếu quyền (`ADMIN`, role khác, hoặc `USER`/`ACCOUNTANT` gọi API ghi) hoặc tài khoản chưa `ACTIVE` trả `403`.
 
 ---
 
@@ -43,8 +43,8 @@ Frontend nên đọc `const errorKey = err.errorCode ?? err.code;`.
 |---|---|---|---|
 | `/api/v1/contribution-campaigns` | `POST` | Account `ACTIVE` + `ROLE_MANAGER` | Tạo mới đợt đóng góp ở trạng thái `DRAFT` |
 | `/api/v1/contribution-campaigns/{campaignId}` | `PUT` | Account `ACTIVE` + `ROLE_MANAGER` | Cập nhật thông tin đợt khi đang `DRAFT` |
-| `/api/v1/contribution-campaigns` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`) | Tìm kiếm/lọc danh sách đợt có phân trang |
-| `/api/v1/contribution-campaigns/{campaignId}` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`) | Xem chi tiết đợt đóng góp |
+| `/api/v1/contribution-campaigns` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER`, `ROLE_ACCOUNTANT` hoặc `ROLE_USER`) | Tìm kiếm/lọc danh sách đợt có phân trang (`USER` chỉ thấy `OPEN` và `CLOSED`, ẩn `DRAFT`) |
+| `/api/v1/contribution-campaigns/{campaignId}` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER`, `ROLE_ACCOUNTANT` hoặc `ROLE_USER`) | Xem chi tiết đợt đóng góp (`USER` chỉ thấy `OPEN` và `CLOSED`; đợt `DRAFT` trả `404`) |
 | `/api/v1/contribution-campaigns/{campaignId}/open` | `POST` | Account `ACTIVE` + `ROLE_MANAGER` | Mở đợt (`DRAFT → OPEN`) |
 | `/api/v1/contribution-campaigns/{campaignId}/close` | `POST` | Account `ACTIVE` + `ROLE_MANAGER` | Đóng đợt (`OPEN → CLOSED`) |
 
@@ -156,7 +156,10 @@ Chỉ cho phép sửa khi đợt ở trạng thái `DRAFT`, sử dụng Optimist
 ### 3. Xem danh sách đợt đóng góp có phân trang (`GET /api/v1/contribution-campaigns`)
 
 - **Method / Path:** `GET /api/v1/contribution-campaigns?campaignCode=&campaignName=&status=&effectiveOn=&page=0&size=20`
-- **Quyền:** Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`)
+- **Quyền:** Account `ACTIVE` + (`ROLE_MANAGER`, `ROLE_ACCOUNTANT` hoặc `ROLE_USER`).
+  - `MANAGER` / `ACCOUNTANT` (kể cả tài khoản kiêm `USER`): xem đủ `DRAFT`, `OPEN`, `CLOSED`.
+  - Tài khoản chỉ có `USER`: hệ thống tự động chỉ trả các đợt `OPEN` và `CLOSED` (ẩn hoàn toàn `DRAFT`; nếu lọc `status=DRAFT` trả `200 OK` với danh sách rỗng).
+  - `ADMIN` (không kèm `MANAGER`/`ACCOUNTANT`/`USER`): trả `403`.
 - **Query Parameters:**
 
 | Tham số | Kiểu | Bắt buộc | Mặc định | Mô tả |
@@ -180,7 +183,8 @@ Chỉ cho phép sửa khi đợt ở trạng thái `DRAFT`, sử dụng Optimist
 ### 4. Xem chi tiết đợt đóng góp (`GET /api/v1/contribution-campaigns/{campaignId}`)
 
 - **Method / Path:** `GET /api/v1/contribution-campaigns/{campaignId}`
-- **Quyền:** Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`)
+- **Quyền:** Account `ACTIVE` + (`ROLE_MANAGER`, `ROLE_ACCOUNTANT` hoặc `ROLE_USER`).
+  - Tài khoản chỉ có `USER`: chỉ xem được đợt đang `OPEN` hoặc `CLOSED`; gọi tới đợt `DRAFT` trả `404 NOT_FOUND` để không lộ sự tồn tại của bản nháp.
 - **Response `200 OK`:** `ContributionCampaignResponse`.
 - **Lỗi:** `400 TYPE_MISMATCH`, `401` / `403`, `404 NOT_FOUND`.
 

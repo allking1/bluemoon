@@ -31,6 +31,7 @@ public interface ContributionCampaignRepository extends JpaRepository<Contributi
             where (:codePattern is null or lower(c.code) like :codePattern escape '\\')
               and (:namePattern is null or lower(c.name) like :namePattern escape '\\')
               and (:status is null or c.status = :status)
+              and (:includeDraft = true or c.status <> com.project.bluemoon.contribution.entity.ContributionCampaignStatus.DRAFT)
               and (:effectiveOn is null
                    or (c.startsOn <= :effectiveOn
                        and (c.endsOn is null or c.endsOn > :effectiveOn)))
@@ -39,6 +40,7 @@ public interface ContributionCampaignRepository extends JpaRepository<Contributi
             @Param("codePattern") String codePattern,
             @Param("namePattern") String namePattern,
             @Param("status") ContributionCampaignStatus status,
+            @Param("includeDraft") boolean includeDraft,
             @Param("effectiveOn") LocalDate effectiveOn,
             Pageable pageable);
 }
