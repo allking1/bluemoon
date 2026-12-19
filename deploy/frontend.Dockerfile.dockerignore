@@ -1,0 +1,10 @@
+# Context là gốc repo; frontend chỉ cần mã nguồn frontend và cấu hình nginx của nó.
+*
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/tsconfig*.json
+!frontend/vite.config.ts
+!frontend/public/
+!frontend/src/
+!deploy/nginx/frontend.conf

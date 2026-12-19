@@ -1,0 +1,6 @@
+# Context là gốc repo; backend chỉ cần .mvn, mvnw, pom.xml và src.
+*
+!.mvn/
+!mvnw
+!pom.xml
+!src/

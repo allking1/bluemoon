@@ -1,0 +1,94 @@
+# Nginx công khai (chỉ HTTP). Image nginx thay ${WEB_HOST}, ${API_HOST} khi khởi động;
+# biến nginx như $host không bị đụng vì không có biến môi trường trùng tên.
+
+# DNS nội bộ của Docker. Phân giải tên container theo từng request, nên backend/frontend
+# khởi động lại (đổi IP) hoặc chưa sẵn sàng lúc nginx lên cũng không làm nginx chết.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+server_tokens off;
+client_max_body_size 2m;
+gzip on;
+gzip_types text/css application/javascript application/json image/svg+xml;
+
+# Host lạ hoặc truy cập bằng IP: đóng kết nối, không lộ ứng dụng.
+server {
+    listen 80 default_server;
+    server_name _;
+    return 444;
+}
+
+# Giao diện web. /api/ đi thẳng sang backend để web gọi cùng origin:
+# không cần CORS và cookie refresh (HttpOnly, SameSite=Lax) vẫn hoạt động.
+server {
+    listen 80;
+    server_name ${WEB_HOST};
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
+    add_header X-Frame-Options DENY always;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+
+    location /api/ {
+        set $backend http://backend:8080;
+        proxy_pass $backend;
+        # Chatbot gọi Gemini, timeout phía backend tới 60 giây.
+        proxy_read_timeout 90s;
+    }
+
+    location / {
+        set $frontend http://frontend:80;
+        proxy_pass $frontend;
+    }
+}
+
+# API cho client khác (Postman, tích hợp BM-019, Swagger nếu bật SWAGGER_ENABLED).
+# Trình duyệt mở web không gọi host này: backend chưa cấu hình CORS.
+server {
+    listen 80;
+    server_name ${API_HOST};
+
+    add_header X-Content-Type-Options nosniff always;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $http_host;
+
+    location /api/ {
+        set $backend http://backend:8080;
+        proxy_pass $backend;
+        proxy_read_timeout 90s;
+    }
+
+    # Swagger chỉ mở khi SWAGGER_ENABLED=true (giá trị được điền lúc nginx khởi động).
+    location /swagger-ui {
+        set $swagger "${SWAGGER_ENABLED}";
+        if ($swagger != "true") {
+            return 404;
+        }
+        set $backend http://backend:8080;
+        proxy_pass $backend;
+    }
+
+    location /v3/api-docs {
+        set $swagger "${SWAGGER_ENABLED}";
+        if ($swagger != "true") {
+            return 404;
+        }
+        set $backend http://backend:8080;
+        proxy_pass $backend;
+    }
+
+    # Đường dẫn khác: 404 ngay tại nginx (backend hiện trả 500 cho đường dẫn không tồn tại).
+    location / {
+        return 404;
+    }
+}
