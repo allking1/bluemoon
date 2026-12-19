@@ -73,6 +73,12 @@ public class ResidencyReadService {
                 .findFirst();
     }
 
+    public Set<Long> findActiveUnitIdsByResidentPersonId(long personId, LocalDate effectiveOn) {
+        requireEffectiveOn(effectiveOn);
+        return Set.copyOf(occupancies.findDistinctActiveUnitIdsByResidentPersonId(
+                personId, HouseholdStatus.ACTIVE, effectiveOn));
+    }
+
     private static void requireEffectiveOn(LocalDate effectiveOn) {
         if (effectiveOn == null) {
             throw new IllegalArgumentException("effectiveOn must not be null");

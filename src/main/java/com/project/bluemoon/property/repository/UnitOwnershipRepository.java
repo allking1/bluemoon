@@ -60,5 +60,13 @@ public interface UnitOwnershipRepository extends JpaRepository<UnitOwnershipEnti
             @Param("unitIds") Collection<Long> unitIds,
             @Param("date") LocalDate date);
 
-  
+    @Query("""
+            select distinct o.unitId from UnitOwnershipEntity o
+            where o.ownerPersonId = :personId
+              and o.validFrom <= :date
+              and (o.validTo is null or o.validTo > :date)
+            """)
+    List<Long> findEffectiveUnitIdsByOwnerPersonIdOnDate(
+            @Param("personId") Long personId,
+            @Param("date") LocalDate date);
 }

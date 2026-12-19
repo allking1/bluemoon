@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 import { cancelInvoice, deleteInvoice, exportInvoiceExcel, getInvoice, issueInvoice, searchInvoices, type Invoice } from '../../api/billing'
+import { ensureInvoicePaymentRequest, getInvoicePaymentRequest, type PaymentRequest } from '../../api/collection'
 import { useIsAccountant } from '../../auth/useRoles'
 import { Alert } from '../../components/Alert'
 import { FormDialog } from '../../components/Dialog'
 import { TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { QueryContent } from '../../components/QueryStates'
+import { errorMessage } from '../../lib/errors'
 import { formatArea, formatDate, formatDateTime, formatDecimal, formatMonth } from '../../lib/format'
 import { formatUnitPrice, formatVnd } from '../../lib/money'
 import { usePageTitle } from '../../lib/usePageTitle'
@@ -15,6 +17,7 @@ import { useDownload } from '../../lib/useDownload'
 import { useQuery } from '../../lib/useQuery'
 import { first, maxLength, required } from '../../lib/validation'
 import { NotFoundContent } from '../NotFoundPage'
+import { PaymentRequestQrDialog } from '../payments/PaymentRequestQrDialog'
 import { RecordPaymentDialog } from '../payments/RecordPaymentDialog'
 import { InvoiceFormDialog } from './InvoiceFormDialog'
 import { InvoiceStatusBadges } from './InvoicesPage'
@@ -36,9 +39,27 @@ function InvoiceDetail({ id, view }: { id: number; view: View }) {
   const navigate = useNavigate()
   const canWrite = useIsAccountant() && view === 'staff'
   const [dialog, setDialog] = useState<DialogKind | null>(null)
+  const [activeQr, setActiveQr] = useState<PaymentRequest | null>(null)
+  const [qrBusy, setQrBusy] = useState(false)
+  const [qrError, setQrError] = useState<string | null>(null)
   const invoice = useQuery(() => getInvoice(id), [id])
+  const qrRequest = useQuery(() => getInvoicePaymentRequest(id).catch(() => null), [id])
   const exporter = useDownload()
   const listPath = view === 'staff' ? '/invoices' : '/my-invoices'
+
+  async function openQr() {
+    setQrBusy(true)
+    setQrError(null)
+    try {
+      const req = await ensureInvoicePaymentRequest(id)
+      setActiveQr(req)
+      qrRequest.reload()
+    } catch (err) {
+      setQrError(errorMessage(err))
+    } finally {
+      setQrBusy(false)
+    }
+  }
 
   return (
     <QueryContent query={invoice}>
@@ -68,6 +89,16 @@ function InvoiceDetail({ id, view }: { id: number; view: View }) {
                   >
                     {exporter.busy ? t('invoices.exporting') : t('invoices.exportExcel')}
                   </button>
+                  {view === 'resident' && data.status === 'ISSUED' && data.remainingAmount > 0 && (
+                    <button type="button" className="bm-btn bm-btn--primary" disabled={qrBusy} onClick={openQr}>
+                      {t('paymentRequests.payNow')}
+                    </button>
+                  )}
+                  {view === 'staff' && data.status === 'ISSUED' && data.remainingAmount > 0 && (
+                    <button type="button" className="bm-btn bm-btn--secondary" disabled={qrBusy} onClick={openQr}>
+                      {t('paymentRequests.viewQr')}
+                    </button>
+                  )}
                   {canWrite && (
                     <>
                       {data.status === 'DRAFT' && (
@@ -104,6 +135,23 @@ function InvoiceDetail({ id, view }: { id: number; view: View }) {
               }
             />
             {exporter.error && <Alert tone="danger">{exporter.error}</Alert>}
+            {qrError && <Alert tone="danger">{qrError}</Alert>}
+            {view === 'resident' && data.remainingAmount > 0 && qrRequest.data?.status === 'SUBMITTED' && (
+              <Alert tone="info">
+                {t('paymentRequests.residentSubmittedNotice', { code: qrRequest.data.referenceCode })}
+              </Alert>
+            )}
+            {view === 'resident' && data.remainingAmount > 0 && qrRequest.data?.status === 'REJECTED' && (
+              <Alert tone="warning">
+                {t('paymentRequests.rejectedRetryNotice', { reason: qrRequest.data.reviewReason ?? '—' })}
+              </Alert>
+            )}
+            {view === 'staff' && data.remainingAmount > 0 && qrRequest.data?.status === 'SUBMITTED' && (
+              <Alert tone="info">
+                {t('paymentRequests.staffSubmittedNotice', { code: qrRequest.data.referenceCode })}{' '}
+                <Link to="/payments?tab=qr">{t('paymentRequests.goToApprove')}</Link>
+              </Alert>
+            )}
             {data.status === 'CANCELLED' && (
               <Alert tone="info">
                 {t('invoices.cancelledNotice', { time: formatDateTime(data.cancelledAt), reason: data.cancellationReason ?? '—' })}
@@ -230,6 +278,17 @@ function InvoiceDetail({ id, view }: { id: number; view: View }) {
             {view === 'staff' && <RevisionsSection invoice={data} />}
 
             {dialog === 'edit' && <InvoiceFormDialog mode={{ kind: 'edit', invoice: data }} onClose={() => setDialog(null)} onSaved={() => invoice.reload()} />}
+            {activeQr && (
+              <PaymentRequestQrDialog
+                request={activeQr}
+                mode={view}
+                onClose={() => setActiveQr(null)}
+                onChanged={() => {
+                  qrRequest.reload()
+                  invoice.reload()
+                }}
+              />
+            )}
             {dialog === 'replace' && (
               <InvoiceFormDialog mode={{ kind: 'replace', invoice: data }} onClose={() => setDialog(null)} onSaved={(created) => navigate(`/invoices/${created.id}`)} />
             )}
@@ -238,7 +297,10 @@ function InvoiceDetail({ id, view }: { id: number; view: View }) {
                 title={t('invoices.issueTitle', { number: data.invoiceNumber })}
                 submitLabel={t('invoices.issue')}
                 onClose={() => setDialog(null)}
-                onDone={invoice.reload}
+                onDone={() => {
+                  invoice.reload()
+                  qrRequest.reload()
+                }}
                 onSubmit={async () => {
                   await issueInvoice(data.id)
                 }}

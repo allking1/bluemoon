@@ -15,6 +15,7 @@ import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
 import { NotFoundContent } from '../NotFoundPage'
 import { RecordPaymentDialog } from '../payments/RecordPaymentDialog'
+import { CampaignContributeQrDialog } from './CampaignContributeQrDialog'
 import { CampaignFormDialog } from './CampaignFormDialog'
 
 export function CampaignDetailPage({ view = 'staff' }: { view?: 'staff' | 'resident' }) {
@@ -36,7 +37,7 @@ function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }
   const backPath = isResidentView ? '/my-campaigns' : '/campaigns'
   const backLabelKey = isResidentView ? 'nav.myCampaigns' : 'nav.campaigns'
   const navigate = useNavigate()
-  const [dialog, setDialog] = useState<'edit' | 'open' | 'close' | 'record' | null>(null)
+  const [dialog, setDialog] = useState<'edit' | 'open' | 'close' | 'record' | 'contributeQr' | null>(null)
   const campaign = useQuery(() => getCampaign(id), [id])
   const reload = () => {
     campaignLookup.invalidate(id)
@@ -62,7 +63,13 @@ function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }
                 </span>
               }
               actions={
-                !isResidentView && (
+                isResidentView ? (
+                  data.status === 'OPEN' && !ended && (
+                    <button type="button" className="bm-btn bm-btn--primary" onClick={() => setDialog('contributeQr')}>
+                      {t('paymentRequests.contributeNow')}
+                    </button>
+                  )
+                ) : (
                   <>
                     {isManager && data.status === 'DRAFT' && (
                       <>
@@ -141,6 +148,9 @@ function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }
                 onClose={() => setDialog(null)}
                 onSaved={(payment) => navigate(`/payments/${payment.id}`)}
               />
+            )}
+            {dialog === 'contributeQr' && (
+              <CampaignContributeQrDialog campaign={data} onClose={() => setDialog(null)} />
             )}
           </div>
         )
