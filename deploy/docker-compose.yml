@@ -1,0 +1,88 @@
+# Bản production: một nginx duy nhất mở ra ngoài, định tuyến theo host và path.
+#   WEB_HOST (mặc định bluemoon.local)      /      -> frontend (bản build tĩnh)
+#                                           /api/  -> backend (web gọi cùng origin, không cần CORS)
+#   API_HOST (mặc định api.bluemoon.local)  /      -> backend (cho client khác, Swagger nếu bật)
+# db, backend, frontend không mở cổng ra máy chủ. Cách dùng: deploy/README.md.
+# Biến môi trường đọc từ deploy/.env (đã gitignore), mẫu ở deploy/.env.example.
+name: bluemoon
+
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: bluemoon
+      MYSQL_USER: bluemoon
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Thiếu DB_PASSWORD trong deploy/.env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Thiếu DB_ROOT_PASSWORD trong deploy/.env}
+      TZ: UTC
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    volumes:
+      - db-data:/var/lib/mysql
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_ROOT_PASSWORD mysqladmin ping -h 127.0.0.1 -uroot --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/backend.Dockerfile
+    image: bluemoon-backend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: "8080"
+      # Sau proxy: đọc X-Forwarded-* để URL tuyệt đối (Swagger, redirect) đúng host/https.
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/bluemoon?useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: bluemoon
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      SPRING_JPA_SHOW_SQL: "false"
+      JWT_SECRET: ${JWT_SECRET:?Thiếu JWT_SECRET trong deploy/.env}
+      JWT_ISSUER: bluemoon-backend
+      JWT_AUDIENCE: bluemoon-api
+      JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-15}
+      # Swagger tắt mặc định ở production; bật bằng SWAGGER_ENABLED=true (chỉ truy cập qua API_HOST).
+      SPRINGDOC_API_DOCS_ENABLED: ${SWAGGER_ENABLED:-false}
+      SPRINGDOC_SWAGGER_UI_ENABLED: ${SWAGGER_ENABLED:-false}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3-flash-preview}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75}
+    networks: [data, edge]
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: deploy/frontend.Dockerfile
+    image: bluemoon-frontend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    networks: [edge]
+
+  proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on: [backend, frontend]
+    environment:
+      WEB_HOST: ${WEB_HOST:-bluemoon.local}
+      API_HOST: ${API_HOST:-api.bluemoon.local}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+    volumes:
+      # Image nginx tự thay ${WEB_HOST}/${API_HOST} trong *.template rồi ghi vào conf.d khi khởi động.
+      - ./nginx/templates/http:/etc/nginx/templates:ro
+    ports:
+      - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80"
+    networks: [edge]
+
+volumes:
+  db-data:
+
+networks:
+  # edge: proxy <-> frontend/backend. data: backend <-> db; proxy và frontend không thấy db.
+  edge:
+  data:
+    internal: true
