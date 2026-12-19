@@ -9,6 +9,7 @@ import { ChatWidget } from '../components/ChatWidget'
 import { BellIcon, MoonIcon } from '../components/icons'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { LoadingRows } from '../components/QueryStates'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { onNotificationsChanged, onVerificationsChanged } from '../lib/events'
 import { initials } from '../lib/initials'
 import { useQuery } from '../lib/useQuery'
@@ -79,6 +80,7 @@ export function AppShell() {
             {initials(displayName)}
           </span>
           <span>{displayName}</span>
+          <ThemeToggle />
           <LanguageSwitcher />
           <button type="button" className="bm-btn bm-btn--link" onClick={() => void logout()}>
             {t('common.logout')}

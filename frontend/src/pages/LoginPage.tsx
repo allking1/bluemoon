@@ -6,6 +6,7 @@ import { Alert } from '../components/Alert'
 import type { PlainKey } from '../i18n/keys'
 import { AlertIcon, MoonIcon } from '../components/icons'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { loginErrorMessage } from '../lib/errors'
 import { usePageTitle } from '../lib/usePageTitle'
 
@@ -50,6 +51,7 @@ export function LoginPage() {
   return (
     <div className="bm-standalone">
       <div className="bm-standalone__top">
+        <ThemeToggle />
         <LanguageSwitcher />
       </div>
       <main className="bm-card bm-standalone__card">

@@ -7,6 +7,7 @@ import { StatusBadge } from '../components/Badge'
 import { TextField } from '../components/form'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { QueryContent } from '../components/QueryStates'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { errorMessage } from '../lib/errors'
 import { formatDateTime } from '../lib/format'
 import { usePageTitle } from '../lib/usePageTitle'
@@ -28,6 +29,7 @@ export function PendingVerificationPage() {
   return (
     <div className="bm-standalone">
       <div className="bm-standalone__top">
+        <ThemeToggle />
         <LanguageSwitcher />
       </div>
       <main className="bm-card bm-standalone__card" style={{ maxWidth: 560 }}>

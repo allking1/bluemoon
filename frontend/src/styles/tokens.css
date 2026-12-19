@@ -42,4 +42,51 @@
 :root {
   --bm-backdrop: rgba(27, 42, 74, 0.35);
   --bm-shadow-dialog: 0 12px 40px rgba(31, 36, 51, 0.18);
+
+  /* Token trang trí Noel luôn sẵn sàng trên :root để Canvas 2D và SVG không bị thiếu màu khi chuyển theme. */
+  --bm-noel-pine: #197a56;
+  --bm-noel-pine-dark: #115c40;
+  --bm-noel-berry: #c82936;
+  --bm-noel-berry-dark: #9e1c28;
+  --bm-noel-gold: #e0aa3e;
+  --bm-noel-gold-light: #f3ce74;
+  --bm-noel-frost: #d8ecf8;
+  --bm-noel-snowdrift: #ffffff;
+  --bm-noel-snowdrift-back: #eef6fb;
+}
+
+/* Biến thể giao diện lễ hội "Noel Sáng — Tuyết trắng & Xanh thông". Vẫn đảm bảo tương phản WCAG AA >= 4.5:1 và giữ tách biệt màu warning/danger. */
+:root[data-theme='noel'] {
+  --bm-bg: #e3eff5;
+  --bm-surface: #ffffff;
+  --bm-surface-subtle: #edf5f1;
+  --bm-border: #cde0e8;
+  --bm-border-strong: #b6d0dc;
+  --bm-divider: #e4efe9;
+  --bm-divider-section: #dbe9e2;
+  --bm-text: #162620;
+  --bm-heading: #0f3d2e;
+  --bm-text-muted: #4b6158;
+  --bm-text-label: #3a574c;
+  --bm-primary: #146347;
+  --bm-primary-hover: #0e4b35;
+  --bm-primary-tint: #dff1e9;
+  --bm-input-border: #6f8f82;
+  --bm-nav-hover: #d7e8f0;
+
+  --bm-success-fg: #145c38;
+  --bm-success-bg: #e0f2e7;
+  --bm-neutral-fg: #4b5d56;
+  --bm-neutral-bg: #e9f0ec;
+  --bm-warning-fg: #7a5200;
+  --bm-warning-bg: #fdf3dc;
+  --bm-danger-fg: #b42318;
+  --bm-danger-bg: #fef0ee;
+
+  --bm-backdrop: rgba(15, 61, 46, 0.32);
+  --bm-shadow-card: 0 1px 2px rgba(15, 61, 46, 0.06), 0 6px 16px rgba(15, 61, 46, 0.05);
+  --bm-shadow-dialog: 0 14px 44px rgba(15, 61, 46, 0.2);
+
+  --bm-noel-header-stripe: linear-gradient(90deg, #0f3d2e 0%, #146347 38%, #e0aa3e 52%, #c82936 66%, #146347 100%);
+  --bm-noel-bg-glow: linear-gradient(180deg, #c7dfee 0%, #dcebf4 48%, #e8f2f8 100%);
 }

@@ -116,7 +116,7 @@ a:hover { color: var(--bm-primary-hover); }
 
 /* Trang đứng riêng: đăng nhập, chờ xác minh, không tìm thấy */
 .bm-standalone { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 24px 16px 48px; }
-.bm-standalone__top { width: 100%; max-width: 440px; display: flex; justify-content: flex-end; margin-bottom: 32px; }
+.bm-standalone__top { width: 100%; max-width: 440px; display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-bottom: 32px; }
 .bm-standalone__card { width: 100%; max-width: 440px; padding: 28px; display: flex; flex-direction: column; gap: 20px; }
 .bm-loading { min-height: 100vh; display: flex; align-items: center; justify-content: center; color: var(--bm-text-muted); }
 
@@ -372,4 +372,86 @@ a:hover { color: var(--bm-primary-hover); }
   .bm-chat { right: 12px; bottom: 12px; }
   .bm-chat__panel { width: calc(100vw - 24px); height: min(74vh, 560px); }
   .bm-chat__panel--expanded { width: calc(100vw - 24px); height: calc(100vh - 88px); }
+}
+
+/* Giao diện Noel tuyết rơi và nút chuyển theme (mọi màu đều lấy từ tokens.css) */
+.bm-snowfall {
+  position: fixed; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 0;
+}
+
+.bm-noel-decor {
+  position: fixed; inset: auto 0 0 0;
+  pointer-events: none; z-index: 0;
+  overflow: hidden;
+}
+.bm-noel-snowdrift {
+  display: block; width: 100%; height: 76px;
+}
+.bm-noel-gifts-left {
+  position: absolute; left: 0; bottom: 0;
+  width: 168px; height: auto;
+}
+.bm-noel-gifts-right {
+  position: absolute; right: 32px; bottom: 0;
+  width: 112px; height: auto;
+}
+body:has(.bm-chat) .bm-noel-gifts-right {
+  right: 190px;
+}
+@media (max-width: 720px) {
+  .bm-noel-snowdrift { height: 48px; }
+  .bm-noel-gifts-left { width: 112px; left: 0; }
+  .bm-noel-gifts-right { display: none; }
+}
+
+.bm-app, .bm-standalone { position: relative; z-index: 1; }
+.bm-header, .bm-sidebar, .bm-card, .bm-standalone__top, .bm-standalone__card { position: relative; z-index: 1; }
+
+.bm-theme-toggle {
+  min-height: var(--bm-control-height); padding: 0 14px;
+  border-radius: var(--bm-radius-pill);
+  border: 1px solid var(--bm-border-strong);
+  background: var(--bm-surface-subtle);
+  color: var(--bm-heading);
+  font-size: 14px; font-weight: 600;
+  white-space: nowrap;
+}
+.bm-theme-toggle:hover:not(:disabled) {
+  background: var(--bm-nav-hover);
+  border-color: var(--bm-primary);
+}
+.bm-theme-toggle--noel {
+  background: var(--bm-primary-tint);
+  color: var(--bm-primary-hover);
+  border-color: var(--bm-primary);
+}
+
+:root[data-theme='noel'] body {
+  background: var(--bm-noel-bg-glow);
+  background-attachment: fixed;
+}
+:root[data-theme='noel'] .bm-sidebar {
+  padding-bottom: 132px;
+}
+:root[data-theme='noel'] .bm-main {
+  padding-bottom: 116px;
+}
+:root[data-theme='noel'] .bm-header {
+  position: relative;
+}
+:root[data-theme='noel'] .bm-header::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  background: var(--bm-noel-header-stripe);
+}
+:root[data-theme='noel'] .bm-brand__tile {
+  box-shadow: 0 0 0 2px var(--bm-noel-gold);
+}
+:root[data-theme='noel'] .bm-standalone__card {
+  border-top: 3px solid var(--bm-primary);
+  box-shadow: 0 2px 0 0 var(--bm-noel-snowdrift), var(--bm-shadow-card);
+}
+:root[data-theme='noel'] .bm-chat__logo {
+  box-shadow: 0 0 0 1.5px var(--bm-noel-gold);
 }
