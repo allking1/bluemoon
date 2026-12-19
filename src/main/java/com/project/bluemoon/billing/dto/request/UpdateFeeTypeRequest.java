@@ -1,6 +1,7 @@
 package com.project.bluemoon.billing.dto.request;
 
 import com.project.bluemoon.billing.entity.CalculationMethod;
+import com.project.bluemoon.billing.entity.QuantitySource;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -26,5 +27,12 @@ public record UpdateFeeTypeRequest(
 
         @NotNull(message = "version is required")
         @Min(value = 0, message = "version must be >= 0")
-        Long version
-) {}
+        Long version,
+
+        QuantitySource quantitySource
+) {
+    public UpdateFeeTypeRequest(String feeName, CalculationMethod calculationMethod, String unitOfMeasure,
+                                Boolean mandatory, Boolean active, Long version) {
+        this(feeName, calculationMethod, unitOfMeasure, mandatory, active, version, null);
+    }
+}

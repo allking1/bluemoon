@@ -1,4 +1,4 @@
-# Tài liệu API module Billing (`BM-010`, `BM-011`, `BM-012`)
+# Tài liệu API module Billing (`BM-010`, `BM-011`, `BM-012`, `BM-024`)
 
 ## 1. Danh sách REST Endpoints
 
@@ -12,7 +12,7 @@
 | BM-010 | `GET /api/v1/fee-types/{feeTypeId}/rates` | `MANAGER`, `ACCOUNTANT` | Liệt kê lịch sử đơn giá theo loại phí, lọc `unitType` và `effectiveOn`. |
 | BM-010 | `POST /api/v1/fee-types/{feeTypeId}/rates/{feeRateId}/close` | `MANAGER` | Đóng kỳ đơn giá tại `validTo` (`validFrom < validTo`). |
 | BM-011 | `POST /api/v1/invoices` | `ACCOUNTANT` | Tạo 1 hóa đơn `DRAFT` cho 1 căn + `billingMonth` (`YYYY-MM`); lấy snapshot ngày `01` qua `PropertyBillingLookup` (`FOR SHARE`) và họ tên từ `PersonDirectory.getSummary`. |
-| BM-011 | `POST /api/v1/invoices/generate-monthly` | `ACCOUNTANT` | Lập hóa đơn hàng loạt cho kỳ `billingMonth` theo các loại phí bắt buộc đang bật với phương pháp `AREA_RATE`/`FIXED`; căn thiếu người chịu phí/đơn giá hoặc đã có bản `CANCELLED` được báo trong `skippedUnits` (`M4`). |
+| BM-011 / BM-024 | `POST /api/v1/invoices/generate-monthly` | `ACCOUNTANT` | Lập hóa đơn hàng loạt cho kỳ `billingMonth` theo các loại phí bắt buộc đang bật với phương pháp `AREA_RATE`, `FIXED` hoặc `QUANTITY_RATE` dùng số xe của hộ. Căn thiếu người chịu phí, thiếu đơn giá áp dụng hoặc đã có bản `CANCELLED` được báo trong `skippedUnits` (`M4`). |
 | BM-011 | `PUT /api/v1/invoices/{invoiceId}` | `ACCOUNTANT` | Sửa `dueDate` và toàn bộ danh sách dòng của hóa đơn `DRAFT` (bắt buộc `version`). |
 | BM-011 | `DELETE /api/v1/invoices/{invoiceId}` | `ACCOUNTANT` | Xóa cứng hóa đơn đang `DRAFT` (`M7`). |
 | BM-011 | `POST /api/v1/invoices/{invoiceId}/issue` | `ACCOUNTANT` | Phát hành hóa đơn `DRAFT -> ISSUED` (khóa `FOR SHARE` unit, kiểm tra đủ dòng phí, ghi `issuedByAccountId`/`issuedAt`). |
@@ -35,3 +35,9 @@
 | --- | --- | --- |
 | `INVALID_PAGE`, `INVALID_EFFECTIVE_PERIOD`, `INVALID_BILLING_MONTH`, `INVALID_DUE_DATE`, `FEE_CODE_INVALID`, `FEE_TYPE_METHOD_MISMATCH`, `DUPLICATE_FEE_TYPE_IN_INVOICE`, `INVOICE_LINE_INVALID_INPUT`, `EXTERNAL_AMOUNT_WHOLE_VND_REQUIRED`, `DUPLICATE_INVOICE_LINE_ALLOCATION`, `INVALID_ALLOCATION_AMOUNT` | `422` (`BusinessException`) | Dữ liệu đầu vào hoặc tham số nghiệp vụ không hợp lệ |
 | `FEE_CODE_EXISTS`, `FEE_TYPE_VERSION_CONFLICT`, `FEE_TYPE_IN_USE`, `FEE_TYPE_NOT_ACTIVE`, `FEE_RATE_OVERLAP`, `FEE_RATE_ALREADY_CLOSED`, `FEE_RATE_NOT_FOUND_FOR_UNIT_TYPE`, `UNIT_NO_BILLING_RESPONSIBILITY`, `INVOICE_ALREADY_EXISTS_FOR_MONTH`, `INVOICE_MONTH_REQUIRES_REPLACEMENT`, `INVOICE_VERSION_CONFLICT`, `INVOICE_NOT_DRAFT`, `INVOICE_ALREADY_CANCELLED`, `INVOICE_NOT_REPLACEABLE_STATE`, `INVOICE_ALREADY_REPLACED`, `INVOICE_HAS_PAYMENTS`, `INVOICE_EMPTY_LINES`, `INVOICE_NOT_PAYABLE`, `PAYMENT_EXCEEDS_REMAINING_DEBT`, `PAYMENT_REVERSAL_EXCEEDS_PAID`, `BILLING_CONSTRAINT` | `409` (`ConflictException`) | Xung đột trạng thái, version, trùng kỳ hoặc vượt dư nợ |
+
+## 4. Phí gửi xe tự động (BM-024)
+
+Tạo, sửa và đọc loại phí hỗ trợ `quantitySource` (`MANUAL`, `HOUSEHOLD_MOTORBIKE`, `HOUSEHOLD_CAR`). Tạo mới mặc định `MANUAL`. Cập nhật bỏ qua trường này sẽ giữ nguồn hiện tại và giữ tương thích với client cũ. Nguồn tự động chỉ dùng với `QUANTITY_RATE` (422 `INVALID_QUANTITY_SOURCE`). Mỗi nguồn tự động có tối đa một loại phí đang bật (409 `QUANTITY_SOURCE_ALREADY_EXISTS`). Khi đã phát sinh dòng hóa đơn, nguồn số lượng bị khóa (409 `FEE_TYPE_IN_USE`).
+
+`generate-monthly` lấy số thẻ theo căn vào ngày 01. Bỏ dòng gửi xe có số lượng 0, kể cả khi thiếu đơn giá tương ứng. Khi số lượng dương mà thiếu đơn giá, trả căn trong `skippedUnits` với `SKIPPED_MISSING_FEE_RATE`. Nếu căn không có dòng phí nào áp dụng trong kỳ, trả căn trong `skippedUnits` với `SKIPPED_NO_APPLICABLE_FEE_LINES`. Tổng `createdCount` và `skippedCount` bằng `totalActiveUnits`. Dòng phí đã lên hóa đơn DRAFT vẫn dùng API chỉnh tay số lượng hiện có.

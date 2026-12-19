@@ -53,7 +53,7 @@ class FeeTypeControllerHttpTest {
                 true,
                 true,
                 Instant.parse("2026-12-01T00:00:00Z"),
-                0L);
+                0L, com.project.bluemoon.billing.entity.QuantitySource.MANUAL);
         when(service.createFeeType(any(CreateFeeTypeRequest.class))).thenReturn(response);
 
         mvc.perform(post("/api/v1/fee-types")

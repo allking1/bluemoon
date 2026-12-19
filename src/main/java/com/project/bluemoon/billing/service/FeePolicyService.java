@@ -6,9 +6,10 @@ import com.project.bluemoon.billing.dto.request.CreateFeeTypeRequest;
 import com.project.bluemoon.billing.dto.request.UpdateFeeTypeRequest;
 import com.project.bluemoon.billing.dto.response.FeeRateResponse;
 import com.project.bluemoon.billing.dto.response.FeeTypeResponse;
-import com.project.bluemoon.billing.entity.CalculationMethod;
 import com.project.bluemoon.billing.entity.FeeRateEntity;
 import com.project.bluemoon.billing.entity.FeeTypeEntity;
+import com.project.bluemoon.billing.entity.CalculationMethod;
+import com.project.bluemoon.billing.entity.QuantitySource;
 import com.project.bluemoon.billing.repository.FeeRateRepository;
 import com.project.bluemoon.billing.repository.FeeTypeRepository;
 import com.project.bluemoon.billing.repository.InvoiceLineRepository;
@@ -76,6 +77,9 @@ public class FeePolicyService {
                 request.active(),
                 actorId,
                 clock.instant());
+        QuantitySource source = request.quantitySource() == null ? QuantitySource.MANUAL : request.quantitySource();
+        validateQuantitySource(request.calculationMethod(), source);
+        entity.changeQuantitySource(source);
         return toFeeTypeResponse(saveFeeTypeWithUniqueGuard(entity));
     }
 
@@ -129,6 +133,14 @@ public class FeePolicyService {
                     BillingErrors.FEE_TYPE_IN_USE,
                     "Cannot change calculationMethod when fee rates or invoice lines already exist");
         }
+        QuantitySource source = request.quantitySource() == null
+                ? entity.getQuantitySource() : request.quantitySource();
+        validateQuantitySource(request.calculationMethod(), source);
+        if (source != entity.getQuantitySource() && invoiceLines.existsByFeeTypeId(feeTypeId)) {
+            throw new ConflictException(BillingErrors.FEE_TYPE_IN_USE,
+                    "Cannot change quantitySource when invoice lines already exist");
+        }
+        entity.changeQuantitySource(source);
         entity.updateDetails(
                 request.feeName().trim(),
                 request.calculationMethod(),
@@ -208,6 +220,12 @@ public class FeePolicyService {
         return toFeeRateResponse(saveFeeRateWithUniqueGuard(rate));
     }
 
+    private static void validateQuantitySource(CalculationMethod method, QuantitySource source) {
+        if (source != QuantitySource.MANUAL && method != CalculationMethod.QUANTITY_RATE) {
+            throw new BusinessException("INVALID_QUANTITY_SOURCE", "Automatic quantity requires QUANTITY_RATE");
+        }
+    }
+
     private FeeTypeEntity saveFeeTypeWithUniqueGuard(FeeTypeEntity entity) {
         try {
             return feeTypes.saveAndFlush(entity);
@@ -215,6 +233,10 @@ public class FeePolicyService {
             if (containsConstraint(ex, "uq_fee_code")) {
                 throw new ConflictException(
                         BillingErrors.FEE_CODE_EXISTS, "Fee code already exists");
+            }
+            if (containsConstraint(ex, "uq_fee_active_auto_quantity_source")) {
+                throw new ConflictException("QUANTITY_SOURCE_ALREADY_EXISTS",
+                        "An active fee type already uses this quantity source");
             }
             log.warn("Integrity constraint violation when saving FeeType", ex);
             throw new ConflictException(
@@ -281,7 +303,8 @@ public class FeePolicyService {
                 e.isMandatory(),
                 e.isActive(),
                 e.getCreatedAt(),
-                e.getVersion());
+                e.getVersion(),
+                e.getQuantitySource());
     }
 
     private FeeRateResponse toFeeRateResponse(FeeRateEntity e) {
