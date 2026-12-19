@@ -1,0 +1,127 @@
+# ==============================================================================
+# CHỈ DÙNG CHO DEMO LAN / KIỂM THỬ NỘI BỘ — KHÔNG DÙNG CHO MÔI TRƯỜNG PRODUCTION.
+# Môi trường thật dùng bộ triển khai riêng trong thư mục `deploy/`.
+#
+# Cách chạy nhanh:
+#   cd demo
+#   docker compose up -d --build
+#   docker compose logs -f seed
+# ==============================================================================
+name: bluemoon-demo
+
+services:
+  secrets:
+    image: alpine:3.21
+    network_mode: none
+    restart: "no"
+    environment:
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+    volumes:
+      - ./secrets/init.sh:/init.sh:ro
+      - demo-secrets-db:/secrets-db
+      - demo-secrets-app:/secrets-app
+    entrypoint: ["sh", "/init.sh"]
+
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+    environment:
+      MYSQL_DATABASE: bluemoon
+      MYSQL_USER: bluemoon
+      MYSQL_PASSWORD_FILE: /run/secrets/db_password
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/db_root_password
+      TZ: UTC
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_0900_ai_ci"]
+    volumes:
+      - demo-db-data:/var/lib/mysql
+      - demo-secrets-db:/run/secrets:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$(cat /run/secrets/db_root_password)\" mysqladmin ping -h 127.0.0.1 -uroot --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    build:
+      context: ..
+      dockerfile: demo/backend.Dockerfile
+    image: bluemoon-demo-backend:latest
+    restart: unless-stopped
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: "8080"
+      SERVER_FORWARD_HEADERS_STRATEGY: framework
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/bluemoon?useSSL=false&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_USERNAME: bluemoon
+      SPRING_DATASOURCE_PASSWORD_FILE: /run/secrets/db_password
+      SPRING_JPA_SHOW_SQL: "false"
+      JWT_SECRET_FILE: /run/secrets/jwt_secret
+      JWT_ISSUER: bluemoon-backend
+      JWT_AUDIENCE: bluemoon-api
+      JWT_EXPIRATION_MINUTES: "15"
+      AUTH_REFRESH_COOKIE_SECURE: "false"
+      SPRINGDOC_API_DOCS_ENABLED: "false"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "false"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3-flash-preview}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75}
+    volumes:
+      - demo-secrets-app:/run/secrets:ro
+    networks: [data, edge]
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: demo/frontend.Dockerfile
+    image: bluemoon-demo-frontend:latest
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-80}:80"
+    networks: [edge]
+
+  seed:
+    build:
+      context: ./seed
+      dockerfile: Dockerfile
+    image: bluemoon-demo-seed:latest
+    restart: "no"
+    depends_on:
+      secrets:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    environment:
+      API_BASE_URL: http://backend:8080/api/v1
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: bluemoon
+      DB_USER: bluemoon
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      DEMO_PASSWORD_FILE: /run/secrets/demo_password
+      WEB_PORT: ${WEB_PORT:-80}
+      SEED_ENABLED: ${SEED_ENABLED:-true}
+    volumes:
+      - demo-secrets-app:/run/secrets:ro
+    networks: [data]
+
+volumes:
+  demo-db-data:
+  demo-secrets-db:
+  demo-secrets-app:
+
+networks:
+  edge:
+  data:
+    internal: true
