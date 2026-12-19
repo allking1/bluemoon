@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { CALCULATION_METHODS, searchFeeTypes, type CalculationMethod } from '../../api/billing'
-import { PAGE_SIZE } from '../../api/page'
 import { useIsManager } from '../../auth/useRoles'
 import { Badge } from '../../components/Badge'
 import { SelectField, TextField } from '../../components/form'
@@ -10,6 +9,7 @@ import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { FeeTypeFormDialog } from './FeeTypeFormDialog'
 
@@ -20,6 +20,7 @@ const toBool = (value: YesNo | '') => (value === '' ? null : value === 'true')
 /** Danh mục loại phí (BM-010): MANAGER cấu hình, kế toán xem để lập hóa đơn. */
 export function FeeTypesPage() {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   usePageTitle('nav.feeTypes')
   const canWrite = useIsManager()
   const navigate = useNavigate()
@@ -35,9 +36,9 @@ export function FeeTypesPage() {
         mandatory: toBool(filters.mandatory),
         active: toBool(filters.active),
         page,
-        size: PAGE_SIZE,
+        size: pageSize,
       }),
-    [filters, page],
+    [filters, page, pageSize],
   )
   const yesNo = [
     { value: 'true' as const, label: t('common.yes') },

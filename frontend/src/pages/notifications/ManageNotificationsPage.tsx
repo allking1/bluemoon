@@ -11,7 +11,6 @@ import {
   type NotificationStatus,
   type NotificationTargetType,
 } from '../../api/notification'
-import { PAGE_SIZE } from '../../api/page'
 import { StatusBadge } from '../../components/Badge'
 import { Dialog, FormDialog } from '../../components/Dialog'
 import { SelectField } from '../../components/form'
@@ -21,6 +20,7 @@ import { QueryContent } from '../../components/QueryStates'
 import { notifyNotificationsChanged } from '../../lib/events'
 import { formatDateTime } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { NotificationFormDialog } from './NotificationFormDialog'
 import { PriorityBadge } from './PriorityBadge'
@@ -33,12 +33,13 @@ type DialogState = { kind: 'create' } | { kind: 'view'; item: ManagedNotificatio
 /** Soạn, phát hành và theo dõi số người đã đọc thông báo (BM-022b): ADMIN, MANAGER, ACCOUNTANT. */
 export function ManageNotificationsPage() {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   usePageTitle('nav.manageNotifications')
   const [draft, setDraft] = useState<Filters>({ status: '', category: '', targetType: '' })
   const [filters, setFilters] = useState(draft)
   const [page, setPage] = useState(0)
   const [dialog, setDialog] = useState<DialogState | null>(null)
-  const list = useQuery(() => searchManagedNotifications({ ...filters, page, size: PAGE_SIZE }), [filters, page])
+  const list = useQuery(() => searchManagedNotifications({ ...filters, page, size: pageSize }), [filters, page, pageSize])
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

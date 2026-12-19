@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AccountStatus, RoleCode } from '../../api/auth'
 import { assignRole, disableAccount, enableAccount, removeRole, searchAccounts, type UserProfile } from '../../api/identity'
-import { PAGE_SIZE } from '../../api/page'
 import { useAuth } from '../../auth/useAuth'
 import { Alert } from '../../components/Alert'
 import { StatusBadge } from '../../components/Badge'
@@ -14,6 +13,7 @@ import { QueryContent } from '../../components/QueryStates'
 import { businessDateOf } from '../../lib/dates'
 import { formatDate } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { blankToNull, maxLength } from '../../lib/validation'
 
@@ -25,6 +25,7 @@ type Filters = { username: string; status: AccountStatus | ''; role: RoleCode | 
 /** Tìm tài khoản, gán/thu hồi vai trò, vô hiệu hóa hoặc kích hoạt lại (identity mục 5). Chỉ ADMIN. */
 export function AccountsPage() {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   usePageTitle('nav.accounts')
   const { state } = useAuth()
   const myUsername = state.status === 'authenticated' ? state.user.username : null
@@ -32,7 +33,7 @@ export function AccountsPage() {
   const [filters, setFilters] = useState(draft)
   const [page, setPage] = useState(0)
   const [action, setAction] = useState<{ account: UserProfile; kind: Action } | null>(null)
-  const accounts = useQuery(() => searchAccounts({ username: filters.username.trim(), status: filters.status, role: filters.role, page, size: PAGE_SIZE }), [filters, page])
+  const accounts = useQuery(() => searchAccounts({ username: filters.username.trim(), status: filters.status, role: filters.role, page, size: pageSize }), [filters, page, pageSize])
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

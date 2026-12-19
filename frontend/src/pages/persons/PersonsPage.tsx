@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { searchPersons, type Person } from '../../api/identity'
-import { PAGE_SIZE } from '../../api/page'
 import { useCanWritePersons } from '../../auth/useRoles'
 import { TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
@@ -9,12 +8,14 @@ import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
 import { formatDate } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { PersonFormDialog } from './PersonFormDialog'
 
 /** Hồ sơ người dùng chung cho cư dân, chủ hộ, chủ sở hữu, người chịu phí. MANAGER/ADMIN sửa, kế toán chỉ xem. */
 export function PersonsPage() {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   usePageTitle('nav.persons')
   const canWrite = useCanWritePersons()
   const [draft, setDraft] = useState({ fullName: '', identityNumber: '' })
@@ -22,8 +23,8 @@ export function PersonsPage() {
   const [page, setPage] = useState(0)
   const [editing, setEditing] = useState<Person | 'new' | null>(null)
   const persons = useQuery(
-    () => searchPersons({ fullName: filters.fullName.trim(), identityNumber: filters.identityNumber.trim(), page, size: PAGE_SIZE }),
-    [filters.fullName, filters.identityNumber, page],
+    () => searchPersons({ fullName: filters.fullName.trim(), identityNumber: filters.identityNumber.trim(), page, size: pageSize }),
+    [filters.fullName, filters.identityNumber, page, pageSize],
   )
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {

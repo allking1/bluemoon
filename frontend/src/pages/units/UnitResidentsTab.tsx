@@ -1,19 +1,20 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { PAGE_SIZE } from '../../api/page'
 import { listUnitOccupancies } from '../../api/residency'
 import { PeriodBadge } from '../../components/Badge'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
 import { HouseholdRef } from '../../components/refs'
 import { formatDateTime, formatPeriod } from '../../lib/format'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 
 /** Lịch sử hộ ở căn (BM-009). Chỉ xem; thay đổi cư trú làm từ trang của hộ. */
 export function UnitResidentsTab({ unitId }: { unitId: number }) {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   const [page, setPage] = useState(0)
-  const occupancies = useQuery(() => listUnitOccupancies(unitId, { page, size: PAGE_SIZE }), [unitId, page])
+  const occupancies = useQuery(() => listUnitOccupancies(unitId, { page, size: pageSize }), [unitId, page, pageSize])
   return (
     <section className="bm-card" aria-labelledby="residents-title">
       <div className="bm-card__header">

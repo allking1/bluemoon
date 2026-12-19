@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { CAMPAIGN_STATUSES, RESIDENT_CAMPAIGN_STATUSES, searchCampaigns, type Campaign, type CampaignStatus } from '../../api/contribution'
-import { PAGE_SIZE } from '../../api/page'
 import { useIsManager } from '../../auth/useRoles'
 import { StatusBadge } from '../../components/Badge'
 import { DateField, SelectField, TextField } from '../../components/form'
@@ -12,6 +11,7 @@ import { QueryContent } from '../../components/QueryStates'
 import { todayIso } from '../../lib/dates'
 import { formatPeriod } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { CampaignContributeQrDialog } from './CampaignContributeQrDialog'
 import { CampaignFormDialog } from './CampaignFormDialog'
@@ -21,6 +21,7 @@ type Filters = { code: string; name: string; status: CampaignStatus | ''; effect
 /** Đợt đóng góp tự nguyện (BM-015): hộ chưa đóng không phát sinh công nợ (L-12). */
 export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' }) {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   const isResidentView = view === 'resident'
   usePageTitle(isResidentView ? 'nav.myCampaigns' : 'nav.campaigns')
   const manager = useIsManager()
@@ -41,9 +42,9 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
         status: filters.status,
         effectiveOn: filters.effectiveOn,
         page,
-        size: PAGE_SIZE,
+        size: pageSize,
       }),
-    [filters, page],
+    [filters, page, pageSize],
   )
 
   function apply(event: FormEvent<HTMLFormElement>) {

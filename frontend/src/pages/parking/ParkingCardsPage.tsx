@@ -19,13 +19,13 @@ import { QueryContent } from '../../components/QueryStates'
 import { HouseholdRef } from '../../components/refs'
 import { formatDate } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 
 type Action = 'request' | 'issue' | 'approve' | 'reject' | 'revoke' | 'cancelRequest'
 type RowAction = Exclude<Action, 'request' | 'issue'>
 type Filters = { status: ParkingStatus | ''; vehicleType: VehicleType | ''; licensePlate: string; cardNumber: string }
 const initialFilters: Filters = { status: '', vehicleType: '', licensePlate: '', cardNumber: '' }
-const pageSize = 20
 
 export function ParkingCardsPage({ resident = false }: { resident?: boolean }) {
   usePageTitle(resident ? 'parking.mine' : 'parking.title')
@@ -41,13 +41,14 @@ export function ParkingCardsPanel({
   const [draft, setDraft] = useState<Filters>(initialFilters)
   const [filters, setFilters] = useState<Filters>(initialFilters)
   const [page, setPage] = useState(0)
+  const pageSize = usePageSize()
   const [dialog, setDialog] = useState<{ action: Action; card?: ParkingCard } | null>(null)
 
   const cards = useQuery<{ result: Paged<ParkingCard>; accountId: number | null }>(() => resident
     ? Promise.all([listMyParkingCards(page, pageSize), getMe()])
       .then(([result, profile]) => ({ result, accountId: profile.accountId }))
     : listParkingCards({ page, size: pageSize, householdId, ...filters })
-      .then((result) => ({ result, accountId: null })), [resident, householdId, page, filters])
+      .then((result) => ({ result, accountId: null })), [resident, householdId, page, filters, pageSize])
 
   const createAction = resident ? 'request' : 'issue'
   const createButton = (resident || (manager && canIssue)) && (

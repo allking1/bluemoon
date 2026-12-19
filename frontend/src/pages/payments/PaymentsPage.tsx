@@ -9,7 +9,6 @@ import {
   type PaymentMethod,
   type PaymentStatus,
 } from '../../api/collection'
-import { PAGE_SIZE } from '../../api/page'
 import { useIsAccountant } from '../../auth/useRoles'
 import { StatusBadge } from '../../components/Badge'
 import { DateField, SelectField, TextField } from '../../components/form'
@@ -21,6 +20,7 @@ import { addDaysIso, startOfBusinessDay } from '../../lib/dates'
 import { formatDateTime } from '../../lib/format'
 import { formatVnd } from '../../lib/money'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { after } from '../../lib/validation'
 import { PaymentRequestsTab } from './PaymentRequestsTab'
@@ -32,6 +32,7 @@ type TabId = 'payments' | 'qr'
 /** Các lần thu tiền (BM-013, BM-014) và duyệt yêu cầu thanh toán VietQR. */
 export function PaymentsPage() {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   usePageTitle('nav.payments')
   const isAccountant = useIsAccountant()
   const navigate = useNavigate()
@@ -53,9 +54,9 @@ export function PaymentsPage() {
         receivedTo: filters.to ? startOfBusinessDay(addDaysIso(filters.to, 1)) : null,
         paymentNumber: filters.number.trim(),
         page,
-        size: PAGE_SIZE,
+        size: pageSize,
       }),
-    [filters, page],
+    [filters, page, pageSize],
   )
   const submittedCount = useQuery(
     () => searchPaymentRequests({ status: 'SUBMITTED', page: 0, size: 1 }).then((p) => p.totalElements).catch(() => 0),

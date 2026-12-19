@@ -112,6 +112,7 @@ const en: Translation = {
     notificationsUnread: 'Notifications, {{count}} unread',
   },
   pagination: {
+    pageSize: 'Rows per page',
     label: 'Pagination',
     summary: 'Page {{page}} of {{totalPages}} · {{total}} records in total',
     previous: 'Previous',
