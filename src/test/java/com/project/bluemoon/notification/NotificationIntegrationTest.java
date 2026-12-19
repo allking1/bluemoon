@@ -732,6 +732,7 @@ class NotificationIntegrationTest {
         jdbcTemplate.execute("DELETE FROM notification_recipient");
         jdbcTemplate.execute("DELETE FROM notification_message_target");
         jdbcTemplate.execute("DELETE FROM notification_message");
+        jdbcTemplate.execute("DELETE FROM parking_card");
         jdbcTemplate.execute("DELETE FROM household_occupancy");
         jdbcTemplate.execute("DELETE FROM household_occupancy_change");
         jdbcTemplate.execute("DELETE FROM household_membership");
