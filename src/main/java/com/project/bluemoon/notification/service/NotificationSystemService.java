@@ -63,10 +63,13 @@ public class NotificationSystemService {
         }
 
         String dedupKey = normalizeDedupKey(command.dedupKey());
+        Set<Long> alreadyDelivered = dedupKey == null
+                ? Set.of()
+                : Set.copyOf(recipientRepository.findRecipientAccountIdsByDedupKeyAndRecipientAccountIdIn(
+                        dedupKey, activeAccounts));
         List<Long> eligibleAccounts = activeAccounts.stream()
                 .sorted()
-                .filter(accountId -> dedupKey == null
-                        || !recipientRepository.existsByRecipientAccountIdAndDedupKey(accountId, dedupKey))
+                .filter(accountId -> !alreadyDelivered.contains(accountId))
                 .toList();
 
         if (eligibleAccounts.isEmpty()) {

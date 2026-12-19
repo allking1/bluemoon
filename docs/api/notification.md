@@ -3,7 +3,7 @@
 **Trạng thái:** Confirmed / Implemented & Verified (2026-12-05).
 
 **Phạm vi chức năng:**
-- **Migration:** `V10__create_notification.sql` (`notification_message`, `notification_message_target`, `notification_recipient`).
+- **Migration:** `V11__create_notification.sql` (`notification_message`, `notification_message_target`, `notification_recipient`).
 - **BM-022a (Inbox):** Hộp thư cá nhân `/api/v1/notifications/my/**` cho mọi tài khoản ở trạng thái `ACTIVE` (xem danh sách có phân trang, đếm chưa đọc, đánh dấu đã đọc từng thông báo hoặc tất cả). Tài khoản `PENDING_VERIFICATION` và `DISABLED` không dùng được Inbox (trạng thái đơn xác minh tiếp tục xem qua `/api/v1/verification-requests/my`).
 - **BM-022b (Manage & Publish):** Tạo, xem, cập nhật (`DRAFT`), phát hành và xóa (`DRAFT`) thông báo thủ công tại `/api/v1/notifications/**` dành cho tài khoản `ACTIVE` có role `ADMIN`, `MANAGER` hoặc `ACCOUNTANT`. Hỗ trợ lọc người nhận theo `ALL_ACTIVE_ACCOUNTS`, `BY_ROLE`, `BY_FLOOR`, `BY_UNIT`, `BY_HOUSEHOLD`, `SPECIFIC_ACCOUNTS`.
 - **BM-022c (System Events):** Lắng nghe sự kiện sau commit (`AFTER_COMMIT`) với `dedup_key` chống gửi trùng (tích hợp sự kiện duyệt xác minh từ `identity` và cung cấp `notification.api.NotificationPublisher`).
@@ -135,7 +135,7 @@ Request (`CreateNotificationRequest`):
   - `BY_UNIT`: `targetValues` gồm `unitId` nguyên dương; `unitAudience` mặc định `ALL_RELATED`.
   - `BY_HOUSEHOLD`: `targetValues` gồm `householdId` nguyên dương; `unitAudience` null.
   - `SPECIFIC_ACCOUNTS`: `targetValues` gồm `accountId` nguyên dương; `unitAudience` null.
-- Trả về `201 Created` với `NotificationManageResponse`.
+- Trả về `201 Created` kèm header `Location: /api/v1/notifications/{messageId}` với `NotificationManageResponse`.
 
 #### `GET /api/v1/notifications`
 Query params: `status` (`DRAFT | PUBLISHED`), `category`, `sourceType` (`MANUAL | SYSTEM`), `targetType`, `page`, `size`.
