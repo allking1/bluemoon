@@ -9,6 +9,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -23,6 +27,44 @@ class JwtTokenProviderTest {
     @BeforeEach
     void setUp() {
         tokenProvider = new JwtTokenProvider(SECRET, ISSUER, AUDIENCE, 15);
+    }
+
+    @Test
+    @DisplayName("Từ chối khởi tạo khi JWT secret rỗng hoặc ngắn hơn 32 bytes")
+    void testRejectBlankOrShortSecret() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new JwtTokenProvider(null, ISSUER, AUDIENCE, 15));
+        assertThrows(IllegalArgumentException.class,
+                () -> new JwtTokenProvider("   ", ISSUER, AUDIENCE, 15));
+        assertThrows(IllegalArgumentException.class,
+                () -> new JwtTokenProvider("too-short-secret-key", ISSUER, AUDIENCE, 15));
+    }
+
+    @Test
+    @DisplayName("parseValidClaims dùng Clock xác định và từ chối token hết hạn")
+    void testParseValidClaims_RespectsClockAndExpiry() {
+        Instant t0 = Instant.parse("2026-12-19T05:00:00Z");
+        JwtTokenProvider issuerAtT0 = new JwtTokenProvider(
+                SECRET, ISSUER, AUDIENCE, 15, Clock.fixed(t0, ZoneOffset.UTC));
+
+        UserAccount account = new UserAccount("clockuser", "hashedpass", AccountStatus.ACTIVE);
+        account.setId(42L);
+        account.setCredentialsVersion(3L);
+        String familyId = UUID.randomUUID().toString();
+
+        String token = issuerAtT0.generateAccessToken(account, familyId);
+
+        Optional<Claims> validClaims = issuerAtT0.parseValidClaims(token);
+        assertTrue(validClaims.isPresent());
+        assertEquals(42L, issuerAtT0.getAccountId(validClaims.get()));
+        assertEquals(familyId, issuerAtT0.getFamilyId(validClaims.get()));
+        assertEquals(3L, issuerAtT0.getCredentialsVersion(validClaims.get()));
+
+        JwtTokenProvider validatorAfterExpiry = new JwtTokenProvider(
+                SECRET, ISSUER, AUDIENCE, 15,
+                Clock.fixed(t0.plusSeconds(16 * 60), ZoneOffset.UTC));
+        assertTrue(validatorAfterExpiry.parseValidClaims(token).isEmpty());
+        assertFalse(validatorAfterExpiry.validateToken(token));
     }
 
     @Test

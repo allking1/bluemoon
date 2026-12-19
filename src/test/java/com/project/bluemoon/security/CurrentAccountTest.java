@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -209,5 +210,22 @@ class CurrentAccountTest {
         assertEquals(70L, actor.accountId());
         assertEquals(900L, actor.personId());
         assertEquals(Set.of("ACCOUNTANT", "USER"), actor.roleCodes());
+    }
+
+    @Test
+    @DisplayName("requireAuthenticatedAccountId chấp nhận ACTIVE và PENDING_VERIFICATION, từ chối anonymous và DISABLED")
+    void testRequireAuthenticatedAccountId() {
+        assertThrows(AuthenticationCredentialsNotFoundException.class,
+                () -> currentAccount.requireAuthenticatedAccountId());
+
+        authenticate(11L, "pending01", null, AccountStatus.PENDING_VERIFICATION);
+        assertEquals(11L, currentAccount.requireAuthenticatedAccountId());
+
+        authenticate(12L, "active01", 200L, AccountStatus.ACTIVE, "ROLE_USER");
+        assertEquals(12L, currentAccount.requireAuthenticatedAccountId());
+
+        authenticate(13L, "disabled01", 201L, AccountStatus.DISABLED, "ROLE_USER");
+        assertThrows(DisabledException.class,
+                () -> currentAccount.requireAuthenticatedAccountId());
     }
 }
