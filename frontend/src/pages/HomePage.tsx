@@ -15,7 +15,13 @@ import { formatCount } from '../lib/format'
 import { usePageTitle } from '../lib/usePageTitle'
 import { useQuery } from '../lib/useQuery'
 
-type Stat = { key: string; labelKey: PlainKey; to: string; roles: readonly RoleCode[]; load: () => Promise<number> }
+type Stat = {
+  key: string
+  labelKey: PlainKey
+  to: string | ((roles: readonly RoleCode[]) => string)
+  roles: readonly RoleCode[]
+  load: () => Promise<number>
+}
 
 // Số liệu thật lấy từ totalElements của API danh sách (size=1), không có số minh họa.
 const STATS: readonly Stat[] = [
@@ -23,7 +29,13 @@ const STATS: readonly Stat[] = [
   { key: 'draftUnits', labelKey: 'home.stats.draftUnits', to: '/units?status=DRAFT', roles: ['MANAGER', 'ACCOUNTANT'], load: async () => (await searchUnits({ status: 'DRAFT', page: 0, size: 1 })).totalElements },
   { key: 'households', labelKey: 'home.stats.activeHouseholds', to: '/households', roles: ['MANAGER', 'ACCOUNTANT'], load: async () => (await searchHouseholds({ status: 'ACTIVE', page: 0, size: 1 })).totalElements },
   { key: 'draftInvoices', labelKey: 'home.stats.draftInvoices', to: '/invoices', roles: ['ACCOUNTANT'], load: async () => (await searchInvoices({ billingMonth: currentMonth(), status: 'DRAFT', page: 0, size: 1 })).totalElements },
-  { key: 'openCampaigns', labelKey: 'home.stats.openCampaigns', to: '/campaigns', roles: ['MANAGER', 'ACCOUNTANT'], load: async () => (await searchCampaigns({ status: 'OPEN', page: 0, size: 1 })).totalElements },
+  {
+    key: 'openCampaigns',
+    labelKey: 'home.stats.openCampaigns',
+    to: (roles) => (hasAnyRole(roles, ['MANAGER', 'ACCOUNTANT']) ? '/campaigns' : '/my-campaigns'),
+    roles: ['MANAGER', 'ACCOUNTANT', 'USER'],
+    load: async () => (await searchCampaigns({ status: 'OPEN', page: 0, size: 1 })).totalElements,
+  },
   { key: 'persons', labelKey: 'home.stats.persons', to: '/persons', roles: ['MANAGER', 'ADMIN', 'ACCOUNTANT'], load: async () => (await searchPersons({ page: 0, size: 1 })).totalElements },
   { key: 'pending', labelKey: 'home.stats.pendingVerifications', to: '/verifications', roles: ['ADMIN'], load: async () => (await pendingVerifications(0, 1)).totalElements },
   { key: 'unread', labelKey: 'home.stats.unreadNotifications', to: '/notifications', roles: ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'USER'], load: async () => (await unreadNotificationCount()).unreadCount },
@@ -54,8 +66,9 @@ export function HomePage() {
           <div className="bm-stats">
             {visible.map((stat, index) => {
               const value = stats.data?.[index]
+              const target = typeof stat.to === 'function' ? stat.to(roles) : stat.to
               return (
-                <Link key={stat.key} to={stat.to} className="bm-card bm-stat">
+                <Link key={stat.key} to={target} className="bm-card bm-stat">
                   <span className="bm-muted">{t(stat.labelKey)}</span>
                   <span className="bm-stat__value">
                     {value === undefined ? '…' : value === null ? '—' : formatCount(value)}
