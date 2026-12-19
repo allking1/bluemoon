@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -150,5 +151,30 @@ class ResidencyReadServiceTest {
                 expectedInput, HouseholdStatus.ACTIVE, EFFECTIVE_ON);
         verifyNoMoreInteractions(occupancies);
         verifyNoInteractions(households, memberships);
+    }
+
+    @Test
+    void findActiveHouseholdIdByPersonIdValidatesDateNonPositiveIdAndReturnsFirstMatch() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.findActiveHouseholdIdByPersonId(10L, null));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.findActiveHouseholdIdByPersonId(0L, null));
+        assertEquals(Optional.empty(), service.findActiveHouseholdIdByPersonId(0L, EFFECTIVE_ON));
+        assertEquals(Optional.empty(), service.findActiveHouseholdIdByPersonId(-5L, EFFECTIVE_ON));
+        verifyNoInteractions(households, memberships, occupancies);
+
+        when(memberships.findActiveHouseholdIdsByPersonId(10L, HouseholdStatus.ACTIVE, EFFECTIVE_ON))
+                .thenReturn(List.of(77L));
+        when(memberships.findActiveHouseholdIdsByPersonId(11L, HouseholdStatus.ACTIVE, EFFECTIVE_ON))
+                .thenReturn(List.of());
+
+        assertEquals(Optional.of(77L), service.findActiveHouseholdIdByPersonId(10L, EFFECTIVE_ON));
+        assertEquals(Optional.empty(), service.findActiveHouseholdIdByPersonId(11L, EFFECTIVE_ON));
+        verify(memberships).findActiveHouseholdIdsByPersonId(10L, HouseholdStatus.ACTIVE, EFFECTIVE_ON);
+        verify(memberships).findActiveHouseholdIdsByPersonId(11L, HouseholdStatus.ACTIVE, EFFECTIVE_ON);
+        verifyNoMoreInteractions(memberships);
+        verifyNoInteractions(households, occupancies);
     }
 }

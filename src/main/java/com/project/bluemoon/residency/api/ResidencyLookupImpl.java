@@ -3,6 +3,7 @@ package com.project.bluemoon.residency.api;
 import com.project.bluemoon.residency.service.ResidencyReadService;
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 
@@ -30,5 +31,10 @@ class ResidencyLookupImpl implements ResidencyLookup {
     public Set<Long> findActiveResidentPersonIdsByUnitIds(
             Collection<Long> unitIds, LocalDate effectiveOn) {
         return residencyReadService.findActiveResidentPersonIdsByUnitIds(unitIds, effectiveOn);
+    }
+
+    @Override
+    public Optional<Long> findActiveHouseholdIdByPersonId(long personId, LocalDate effectiveOn) {
+        return residencyReadService.findActiveHouseholdIdByPersonId(personId, effectiveOn);
     }
 }

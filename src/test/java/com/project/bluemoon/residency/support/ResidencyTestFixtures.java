@@ -120,12 +120,24 @@ public final class ResidencyTestFixtures {
     }
 
     public AccountHandle createActiveAccount(String roleCode, String label) throws Exception {
+        return createActiveAccountWithRoles(List.of(roleCode), label);
+    }
+
+    public AccountHandle createActiveAccountWithRoles(List<String> roleCodes, String label) throws Exception {
+        String shortId = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        long personId = insertPerson("Residency " + label + " " + shortId);
+        return createActiveAccountForPerson(personId, roleCodes, label);
+    }
+
+    public AccountHandle createActiveAccountForPerson(
+            long personId, List<String> roleCodes, String label) throws Exception {
         String shortId = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         String username = ("res_" + label + "_" + shortId).toLowerCase();
         String password = UUID.randomUUID().toString();
-        long personId = insertPerson("Residency " + label + " " + shortId);
         long accountId = insertActiveAccount(personId, username, passwordEncoder.encode(password));
-        jdbc.update(SQL_INSERT_USER_ROLE, accountId, roleCode);
+        for (String roleCode : roleCodes) {
+            jdbc.update(SQL_INSERT_USER_ROLE, accountId, roleCode);
+        }
         String token = login(username, password);
         return new AccountHandle(accountId, personId, username, password, token);
     }
