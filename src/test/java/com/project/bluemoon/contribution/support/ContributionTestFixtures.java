@@ -71,6 +71,7 @@ public final class ContributionTestFixtures {
     private static final String SQL_DELETE_HOUSEHOLD_CHANGES =
             loadSql("contribution/delete_household_changes_by_household.sql");
     private static final String SQL_DELETE_HOUSEHOLD_BY_ID = loadSql("contribution/delete_household_by_id.sql");
+    private static final String SQL_DELETE_PARKING_CARDS = loadSql("residency/delete_parking_cards_by_household.sql");
     private static final String SQL_DELETE_PERSON_LOCKS =
             loadSql("contribution/delete_person_locks_by_target.sql");
     private static final String SQL_DELETE_REFRESH_TOKENS =
@@ -381,6 +382,7 @@ public final class ContributionTestFixtures {
 
             List<Long> householdIds = new ArrayList<>(trackedHouseholdIds);
             for (Long householdId : householdIds) {
+                jdbc.update(SQL_DELETE_PARKING_CARDS, householdId);
                 jdbc.update(SQL_DELETE_HOUSEHOLD_OCCUPANCIES, householdId);
                 jdbc.update(SQL_DELETE_HOUSEHOLD_OCCUPANCY_CHANGES, householdId);
                 jdbc.update(SQL_DELETE_HOUSEHOLD_MEMBERSHIPS, householdId);
