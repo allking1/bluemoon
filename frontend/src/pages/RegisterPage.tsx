@@ -6,6 +6,7 @@ import { Alert } from '../components/Alert'
 import { TextField } from '../components/form'
 import { MoonIcon } from '../components/icons'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { errorMessage } from '../lib/errors'
 import { usePageTitle } from '../lib/usePageTitle'
 import { blankToNull, first, hasErrors, lengthBetween, maxLength, required, type FieldErrors } from '../lib/validation'
@@ -62,6 +63,7 @@ export function RegisterPage() {
   return (
     <div className="bm-standalone">
       <div className="bm-standalone__top">
+        <ThemeToggle />
         <LanguageSwitcher />
       </div>
       <main className="bm-card bm-standalone__card">
