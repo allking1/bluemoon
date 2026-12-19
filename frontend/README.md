@@ -38,7 +38,7 @@ Chỉ cần **Docker** (có `docker compose`). Không cần cài JDK, MySQL hay 
 
    Chạy lại script sẽ đặt lại mật khẩu và mở khóa các tài khoản này.
 
-### Cách 2 — Chạy `npm run dev` trên máy (khi cần hot-reload hoặc dùng Mock API)
+### Cách 2 — Chạy `npm run dev` trên máy (khi cần hot-reload)
 
 Cần **Node 24+** và **Docker**:
 
@@ -48,35 +48,16 @@ npm install
 npm run dev
 ```
 
-Mở <http://localhost:5173>. Vite chuyển mọi request `/api` sang backend, nên không cần CORS. Các module backend chưa merge vào `main` có thể dùng mock ngay trong dev server (xem mục dưới).
+Mở <http://localhost:5173>. Vite chuyển mọi request `/api` sang backend, nên không cần CORS. Nếu cổng 8080 trên máy đã bị chiếm, chạy backend ở cổng khác (`BACKEND_PORT=8092` trong `dev/.env`) và trỏ Vite tới đó bằng `BACKEND_URL=http://127.0.0.1:8092` trong `frontend/.env.local` (đã gitignore).
 
 **Sau khi pull code mới:** `docker compose -f dev/docker-compose.yml up -d --build` (hoặc chỉ thêm `backend` / `frontend` ở cuối để build riêng từng service).
 **Dừng:** `docker compose -f dev/docker-compose.yml down` (giữ dữ liệu), thêm `-v` để xóa DB và làm lại từ đầu.
 
 `dev/` chỉ dùng cho phát triển và demo trên máy. Đây không phải cách triển khai hệ thống (triển khai thuộc BM-020).
 
-## Mock API cho module backend chưa merge
+## Báo cáo
 
-Frontend đã có màn hình cho billing, collection, contribution và notification, nhưng backend của các module này còn nằm ở nhánh riêng (`billing`, `collection`, `contribution`, `notification`) và chưa merge vào `main`. Để làm và thử giao diện, `npm run dev` gắn sẵn một mock API trong dev server (`dev/mock/`, plugin Vite, không thêm dependency):
-
-| Module | Đường dẫn được mock | Bám theo |
-|---|---|---|
-| `billing` | `/api/v1/fee-types/**`, `/api/v1/invoices/**` | `docs/api/billing.md` và DTO trên nhánh `billing` |
-| `collection` | `/api/v1/payments/**` | `docs/api/collection.md` và DTO trên nhánh `collection` |
-| `contribution` | `/api/v1/contribution-campaigns/**` | `docs/api/contribution.md` trên nhánh `contribution` |
-| `notification` | `/api/v1/notifications/**` | `docs/api/notification.md` trên nhánh `notification` |
-
-- Mock **không tự xác thực**: nó hỏi backend thật `GET /auth/me` bằng chính access token của người gọi, rồi kiểm tra vai trò theo ma trận quyền trong contract. Căn, người chịu phí, họ tên và hộ cũng lấy từ backend thật, nên hóa đơn khớp dữ liệu thật trong container.
-- Mã lỗi, phân trang, `Idempotency-Key`, khoảng `[validFrom, validTo)` và các luật trạng thái giống contract. Dữ liệu mock (loại phí, đơn giá, đợt và thông báo mẫu, cùng mọi thứ tạo thêm) lưu ở `dev/mock/.data/state.json` (đã gitignore). Xóa file đó và chạy lại `npm run dev` để làm lại từ đầu.
-- Khác backend thật: mock không đọc được danh sách tài khoản, nên thông báo chỉ tới các tài khoản đã từng gọi mock; gửi theo tầng/căn/hộ được giao cho mọi tài khoản cư dân đã liên kết hồ sơ. Ghi nhận thu chỉ phân bổ được vào hóa đơn và đợt do chính mock quản lý. Mock không dựng file Excel theo template của backend: nút xuất Excel ở trang hóa đơn trả lỗi `501` cho tới khi chạy với backend thật.
-- **Khi một module được merge vào `main`**, bỏ nó khỏi mock bằng biến `MOCK_MODULES` trong `frontend/.env.local` (đã gitignore), rồi pull `main` và build lại backend container (`docker compose -f dev/docker-compose.yml up -d --build backend`):
-
-  ```bash
-  echo 'MOCK_MODULES=collection,contribution,notification' > .env.local   # vd billing đã merge
-  ```
-
-  `MOCK_MODULES=all` (mặc định) mock cả bốn; `MOCK_MODULES=none` tắt mock. Collection cần mock billing và contribution đi cùng, vì nó ghi tiền vào hóa đơn và đợt.
-- Báo cáo (BM-017) chưa có API ở bất kỳ nhánh nào, nên màn Báo cáo tự cộng từ danh sách hóa đơn và khoản thu thay vì mock một contract chưa ai chốt.
+Báo cáo (BM-017) chưa có API, nên màn Báo cáo tự cộng từ danh sách hóa đơn và khoản thu. Khi tách tiền phí và tiền đóng góp, màn phải mở từng khoản thu, nên chỉ làm khi khoảng thời gian có tối đa 300 khoản thu. Có API thì chuyển sang gọi API.
 
 ## Lệnh
 
@@ -107,8 +88,7 @@ src/
   lib/          tiện ích: dates (ngày hiệu lực, giờ Việt Nam), format, money (tiền VND), decimal (số gửi dạng chuỗi),
                 validation, errors (ánh xạ lỗi API), useQuery, lookups, events, usePageTitle
   styles/       tokens.css (token màu/kích thước) và base.css
-dev/            docker compose cho backend + MySQL dev, script tạo tài khoản dev,
-                mock/ (mock API cho module backend chưa merge, xem mục Mock API)
+dev/            docker compose cho MySQL + backend + frontend dev, script tạo tài khoản dev
 ```
 
 ## Quy ước khi code

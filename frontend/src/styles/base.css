@@ -166,6 +166,8 @@ a:hover { color: var(--bm-primary-hover); }
 .bm-table .bm-num { text-align: right; font-variant-numeric: tabular-nums; }
 .bm-table .bm-actions { text-align: right; white-space: nowrap; }
 .bm-tabular { font-variant-numeric: tabular-nums; }
+/* Mã chứng từ, mã căn: không ngắt dòng ở dấu gạch ngang */
+.bm-nowrap { white-space: nowrap; }
 
 /* Phân trang */
 .bm-pagination {
