@@ -289,6 +289,15 @@ Package `com.project.bluemoon.contribution.api` gồm:
         * </ul>
         */
        ContributionTarget validateForCollection(long campaignId, long householdId, LocalDate receivedOn);
+
+       /**
+        * Xác nhận đối soát yêu cầu QR đóng góp trong cùng transaction ({@code Propagation.MANDATORY}, khóa {@code FOR SHARE}).
+        * Cho phép đợt đã {@code CLOSED} khi QR được tạo trước {@code closedAt} và {@code receivedAt <= closedAt}.
+        * Từ chối {@code 422 INVALID_RECEIVED_DATE} nếu {@code receivedAt} trước phút tạo QR ({@code requestCreatedAt} cắt theo phút),
+        * và {@code 409 CAMPAIGN_CLOSED_BEFORE_RECEIPT} nếu tiền về sau {@code closedAt}.
+        */
+       ContributionTarget validateForSettlement(
+               long campaignId, long householdId, Instant requestCreatedAt, Instant receivedAt);
    }
    ```
 
@@ -340,11 +349,12 @@ Khoản thu mới có `receivedOn >= closedOn` bị từ chối với 409 `HOUSE
 | `NOT_FOUND` | `NOT_FOUND` | `404` | Không tìm thấy `contribution_campaign` hoặc `household` |
 | `INVALID_PAGE` | `INVALID_PAGE` | `422` | `page < 0` hoặc `size` ngoài `1..100` |
 | `INVALID_CAMPAIGN_DATES` | `INVALID_CAMPAIGN_DATES` | `422` | `endsOn != null` và `endsOn <= startsOn` |
-| `INVALID_RECEIVED_DATE` | `INVALID_RECEIVED_DATE` | `422` | `receivedOn == null` khi gọi `validateForCollection` |
+| `INVALID_RECEIVED_DATE` | `INVALID_RECEIVED_DATE` | `422` | `receivedOn == null`, thiếu `requestCreatedAt`/`receivedAt`, hoặc `receivedAt` trước phút tạo QR trong `validateForSettlement` |
 | `CAMPAIGN_CODE_EXISTS` | `DUPLICATE_RESOURCE` | `409` | Mã `campaignCode` đã tồn tại (không phân biệt hoa thường) |
 | `CAMPAIGN_VERSION_CONFLICT` | `CONCURRENCY_CONFLICT` | `409` | `version` không khớp khi `PUT` cập nhật nháp |
 | `CAMPAIGN_STATUS_NOT_DRAFT` | `INVALID_STATE` | `409` | Gọi `PUT` hoặc `POST /open` khi đợt không ở trạng thái `DRAFT` |
-| `CAMPAIGN_STATUS_NOT_OPEN` | `INVALID_STATE` | `409` | Gọi `POST /close` hoặc `validateForCollection` khi đợt không ở trạng thái `OPEN` |
+| `CAMPAIGN_STATUS_NOT_OPEN` | `INVALID_STATE` | `409` | Gọi `POST /close`, `validateForCollection`, hoặc `validateForSettlement` khi đợt `DRAFT` / đóng trước khi tạo QR |
+| `CAMPAIGN_CLOSED_BEFORE_RECEIPT` | `INVALID_STATE` | `409` | Gọi `validateForSettlement` khi đợt đã `CLOSED` và `receivedAt > closedAt` |
 | `CAMPAIGN_ALREADY_ENDED` | `INVALID_STATE` | `409` | Gọi `POST /open` khi `endsOn != null` và `endsOn <= today` (`Asia/Ho_Chi_Minh`) |
 | `CAMPAIGN_NOT_ELIGIBLE_ON_DATE` | `INVALID_STATE` | `409` | `receivedOn` nằm ngoài khoảng `[startsOn, endsOn)` của đợt |
 | `HOUSEHOLD_NOT_ELIGIBLE_ON_DATE` | `INVALID_STATE` | `409` | Hộ chưa bắt đầu hoặc đã đóng tại `receivedOn` |
