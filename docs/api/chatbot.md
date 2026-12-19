@@ -1,9 +1,9 @@
-# Chatbot API — BM-022 (Trợ lý hỏi đáp quy tắc nghiệp vụ qua Gemini API)
+# Chatbot API — BM-023 (Trợ lý hỏi đáp quy tắc nghiệp vụ qua Gemini API)
 
-**Trạng thái:** Draft / In Progress (V1 stateless — chưa lưu lịch sử hội thoại vào DB).
+**Trạng thái:** Implemented / Verified (V1 stateless — đã merge `main` qua PR #11, #12, #19, #21, #24). *(Lưu ý: một số nhánh/PR lịch sử từng ghi trùng mã `BM-022` với Notification; đã chuẩn hóa thành **`BM-023`** trong [backlog.md](../backlog.md)).*
 
 **Phạm vi chức năng:**
-- **BM-022 (Story — Giai đoạn 1 Backend):** Cung cấp endpoint hỏi đáp ngắn gọn (mặc định dưới 100 từ, cho phép linh hoạt thêm 20–30% để đảm bảo chất lượng hoặc mở rộng 300–400 từ khi người dùng yêu cầu giải thích chi tiết) chỉ trong 2 phạm vi: quy tắc nghiệp vụ chung cư BlueMoon và pháp luật Việt Nam liên quan đến đất đai, chung cư, nhà ở (Luật Nhà ở, Luật Đất đai, Luật Kinh doanh BĐS, Luật Cư trú, Quy chế quản lý sử dụng nhà chung cư). Backend nạp chỉ dẫn hệ thống tiếng Anh cùng tài liệu quy tắc Markdown nội bộ (`src/main/resources/chatbot/business-rules.md`) làm `system_instruction`, mặc định trả lời tiếng Việt (trả lời tiếng Anh nếu người dùng hỏi tiếng Anh), đi thẳng vào vấn đề không trích mã nghiệp vụ máy móc, rồi gọi **Gemini API** (tương thích gói **Free Tier**). AI có thể đưa thông tin chưa chính xác hoặc chưa cập nhật mới nhất nên giao diện và câu trả lời pháp luật luôn kèm lưu ý để người dùng kiểm chứng lại.
+- **BM-023 (Story — `BM-023a` Backend & `BM-023b` Web Widget):** Cung cấp endpoint hỏi đáp ngắn gọn (mặc định dưới 100 từ, cho phép linh hoạt thêm 20–30% để đảm bảo chất lượng hoặc mở rộng 300–400 từ khi người dùng yêu cầu giải thích chi tiết) chỉ trong 2 phạm vi: quy tắc nghiệp vụ chung cư BlueMoon và pháp luật Việt Nam liên quan đến đất đai, chung cư, nhà ở (Luật Nhà ở, Luật Đất đai, Luật Kinh doanh BĐS, Luật Cư trú, Quy chế quản lý sử dụng nhà chung cư). Backend nạp chỉ dẫn hệ thống tiếng Anh cùng tài liệu quy tắc Markdown nội bộ (`src/main/resources/chatbot/business-rules.md`) làm `system_instruction`, mặc định trả lời tiếng Việt (trả lời tiếng Anh nếu người dùng hỏi tiếng Anh), đi thẳng vào vấn đề không trích mã nghiệp vụ máy móc, rồi gọi **Gemini API** (tương thích gói **Free Tier**). AI có thể đưa thông tin chưa chính xác hoặc chưa cập nhật mới nhất nên giao diện và câu trả lời pháp luật luôn kèm lưu ý để người dùng kiểm chứng lại.
 - **Không đổi schema DB:** V1 không tạo bảng hay Flyway migration mới (lịch sử ngắn do client giữ trong phiên và gửi kèm tối đa 6 tin nhắn gần nhất).
 - **Bảo mật & Dữ liệu cá nhân:**
   - `GEMINI_API_KEY` chỉ lưu phía server qua biến môi trường, truyền qua HTTP header `x-goog-api-key` (không đưa lên URL, không ghi log, không trả về client).
@@ -34,7 +34,7 @@
 
 ---
 
-## 2. BM-022 — Hỏi đáp Chatbot (`/api/v1/chatbot/ask`)
+## 2. BM-023 — Hỏi đáp Chatbot (`/api/v1/chatbot/ask`)
 
 ### 2.1. Gửi câu hỏi (`POST /api/v1/chatbot/ask`)
 Gửi câu hỏi của người dùng kèm (tùy chọn) vài lượt hội thoại gần nhất để chatbot trả lời theo bộ quy tắc nghiệp vụ chung cư BlueMoon.

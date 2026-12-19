@@ -1,107 +1,86 @@
-# Sprint 1 - Identity
+# Sprint 1 - Nền tảng và Định danh (Identity)
 
-**Trạng thái kế hoạch:** COMPLETED / IMPLEMENTED
+## 1. Thông tin
 
-| Thuộc tính | Giá trị |
-|---|---|
-| Cadence | 2 tuần |
-| Trạng thái | Đã hoàn thành và kiểm chứng (DoD đạt) |
-| Nguồn trạng thái item | [Product Backlog](../backlog.md) |
-| Tài liệu API Contract | [docs/api/identity.md](../api/identity.md) |
+- **Trạng thái kế hoạch:** Closed
+- **Ngày bắt đầu / kết thúc và cadence:** `2026-10-24` – `2026-11-06` (cadence đề xuất 2 tuần)
+- **Product Owner / Scrum Master:** Hồ Sỹ Toàn (`allking1`)
+- **Developers tham gia:** `Le Quang Phuc` (chính, phụ trách `identity`/`security`/`shared`); `thanhnguyen4079` và `hunganh` (khởi động song song giai đoạn cuối sprint để thăm dò `BM-006`/`BM-008`)
+- **Capacity, ngày vắng và phụ thuộc môi trường:** Java 25, Spring Boot 4.0.0, Maven Wrapper 3.9.15, MySQL 8 + Flyway (chạy test cô lập tạm bằng H2 trong Sprint 1 trước khi chuyển sang MySQL thật ở Sprint 2)
+- **Nguồn trạng thái item:** [backlog.md](../backlog.md)
 
-## 1. Sprint Goal dự kiến
+## 2. Sprint Goal
 
-Người dùng có account hợp lệ đăng nhập và truy cập được API được bảo vệ, có thể duy trì/kết thúc phiên theo policy token đã thống nhất.
+Người dùng có tài khoản hợp lệ có thể đăng nhập, truy cập API được bảo vệ theo vai trò và duy trì/thu hồi phiên an toàn bằng Access JWT + Refresh Token rotation; quản trị viên có thể duyệt xác minh cư dân, quản lý hồ sơ `Person` và tài khoản.
 
-Đây là hướng kế thừa yêu cầu Sprint 1 về access JWT + refresh token từ BlueMoon cũ, dùng làm đề xuất cho bản mới. Goal và phạm vi cuối cùng được chốt trong Planning.
+## 3. Phạm vi được chọn trong Planning
 
-## 2. Phạm vi ứng viên
+| Backlog ID | Hành vi/kết quả | Acceptance / phụ thuộc | Ước lượng nhóm | Owner |
+|---|---|---|---|---|
+| BM-001 | Dựng nền chạy ứng dụng, Flyway migration (`V1`, `V3`), cấu hình môi trường `.env` và kiểm thử tự động | Phụ thuộc: chọn stack Spring Boot 4, JDK 25, Flyway; [backlog.md](../backlog.md#2-acceptance--bằng-chứng-kiểm-chứng-identity) | Chưa dùng story point | `Le Quang Phuc` |
+| BM-002 | Đăng nhập bằng credential, mã hóa BCrypt, khóa tạm 15 phút sau 5 lần sai, cấp Access JWT `HS256` (15 phút) | O-01, O-02; [identity.md](../api/identity.md) | Chưa dùng story point | `Le Quang Phuc` |
+| BM-003 | Xoay vòng Refresh Token (`family_id`, hash SHA-256, hạn tuyệt đối 7 ngày), phát hiện tái sử dụng (`REUSE_DETECTED`), logout đơn phiên và `/logout-all` | O-02; [identity.md](../api/identity.md) | Chưa dùng story point | `Le Quang Phuc` |
+| BM-004 | Xem hồ sơ hiện tại (`/auth/me`) không lộ password hash; đổi mật khẩu tăng `credentials_version` và thu hồi phiên cũ | O-01, O-02; [identity.md](../api/identity.md) | Chưa dùng story point | `Le Quang Phuc` |
+| BM-005 | Tự đăng ký (`PENDING_VERIFICATION`), nộp/duyệt/từ chối xác minh liên kết 1-1 `Person` + cấp `USER`, quản lý `/persons` và `/admin/accounts` | O-03, O-04; [identity.md](../api/identity.md) | Chưa dùng story point | `Le Quang Phuc` |
 
-| Item | Kết quả dự kiến | Điều kiện |
-|---|---|---|
-| BM-001 | Local/CI chạy được app, migration và test MySQL phục vụ Identity | Chọn MySQL, dependency, môi trường và bootstrap account |
-| BM-002 | Login/access JWT và API bảo vệ hoạt động đúng quyền | O-01/O-02 |
-| BM-003 | Refresh rotation, reuse và logout có hành vi xác định | O-02, contract token và transaction |
-| BM-004 | Xem account hiện tại/đổi mật khẩu theo policy | O-01/O-02 |
-| BM-005 | Tự đăng ký/duyệt | Chỉ chọn nếu PO muốn, capacity đủ và O-03/O-04 rõ |
+- **Ngoài phạm vi Sprint 1:** Property (`BM-006`, `BM-007`), Residency (`BM-008`, `BM-009`), Billing/Collection/Contribution/Reporting, Frontend web.
+- **Điểm chặn ghi nhận:** `hunganh` bắt đầu thăm dò `BM-008` ngày `29/10` (`3913f9b`, `d531833`) nhưng phải tạm hoãn phần phụ thuộc `identity` (`34ad144`) để chờ `identity` hoàn thiện trước khi tích hợp ở Sprint 2.
 
-BM-005 không phải phạm vi ngầm định. Nếu lượng việc quá lớn, nhóm tách/reorder item trong Planning nhưng vẫn phải có Increment dùng được và giữ chất lượng. Chưa triển khai Property/Residency/Billing chỉ để "chuẩn bị trước".
+## 4. Kế hoạch thực hiện
 
-## 3. Quyết định cần refine trước code phụ thuộc
+Chia làm 3 luồng phối hợp trong cùng sprint:
 
-- Ma trận endpoint chi tiết trên bốn role ADMIN/MANAGER/ACCOUNTANT/USER của `domain.md`; cách cấp Person/account bootstrap không hardcode credential. Person thuộc Identity, không cần code Property/Residency để có hồ sơ chuẩn.
-- Access JWT: thư viện/tích hợp, thuật toán/key, issuer/audience, claim, TTL và clock tolerance.
-- Refresh: secret hay JWT, lưu trữ phía server, expiry, rotation, reuse detection, xử lý hai request cùng token.
-- Truyền/lưu token ở client; CORS, CSRF, cookie nếu sử dụng, tách credential theo môi trường.
-- Logout một phiên hay mọi phiên; khóa account, đổi password/role có vô hiệu access token ngay không và cơ chế hỗ trợ.
-- Tự đăng ký/duyệt có nằm trong sprint không; liên kết Person và dữ liệu đối chiếu cần gì. Không chọn số bảng để thay quyết định này.
-- DB version, profile, dependency migration/token/test và môi trường CI.
+1. **Track 1 — Khung dự án & tài liệu nền (`allking1`, `24/10`):**
+   - Khởi tạo repo, bộ tài liệu baseline (`domain.md`, `architecture.md`, `agile.md`, `backlog.md`, `roadmap.md`, `testing.md`), bản thảo schema và định hướng `identity` (`7ce8ce4`..`ce0e7d6`).
+2. **Track 2 — Lõi Identity & Security (`Le Quang Phuc`, `28/10`–`30/10`):**
+   - Thiết lập Flyway migration `V1__create_identity.sql` và `V3__create_refresh_token_and_audit_log.sql`, cấu hình đọc `.env` (`502e916`..`5fe853e`).
+   - Triển khai tầng `repository` → `service` → `controller`, `JwtTokenProvider`, `JwtAuthenticationFilter`, `SecurityConfig`, `GlobalExceptionHandler` theo chuẩn `ProblemDetail` (`f6bea1e`).
+   - Viết unit test và MockMvc integration test, cập nhật contract [docs/api/identity.md](../api/identity.md) (`7a044dd`).
+3. **Track 3 — Thăm dò song song cho Sprint 2 (`thanhnguyen4079`, `hunganh`, `29/10`–`02/11`):**
+   - `thanhnguyen4079` dựng trước bản thảo migration `V4` và khung API `BM-006` trên nhánh riêng (`c0d39df`..`45eaff4`).
+   - `hunganh` dựng bản thảo schema `household` và tách phần phụ thuộc `identity` chờ Sprint 2 (`3913f9b`..`34ad144`).
 
-Đề xuất kỹ thuật ban đầu: access JWT, refresh secret ngẫu nhiên lưu hash và rotation. Đây chưa phải quyết định chốt; không tự ghi TTL hoặc số bảng như đã được duyệt.
+## 5. Acceptance và demo
 
-## 4. Kế hoạch thực hiện sau Planning
+- **Điều kiện chuẩn bị:** Chạy ứng dụng với dữ liệu fixture giả, không dùng thông tin cư dân thật.
+- **Kịch bản demo xuyên API:**
+  1. Đăng nhập sai 5 lần liên tiếp bị khóa tạm 15 phút (`401 Account Locked`); tài khoản hợp lệ nhận Access JWT và cookie `refresh_token`.
+  2. Gọi `/api/v1/auth/me` bằng Bearer token hợp lệ trả về đúng `UserProfileResponse`; thiếu token trả `401`, sai quyền trả `403`.
+  3. Xoay vòng refresh token qua `/api/v1/auth/refresh`; tái sử dụng token cũ lập tức thu hồi toàn bộ `family_id` (`REUSE_DETECTED`).
+  4. `/api/v1/auth/logout-all` và `/api/v1/auth/change-password` tăng `credentials_version`, vô hiệu hóa ngay Access JWT cũ.
+  5. Tự đăng ký `/api/v1/auth/register` tạo tài khoản `PENDING_VERIFICATION`; `ADMIN` duyệt đơn liên kết 1-1 `Person`, cấp `ROLE_USER` và chuyển sang `ACTIVE`.
 
-1. Đối chiếu luật kế thừa trong `domain.md`, ghi quyết định còn thiếu và contract HTTP cho story được chọn tại `docs/api/identity.md` khi triển khai: request/response, lỗi, auth, status; chưa tạo contract hoặc endpoint giả trong đợt chuẩn bị.
-2. Thiết lập môi trường/migration/test tối thiểu để triển khai lát cắt Identity; xác nhận test discovery và CI.
-3. Xây account/role/password và login từ repository -> service -> controller, có kiểm tra auth thực.
-4. Thêm refresh/logout/đổi mật khẩu theo policy và bảo vệ transaction, concurrency cần thiết.
-5. Tự review, chạy bộ test, đối chiếu acceptance, cập nhật hướng dẫn và demo qua API client.
+## 6. Kiểm chứng và DoD
 
-Test và tài liệu được viết cùng từng item, không đợi bước cuối mới bắt đầu. Các task cụ thể/owner/ước lượng sẽ do Developers điền khi có capacity.
+Áp dụng [DoD](../testing.md#4-definition-of-done-của-increment):
+- **Unit tests (25 tests):** `JwtTokenProviderTest` (2), `AuthServiceTest` (9), `RegistrationServiceTest` (2), `VerificationServiceTest` (5), `PersonServiceTest` (4), `AccountAdminServiceTest` (3).
+- **Integration tests MockMvc + Spring Security (15 tests):** `AuthControllerIntegrationTest` (5), `VerificationControllerIntegrationTest` (3), `PersonControllerIntegrationTest` (3), `AccountAdminControllerIntegrationTest` (3), `BluemoonApplicationTests` (1).
+- **Lệnh & kết quả cuối Sprint 1:** `.\mvnw.cmd clean verify` → **40/40 tests PASS**, `BUILD SUCCESS` (37.967 s). *(Lưu ý: Sprint 1 dùng H2 test profile tạm thời; chuyển sang MySQL thật ở Sprint 2).*
 
-## 5. Kịch bản demo Increment
+## 7. Theo dõi thay đổi phạm vi
 
-Với fixture giả và account bootstrap an toàn:
+| Thời điểm | Thay đổi | Lý do | Tác động Sprint Goal |
+|---|---|---|---|
+| `2026-10-30` | Hoàn thành luôn `BM-005` (đăng ký, xác minh, `/persons`, `/admin/accounts`) trong Sprint 1 | `BM-005` từng để tùy chọn nhưng nhóm có đủ năng lực hoàn thiện trọn khối Identity | Tăng giá trị bàn giao, mở khóa sớm cho Property và Residency |
+| `2026-10-29` – `2026-11-02` | `thanhnguyen4079` và `hunganh` khởi động nhánh riêng cho `BM-006`/`BM-008` | Chuẩn bị trước phần độc lập cho Sprint 2, chưa merge vào `main` | Không làm loãng Goal Sprint 1 |
 
-1. Credential sai bị từ chối; account hợp lệ đăng nhập được.
-2. Access token hợp lệ gọi được API thuộc quyền; không token, sai token hoặc sai quyền bị từ chối đúng hợp đồng.
-3. Refresh token hợp lệ duy trì phiên; token cũ/revoked/expired và request đồng thời được xử lý đúng policy.
-4. Logout kết thúc đúng phạm vi đã chốt; làm rõ access JWT còn hiệu lực hay bị thu hồi theo thiết kế.
-5. Account hiện tại/đổi mật khẩu hoạt động đúng policy nếu BM-004 được chọn và đạt DoD.
+## 8. Sprint Review
 
-Demo không thay unit/web/integration test và không dùng credential hay người thật.
+- **Sprint Goal:** **Đạt 100%.**
+- **Increment bàn giao:** Toàn bộ `BM-001`..`BM-005` với 20 endpoint định nghĩa tại [docs/api/identity.md](../api/identity.md), `40/40` test xanh.
+- **Phần chưa đạt chuẩn dài hạn (ghi nhận để xử lý ở Sprint 2):**
+  - Bộ test vẫn chạy trên H2 in-memory thay vì MySQL thật + Flyway `ddl-auto: validate`.
+  - Chưa có contract liên module (`identity.api.PersonDirectory`), bean kiểm tra quyền dùng chung (`security.CurrentAccount`), `shared.api.PageResponse` và `shared.time.TimeConstants` để `property`/`residency` gọi mà không phụ thuộc entity nội bộ.
 
-## 6. Kết quả kiểm chứng thực tế
+## 9. Sprint Retrospective
 
-- **Unit tests:**
-  - `JwtTokenProviderTest` (2 tests): cấp token hợp lệ, giải mã claims, từ chối token hết hạn/sai chữ ký.
-  - `AuthServiceTest` (9 tests): login thành công, credential sai, lockout 15 phút sau 5 lần sai, refresh token rotation, reuse detection (thu hồi cả family), logout đơn phiên, logout-all.
-  - `RegistrationServiceTest` (2 tests): đăng ký tài khoản mới ở trạng thái PENDING_VERIFICATION, từ chối username trùng lặp.
-  - `VerificationServiceTest` (5 tests): gửi yêu cầu xác minh, duyệt yêu cầu tạo/liên kết Person + cấp ROLE_USER + ACTIVE account, từ chối yêu cầu, kiểm tra quyền xử lý.
-  - `PersonServiceTest` (4 tests): tạo Person, tra cứu theo ID, tìm theo CMND/CCCD, cập nhật thông tin cư dân.
-  - `AccountAdminServiceTest` (3 tests): gán/xóa role, vô hiệu hóa/kích hoạt tài khoản, tăng `credentials_version`.
-- **Integration tests (MockMvc + Spring Security + In-memory H2):**
-  - `AuthControllerIntegrationTest` (5 tests): test API `/api/v1/auth/login`, `/refresh`, `/me`, `/change-password`, `/logout`.
-  - `VerificationControllerIntegrationTest` (3 tests): test API `/api/v1/verification-requests`, `/pending`, `/approve`.
-  - `PersonControllerIntegrationTest` (3 tests): test API CRUD `/api/v1/persons` kiểm tra phân quyền `ROLE_MANAGER`/`ROLE_ADMIN`.
-  - `AccountAdminControllerIntegrationTest` (3 tests): test API `/api/v1/admin/accounts/**` kiểm tra phân quyền `ROLE_ADMIN`.
-  - `BluemoonApplicationTests` (1 test): test nạp toàn bộ Spring Context.
-- **Tổng kết kiểm chứng:**
-  - Tổng số test: 40 tests.
-  - Kết quả: **40/40 tests PASS (Failures: 0, Errors: 0, Skipped: 0)**.
-  - Lệnh kiểm tra: `.\mvnw.cmd clean verify` -> **BUILD SUCCESS** (37.967 s).
+| Điều cần cải thiện | Hành động cụ thể | Người chịu trách nhiệm | Thời điểm xem lại |
+|---|---|---|---|
+| Test chạy trên H2 không bắt được lỗi cú pháp/constraint đặc thù MySQL 8 | Gỡ H2, chuyển `src/test/resources/application.yaml` sang MySQL local `bluemoon_test` + Flyway + `ddl-auto: validate` | `Le Quang Phuc` | Giữa Sprint 2 (`17/11`) |
+| Nhiều người chuẩn bị code song song dễ import trực tiếp entity/service nội bộ của module khác | Chốt luật phân tầng, ranh giới `<module>.api`, bảng phân quyền sửa file trong `AGENTS.md` và `docs/conventions.md` | `allking1` & cả nhóm | Đầu/giữa Sprint 2 (`14/11`) |
+| `ObjectMapper` của Spring Boot 4 cần cấu hình `JavaTimeModule` và trải phẳng `ProblemDetail` | Hoàn thiện `AppConfig` và đồng bộ mã lỗi `code`/`errorCode` trong `GlobalExceptionHandler` | `Le Quang Phuc` | Sprint 2 / đầu Sprint 3 |
 
-## 7. Sprint Review
+## 10. Bàn giao sang sprint sau
 
-- **Sprint Goal:** Đạt 100%. Người dùng có account hợp lệ đăng nhập và truy cập được API được bảo vệ, duy trì phiên qua refresh rotation với phát hiện reuse, logout đơn phiên và đa phiên. Ngoài ra hoàn thành trọn vẹn cả tự đăng ký, duyệt xác minh cư dân, quản lý hồ sơ Person và quản trị tài khoản Admin.
-- **Item hoàn thành (Done):**
-  - BM-001 (Enabler): Nền tảng Spring Boot 4, Flyway migration (`V1`, `V3`), H2 isolated test profile.
-  - BM-002 (Story): Đăng nhập, xác thực BCrypt, cấp HMAC SHA-256 access JWT, lockout policy 5 lần/15 phút.
-  - BM-003 (Story): Refresh token rotation với CSPRNG SHA-256 hash, family_id, phát hiện tái sử dụng (reuse detection thu hồi toàn bộ token family), single logout và logout-all qua `credentials_version`.
-  - BM-004 (Story): Lấy thông tin cá nhân (`/me`), đổi mật khẩu (`/change-password`) vô hiệu hóa phiên cũ.
-  - BM-005 (Story): Tự đăng ký (`PENDING_VERIFICATION`), nộp yêu cầu xác minh cư dân, ADMIN duyệt/từ chối xác minh, liên kết 1-1 với Person, cấp `ROLE_USER`, chuyển tài khoản sang `ACTIVE`.
-  - Quản lý cư dân (`/api/v1/persons`) & Quản trị tài khoản (`/api/v1/admin/accounts`).
-- **Hợp đồng API:** Toàn bộ 20 REST API endpoints được chuẩn hóa và ghi nhận tại [docs/api/identity.md](../api/identity.md).
-
-## 8. Retrospective
-
-- **Điều hiệu quả:**
-  - Thiết kế phân tầng nghiêm ngặt (Controller -> Service -> Repository -> Entity) giúp code rõ ràng, tách bạch trách nhiệm.
-  - Áp dụng chuẩn RFC 7807/9457 `ProblemDetail` qua `GlobalExceptionHandler` giúp phản hồi lỗi nhất quán và không làm lộ thông tin nhạy cảm.
-  - Refresh rotation kết hợp `family_id` và `credentials_version` đem lại mức độ bảo mật cao và khả năng thu hồi tức thời phiên đăng nhập.
-  - Xây dựng bộ test MockMvc tích hợp đầy đủ bộ lọc Spring Security 7.0 giúp phát hiện sớm các vấn đề cấu hình bảo mật.
-- **Trở ngại & Giải pháp đã xử lý:**
-  - *Spring Boot 4 / Spring Security 7 minimal starter:* `ObjectMapper` bean cần cấu hình tường minh kèm module `JavaTimeModule` để serialize `Instant` trong `ProblemDetail`.
-  - *Ràng buộc khóa ngoại DB:* Thứ tự dọn dẹp dữ liệu fixture trong test teardown cần tuân thủ nghiêm ngặt quan hệ phụ thuộc giữa các bảng `audit_log` -> `refresh_token` -> `account_verification_request` -> `user_role` -> `user_account` -> `person` -> `app_role`.
-- **Hành động cho Sprint 2:**
-  - Sẵn sàng chuyển tiếp sang Sprint 2: Quản lý tài sản (Property Management - BM-006, BM-007). Các quan hệ với cư dân (`Person`) đã có nền tảng hoàn chỉnh trong Identity module.
+- Toàn bộ `BM-001..BM-005` làm nền cho Sprint 2.
+- Nhánh khởi động `BM-006` (`thanhnguyen4079`) và `BM-008` (`hunganh`) chuyển thành phạm vi chính của Sprint 2 cùng đợt chuẩn hóa `shared`/`security`/`identity.api` trước khi hợp nhất vào `main`.

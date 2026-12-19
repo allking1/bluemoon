@@ -1,6 +1,6 @@
 # Cách làm việc Agile/Scrum của BlueMoon
 
-**Trạng thái:** BASELINE v0.2 để nhóm refine. Chủ dự án đã yêu cầu làm Agile theo sprint; cadence, người đảm nhiệm và lịch bắt đầu chưa được xác nhận.
+**Trạng thái:** Đang vận hành (cập nhật 2026-12-19 theo kết quả Sprint 1–4). Cadence chuẩn đề xuất 2 tuần/sprint; các sprint chạy nối tiếp trên `main`, bên trong chia nhiều track song song theo ranh giới module `.api`.
 
 ## 1. Cam kết vận hành
 
@@ -16,10 +16,10 @@ Mỗi sprint tạo một Increment dùng được qua API. Thiết kế, code, t
 
 | Trách nhiệm | Việc nhóm cần làm | Người đảm nhiệm hiện tại |
 |---|---|---|
-| Product Owner | Chốt mục tiêu/ưu tiên, làm rõ rule và trao đổi giá trị với stakeholder | Chưa phân công |
-| Scrum Master | Giúp nhóm vận hành Scrum, gỡ cản trở và cải thiện cách làm | Chưa phân công |
-| Developers | Refine/ước lượng, chọn việc theo capacity, thiết kế, code, test, tạo Increment | Chưa có danh sách/capacity |
-| Stakeholder/người dùng nghiệp vụ | Đối chiếu kịch bản, phản hồi kết quả và nhu cầu | Chưa xác định đại diện |
+| Product Owner / Scrum Master | Chốt mục tiêu/ưu tiên, làm rõ rule, điều phối tích hợp, review & merge PR vào `main` | Hồ Sỹ Toàn (`allking1`) |
+| Developers (Backend) | Refine/ước lượng, thiết kế contract `.api`, code, migration, test MySQL, tài liệu API | `Le Quang Phuc` (`shared`/`security`/`identity`/`notification`), `thanhnguyen4079` (`property`/`billing`/`collection`), `hunganh` (`residency`/`contribution`), `Ha Tien Khiem` (`chatbot`) |
+| Developers (Frontend & Ops) | Xây dựng giao diện Web (`frontend/`), cấu hình Docker Compose/Nginx triển khai (`deploy/`) | `NhatMinh0311` (`frontend`, `deploy`), phối hợp UI/Widget với `Ha Tien Khiem` và `thanhnguyen4079` |
+| Stakeholder/người dùng nghiệp vụ | Đối chiếu kịch bản trong Sprint Review, phản hồi kết quả và nhu cầu | Ban giảng huấn / đại diện đánh giá môn học |
 
 Một nhóm nhỏ có thể kiêm nhiệm phù hợp nhưng vẫn giữ rõ trách nhiệm. AI hỗ trợ phân tích, code, tài liệu và kiểm chứng; không tự nhận vai trò PO, tự chốt nghiệp vụ hoặc tạo bằng chứng review của con người.
 
@@ -86,6 +86,8 @@ Khuyến nghị ban đầu mỗi người chỉ có một item đang triển kha
 - Không kéo dài sprint vì thiếu việc. Item chưa đạt DoD quay về backlog để lập kế hoạch lại; nêu rõ phần đã có/chưa có nhưng không tính phần chưa Done là Increment.
 - Review ghi kịch bản demo, bằng chứng, phản hồi và item mới. Retro chọn hành động cải thiện có thể theo dõi ở sprint tiếp theo.
 
-## 8. Vai trò của tài liệu hiện tại
+## 8. Quy ước thực thi song song & trạng thái hiện tại
 
-Đợt này chuẩn bị tài liệu và quy ước để nhóm bắt đầu, không gọi đây là "Sprint 0 chuẩn Scrum" và không đánh dấu Sprint 1 đã chạy. Cần nhóm phân công vai trò, chọn lịch và chốt các điểm mở của Sprint 1 trước khi cam kết triển khai.
+- Nhóm **không chạy 2 Sprint chồng chéo ngày** trên cùng nhánh `main`; thay vào đó, mỗi Sprint có một Sprint Goal chung và chia thành nhiều **Track song song** theo bảng phân quyền module ở [conventions.md mục 8](conventions.md#8-ai-được-sửa-file-nào).
+- Trước khi hai track phụ thuộc nhau bắt đầu code song song, bên cung cấp phải chốt chữ ký trong `<module>.api` (và giữ sớm số migration Flyway nếu có đổi schema).
+- Hiện nhóm đã hoàn tất Sprint 1–4 ([sprint-01.md](sprints/sprint-01.md) → [sprint-04.md](sprints/sprint-04.md)) và đề xuất [sprint-05.md](sprints/sprint-05.md) (`Proposed`) cho các hạng mục còn lại trong [backlog.md](backlog.md).
