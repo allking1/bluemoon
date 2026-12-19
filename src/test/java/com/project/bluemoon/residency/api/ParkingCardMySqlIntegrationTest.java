@@ -1,6 +1,7 @@
 package com.project.bluemoon.residency.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -19,6 +20,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
@@ -149,6 +151,63 @@ class ParkingCardMySqlIntegrationTest {
     }
 
     @Test
+    void replacementCannotOverlapRevokedCardButCanStartOnItsEndDate() throws Exception {
+        var resident = fixtures.createActiveAccount("USER", "parking-replacement");
+        LocalDate moveInDate = LocalDate.of(2026, 4, 1);
+        long household = createHousehold(resident.personId(), "E", moveInDate);
+        long unit = newUnit("E");
+        moveIn(household, unit, moveInDate);
+        String plate = "E-" + suffix;
+        String issuePath = "/api/v1/households/" + household + "/parking-cards";
+        LocalDate end = LocalDate.of(2026, 6, 15);
+        long original = send(issuePath, manager, Map.of("vehicleType", "MOTORBIKE", "licensePlate", plate,
+                "cardNumber", "OLD-" + suffix, "validFrom", "2026-05-01"), 201).path("cardId").asLong();
+        revoke(original, end);
+
+        for (String from : List.of("2026-05-20", "2026-04-20")) {
+            assertEquals("PARKING_CARD_PERIOD_OVERLAP", send(issuePath, manager, Map.of(
+                    "vehicleType", "MOTORBIKE", "licensePlate", plate, "cardNumber", "NEW-" + suffix,
+                    "validFrom", from), 409).path("errorCode").asText());
+        }
+
+        long pending = send("/api/v1/parking-cards/requests", resident.token(),
+                Map.of("vehicleType", "MOTORBIKE", "licensePlate", plate), 201).path("cardId").asLong();
+        String approve = "/api/v1/parking-cards/" + pending + "/approve";
+        for (String from : List.of("2026-05-20", "2026-04-20")) {
+            assertEquals("PARKING_CARD_PERIOD_OVERLAP", send(approve, manager,
+                    Map.of("cardNumber", "NEW-" + suffix, "validFrom", from), 409)
+                    .path("errorCode").asText());
+        }
+        assertEquals("ACTIVE", send(approve, manager, Map.of("cardNumber", "NEW-" + suffix, "validFrom", end),
+                200).path("status").asText());
+        revoke(pending, end);
+        send(issuePath, manager, Map.of("vehicleType", "MOTORBIKE", "licensePlate", plate,
+                "cardNumber", "COUNTER-" + suffix, "validFrom", end), 201);
+
+        assertEquals(Map.of(unit, new UnitVehicleCounts(1, 0)),
+                lookup.countEffectiveCardsByUnitOn(List.of(unit), LocalDate.of(2026, 6, 1)));
+        assertEquals(Map.of(unit, new UnitVehicleCounts(1, 0)),
+                lookup.countEffectiveCardsByUnitOn(List.of(unit), end));
+    }
+
+    @Test
+    void cardRevokedOnItsStartDateDoesNotReserveAnEffectivePeriod() throws Exception {
+        var resident = fixtures.createActiveAccount("USER", "parking-empty-period");
+        LocalDate from = fixtures.today().minusDays(1);
+        long household = createHousehold(resident.personId(), "F", from);
+        long unit = newUnit("F");
+        moveIn(household, unit, from);
+        String path = "/api/v1/households/" + household + "/parking-cards";
+        var input = Map.of("vehicleType", "CAR", "licensePlate", "F-" + suffix,
+                "cardNumber", "F-" + suffix, "validFrom", from);
+        long original = send(path, manager, input, 201).path("cardId").asLong();
+        revoke(original, from);
+        assertEquals(Map.of(), lookup.countEffectiveCardsByUnitOn(List.of(unit), from));
+        send(path, manager, input, 201);
+        assertEquals(Map.of(unit, new UnitVehicleCounts(0, 1)), lookup.countEffectiveCardsByUnitOn(List.of(unit), from));
+    }
+
+    @Test
     void dayOneCountsUseRevokedCardAndHistoricalUnitAfterTransfer() throws Exception {
         var user = fixtures.createActiveAccount("USER", "parking-historical");
         LocalDate monthStart = fixtures.today().minusMonths(2).withDayOfMonth(1);
@@ -170,6 +229,63 @@ class ParkingCardMySqlIntegrationTest {
         assertEquals(Map.of(), lookup.countEffectiveCardsByUnitOn(List.of(first, next), monthStart.plusMonths(1)));
     }
 
+    @Test
+    void futureParkingCardBlocksCancellingMoveInAndLeavingBeforeItsStart() throws Exception {
+        var resident = fixtures.createActiveAccount("USER", "future-parking");
+        LocalDate moveIn = fixtures.today().plusDays(2);
+        LocalDate cardStart = moveIn.plusDays(3);
+        long household = createHousehold(resident.personId(), "G", fixtures.today());
+        String base = "/api/v1/households/" + household;
+        long occupancy = moveIn(household, newUnit("G"), moveIn);
+        String plate = "FUTURE-" + suffix.toUpperCase(Locale.ROOT);
+        String number = "CARD-" + suffix.toUpperCase(Locale.ROOT);
+        long cardId = send(base + "/parking-cards", manager,
+                Map.of("vehicleType", "CAR", "licensePlate", plate, "cardNumber", number, "validFrom", cardStart),
+                201).path("cardId").asLong();
+        var history = mvc.perform(get(base + "/occupancy-changes").header("Authorization", "Bearer " + manager))
+                .andExpect(status().isOk()).andReturn();
+        long changeId = mapper.readTree(history.getResponse().getContentAsString())
+                .path("items").get(0).path("changeId").asLong();
+        String cancelPath = base + "/occupancy-changes/" + changeId + "/cancel";
+        JsonNode cancellation = send(cancelPath, manager, Map.of(), 409);
+        assertEquals("OCCUPANCY_HAS_PARKING_CARDS", cancellation.path("errorCode").asText());
+        assertTrue(cancellation.path("detail").asText().contains(number + " (" + plate + ")"));
+        assertEquals("OCCUPANCY_HAS_PARKING_CARDS",
+                send(base + "/occupancies/" + occupancy + "/leave", manager, Map.of("validTo", cardStart), 409)
+                        .path("errorCode").asText());
+
+        revoke(cardId, cardStart);
+        send(cancelPath, manager, Map.of(), 200);
+    }
+
+    @Test
+    void scheduledRevocationReservesPhysicalNumberUntilItsExclusiveEnd() throws Exception {
+        var resident = fixtures.createActiveAccount("USER", "future-card-number");
+        LocalDate today = fixtures.today();
+        LocalDate cutoff = today.plusDays(4);
+        long household = createHousehold(resident.personId(), "H", today.minusDays(5));
+        moveIn(household, newUnit("H"), today.minusDays(5));
+        String issue = "/api/v1/households/" + household + "/parking-cards";
+        String number = "PHYSICAL-" + suffix;
+        long previous = send(issue, manager, Map.of("vehicleType", "CAR", "licensePlate", "OLD-" + suffix,
+                "cardNumber", number, "validFrom", today), 201).path("cardId").asLong();
+        revoke(previous, cutoff);
+
+        assertEquals("PARKING_CARD_NUMBER_EXISTS", send(issue, manager,
+                Map.of("vehicleType", "CAR", "licensePlate", "NEXT-" + suffix,
+                        "cardNumber", number, "validFrom", cutoff.minusDays(1)), 409).path("errorCode").asText());
+        long pending = send("/api/v1/parking-cards/requests", resident.token(),
+                Map.of("vehicleType", "CAR", "licensePlate", "NEXT-" + suffix), 201).path("cardId").asLong();
+        String approve = "/api/v1/parking-cards/" + pending + "/approve";
+        assertEquals("PARKING_CARD_NUMBER_EXISTS", send(approve, manager,
+                Map.of("cardNumber", number, "validFrom", cutoff.minusDays(1)), 409).path("errorCode").asText());
+        assertEquals("ACTIVE", send(approve, manager,
+                Map.of("cardNumber", number, "validFrom", cutoff), 200).path("status").asText());
+        revoke(pending, cutoff);
+        send(issue, manager, Map.of("vehicleType", "CAR", "licensePlate", "THIRD-" + suffix,
+                "cardNumber", number, "validFrom", cutoff), 201);
+    }
+
     private long createHousehold(long personId, String key, LocalDate from) throws Exception {
         long id = send("/api/v1/households", manager,
                 Map.of("headPersonId", personId, "householdCode", "PK-" + key + "-" + suffix, "validFrom", from),
@@ -185,6 +301,10 @@ class ParkingCardMySqlIntegrationTest {
     private long moveIn(long household, long unit, LocalDate from) throws Exception {
         return send("/api/v1/households/" + household + "/occupancies", manager,
                 Map.of("unitId", unit, "validFrom", from), 201).path("occupancyId").asLong();
+    }
+
+    private void revoke(long cardId, LocalDate on) throws Exception {
+        send("/api/v1/parking-cards/" + cardId + "/revoke", manager, Map.of("validTo", on, "reason", "Replaced"), 200);
     }
 
     private Set<String> parkingNotifications(String token, long id) throws Exception {

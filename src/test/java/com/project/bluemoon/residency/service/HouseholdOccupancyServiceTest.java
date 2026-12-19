@@ -21,6 +21,7 @@ import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
 import com.project.bluemoon.residency.repository.HouseholdOccupancyChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdOccupancyRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
+import com.project.bluemoon.residency.repository.ParkingCardRepository;
 import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.shared.exception.ConflictException;
 import java.sql.SQLIntegrityConstraintViolationException;
@@ -65,6 +66,7 @@ class HouseholdOccupancyServiceTest {
                 memberships,
                 occupancies,
                 changes,
+                mock(ParkingCardRepository.class),
                 lockCoordinator,
                 ResidencyDeadlockRetryExecutor.directForTest(),
                 unitLookup,
