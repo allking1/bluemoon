@@ -1,17 +1,18 @@
 # Quy tắc nghiệp vụ chung cư BlueMoon (Tài liệu chuẩn cho Trợ lý)
 
-> Nguồn chuẩn: `docs/domain.md` và `docs/api/{identity,property,residency}.md`. Không chứa dữ liệu cư dân thật hay đơn giá chưa phê duyệt.
+> Nguồn chuẩn: `docs/domain.md` và `docs/api/{identity,property,residency,billing,collection,contribution}.md`. Không chứa dữ liệu cư dân thật hay đơn giá chưa phê duyệt.
 
 ## 1. Trạng thái các chức năng trên hệ thống hiện tại
 - **Đã triển khai và đang sử dụng trên hệ thống:**
   1. Đăng ký, đăng nhập, quản lý phiên, đổi mật khẩu, gửi và duyệt đơn xác minh cư dân, quản lý hồ sơ người (`Person`) và quản trị tài khoản/vai trò (`BM-001..BM-005`).
   2. Quản lý tài sản/căn hộ (`Unit`), ghi nhận đồng sở hữu, đóng kỳ sở hữu, chuyển nhượng và gán người chịu phí (`BM-006..BM-007`).
   3. Quản lý hộ gia đình (`Household`), thành viên, đổi chủ hộ, đóng hộ, nhận/chuyển/rời căn ở chính và hủy các lịch biến động tương lai (`BM-008..BM-009`).
-- **Đã có quy tắc nghiệp vụ V1 nhưng CHƯA mở chức năng trên giao diện/API (thuộc các giai đoạn tiếp theo):**
-  - Cấu hình biểu phí và lập/xem hóa đơn (`BM-010..BM-012`).
-  - Ghi nhận thu phí và hủy phiếu thu nhập nhầm `VOID` (`BM-013..BM-014`).
-  - Mở đợt và ghi nhận đóng góp tự nguyện (`BM-015..BM-016`).
-  - Báo cáo tổng hợp thu phí, công nợ, đóng góp, cư trú (`BM-017..BM-018`).
+  4. Cấu hình loại phí/biểu phí, lập và phát hành hóa đơn, xem nghĩa vụ và số còn phải thu (`BM-010..BM-012`).
+  5. Ghi nhận thu phí thủ công và hủy phiếu thu nhập nhầm `VOID` (`BM-013..BM-014`).
+  6. Mở và quản lý các đợt đóng góp tự nguyện (`BM-015..BM-016`).
+- **Đang phát triển / chưa mở đầy đủ qua backend chính thức:**
+  - Hệ thống thông báo cư dân (`notification`).
+  - Báo cáo tổng hợp chuyên biệt thu phí, công nợ, đóng góp, cư trú (`BM-017..BM-018`).
 
 ## 2. Phạm vi tài sản và tách biệt các khái niệm
 - Hệ thống quản lý một chung cư gồm 3 loại tài sản: **Căn hộ (`APARTMENT`)**, **Penthouse (`PENTHOUSE`)** và **Ki-ốt (`KIOSK`)**.
@@ -27,9 +28,9 @@
 ## 3. Vai trò, Tài khoản và Phân quyền thực tế
 - Có 4 vai trò hệ thống (mọi thao tác nghiệp vụ đều yêu cầu tài khoản ở trạng thái **Hoạt động `ACTIVE`**):
   - **Quản trị hệ thống (`ADMIN`)**: quản lý tài khoản, gán/thu hồi vai trò, vô hiệu hóa/kích hoạt tài khoản, duyệt/từ chối đơn xác minh và tạo/sửa/tra cứu hồ sơ `Person` để đối chiếu. **Lưu ý:** `ADMIN` không mặc nhiên có mọi quyền nghiệp vụ — `ADMIN` **không** thao tác hay xem trực tiếp dữ liệu căn hộ, sở hữu, người chịu phí hoặc hộ cư trú (trừ khi tài khoản đó được gán thêm vai trò `MANAGER` hoặc `ACCOUNTANT`).
-  - **Ban quản lý (`MANAGER`)**: toàn quyền tạo/sửa/tra cứu hồ sơ `Person`, căn hộ (`Unit`), sở hữu, người chịu phí, hộ gia đình và cư trú (lộ trình tiếp theo có thêm cấu hình biểu phí).
-  - **Kế toán (`ACCOUNTANT`)**: có quyền **xem/tra cứu** hồ sơ `Person`, căn hộ, lịch sử sở hữu, lịch sử người chịu phí, hộ gia đình và cư trú (không có quyền thêm/sửa/xóa các dữ liệu này); trong lộ trình tiếp theo phụ trách lập hóa đơn, ghi nhận thu tiền và theo dõi công nợ.
-  - **Cư dân (`USER`)**: xem hồ sơ cá nhân của mình, đổi mật khẩu, đăng xuất thiết bị; khi mở chức năng hóa đơn sẽ được xem hóa đơn ghi cho chính `Person` đã xác minh của mình.
+  - **Ban quản lý (`MANAGER`)**: toàn quyền tạo/sửa/tra cứu hồ sơ `Person`, căn hộ (`Unit`), sở hữu, người chịu phí, hộ gia đình, cư trú, cấu hình loại phí/biểu phí và quản lý đợt đóng góp tự nguyện.
+  - **Kế toán (`ACCOUNTANT`)**: có quyền **xem/tra cứu** hồ sơ `Person`, căn hộ, lịch sử sở hữu, lịch sử người chịu phí, hộ gia đình, cư trú, biểu phí và đợt đóng góp (không có quyền sửa các dữ liệu này); phụ trách lập/phát hành hóa đơn, ghi nhận thu tiền, hủy phiếu nhập nhầm (`VOID`) và theo dõi công nợ.
+  - **Cư dân (`USER`)**: xem hồ sơ cá nhân của mình, đổi mật khẩu, đăng xuất thiết bị và xem hóa đơn ghi cho chính `Person` đã xác minh của mình.
 - **Tự đăng ký và xác minh (`L-06`)**: Người dùng tự đăng ký sẽ ở trạng thái **Chờ xác minh (`PENDING_VERIFICATION`)**, chưa có vai trò. Khi `ADMIN` duyệt đơn, hệ thống đối chiếu và liên kết 1-1 với hồ sơ `Person`, cấp vai trò `USER` và chuyển tài khoản sang `ACTIVE`. Nếu đơn bị từ chối, người dùng thấy lý do và có thể gửi đơn xác minh mới.
 - **Bảo mật phiên (`L-15`)**: Đăng nhập sai 5 lần liên tiếp bị khóa tạm 15 phút. Đổi mật khẩu, đổi vai trò, vô hiệu hóa tài khoản hoặc đăng xuất mọi thiết bị sẽ hủy hiệu lực các phiên cũ và buộc đăng nhập lại. Một người khi trở thành nhân viên không lập tài khoản thứ hai mà được gán thêm vai trò vào tài khoản đã có.
 
@@ -64,7 +65,7 @@
 - **Điều kiện đóng hộ**: Hộ bắt buộc phải **rời căn ở chính trước** ngày đóng hộ và không còn lịch biến động tương lai xung đột. Khi đóng hộ, mọi thành viên đang mở kết thúc tại ngày đóng và hộ chuyển sang `CLOSED` (V1 không mở lại hộ đã đóng).
 - **Hủy lịch tương lai**: Chỉ hủy được biến động khi **chưa tới ngày hiệu lực** và phải hủy **theo thứ tự ngược** (hủy bước đặt sau trước); mọi sự kiện đặt và hủy đều giữ lại dấu vết. Tạm vắng không tự làm mất tư cách thành viên hộ; nghiệp vụ đăng ký tạm trú/tạm vắng riêng chưa triển khai ở giai đoạn hiện tại.
 
-## 7. Quy tắc Hóa đơn, Thu phí và Đóng góp (lộ trình V1 — chưa mở trên giao diện hiện tại)
+## 7. Quy tắc Hóa đơn, Thu phí và Đóng góp
 - **Quyền xem hóa đơn (`L-07`)**: `USER` chỉ xem được hóa đơn có người chịu phí trùng với hồ sơ `Person` đã xác minh của chính mình. Chủ hộ, đồng sở hữu khác hoặc người nộp thay không tự có quyền xem. Chủ cũ vẫn xem được hóa đơn các kỳ cũ ghi tên mình.
 - **Tính tiền và phát hành (`L-08`, `L-09`)**: Tiền tính bằng **VND**, làm tròn nguyên đồng (`HALF_UP`). Thiếu người chịu phí, thiếu diện tích hoặc thiếu đơn giá hợp lệ thì không phát hành hóa đơn (không áp giá căn hộ ở cho ki-ốt theo suy đoán). Hóa đơn nháp sửa được; hóa đơn đã phát hành không sửa số tiền (chỉ hủy và lập bản thay thế khi chưa có khoản thu hợp lệ; đã có thu hợp lệ thì khóa sửa/hủy).
 - **Ghi thu và `VOID` (`L-10`, `L-11`)**: Thu thủ công tiền mặt/chuyển khoản, đóng nhiều lần được nhưng không vượt số phải thu. `VOID` chỉ để hủy phiếu ghi thu nhập nhầm (giữ người, thời điểm, lý do), không xóa dữ liệu và không phải hoàn tiền (V1 không có hoàn tiền hay trả trước).

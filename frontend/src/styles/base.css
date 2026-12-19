@@ -355,7 +355,7 @@ a:hover { color: var(--bm-primary-hover); }
 .bm-chat__footer {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
 }
-.bm-chat__footer .bm-hint, .bm-chat__privacy { font-size: 12px; }
+.bm-chat__footer .bm-hint, .bm-chat__privacy, .bm-chat__disclaimer { font-size: 12px; }
 
 @media (max-width: 720px) {
   .bm-chat { right: 12px; bottom: 12px; }

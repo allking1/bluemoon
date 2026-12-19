@@ -3,7 +3,7 @@
 **Trạng thái:** Draft / In Progress (V1 stateless — chưa lưu lịch sử hội thoại vào DB).
 
 **Phạm vi chức năng:**
-- **BM-022 (Story — Giai đoạn 1 Backend):** Cung cấp endpoint hỏi đáp quy tắc nghiệp vụ chung cư BlueMoon. Backend nạp tài liệu quy tắc Markdown nội bộ (`src/main/resources/chatbot/business-rules.md`) làm `system_instruction`, kết hợp ngữ cảnh hội thoại ngắn và câu hỏi của người dùng rồi gọi **Gemini API** (tương thích gói **Free Tier**).
+- **BM-022 (Story — Giai đoạn 1 Backend):** Cung cấp endpoint hỏi đáp quy tắc nghiệp vụ chung cư BlueMoon và giải đáp tham khảo kiến thức phổ thông về Luật Nhà ở, Luật Đất đai, Luật Cư trú, Quy chế quản lý nhà chung cư Việt Nam. Backend nạp tài liệu quy tắc Markdown nội bộ (`src/main/resources/chatbot/business-rules.md`) cùng chỉ dẫn 2 tầng làm `system_instruction`, kết hợp ngữ cảnh hội thoại ngắn và câu hỏi của người dùng rồi gọi **Gemini API** (tương thích gói **Free Tier**). AI có thể đưa thông tin chưa chính xác hoặc chưa cập nhật mới nhất nên giao diện luôn hiển thị lưu ý để người dùng kiểm chứng lại.
 - **Không đổi schema DB:** V1 không tạo bảng hay Flyway migration mới (lịch sử ngắn do client giữ trong phiên và gửi kèm tối đa 6 tin nhắn gần nhất).
 - **Bảo mật & Dữ liệu cá nhân:**
   - `GEMINI_API_KEY` chỉ lưu phía server qua biến môi trường, truyền qua HTTP header `x-goog-api-key` (không đưa lên URL, không ghi log, không trả về client).
