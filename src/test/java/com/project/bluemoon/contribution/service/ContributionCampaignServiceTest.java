@@ -35,6 +35,8 @@ import java.util.Optional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -52,6 +54,7 @@ class ContributionCampaignServiceTest {
     private ContributionCampaignRepository campaigns;
     private HouseholdLookup householdLookup;
     private CurrentAccount currentAccount;
+    private ApplicationEventPublisher eventPublisher;
     private ContributionCampaignService service;
 
     @BeforeEach
@@ -59,6 +62,7 @@ class ContributionCampaignServiceTest {
         campaigns = mock(ContributionCampaignRepository.class);
         householdLookup = mock(HouseholdLookup.class);
         currentAccount = mock(CurrentAccount.class);
+        eventPublisher = mock(ApplicationEventPublisher.class);
         service = serviceAt(VN_MIDNIGHT_DEC_10);
         when(currentAccount.requireActiveManager()).thenReturn(2L);
         when(currentAccount.requireActiveManagerOrAccountant()).thenReturn(2L);
@@ -96,6 +100,7 @@ class ContributionCampaignServiceTest {
         assertNull(res.closedAt());
         assertEquals(0L, res.version());
         verify(campaigns).existsByCodeIgnoreCase("TET-2027");
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
@@ -303,6 +308,7 @@ class ContributionCampaignServiceTest {
         ConflictException endedErr = assertThrows(ConflictException.class, () -> service.open(1L));
         assertEquals(ContributionErrors.CAMPAIGN_ALREADY_ENDED, endedErr.getCode());
         verify(campaigns, never()).saveAndFlush(any());
+        verifyNoInteractions(eventPublisher);
 
         // Same campaign opened 1 second earlier (2026-12-09T16:59:59Z = 2026-12-09 23:59:59 VN) succeeds
         ContributionCampaignService beforeMidnightService = serviceAt(VN_BEFORE_MIDNIGHT_DEC_09);
@@ -311,6 +317,17 @@ class ContributionCampaignServiceTest {
         assertEquals(ContributionCampaignStatus.OPEN, openedBeforeMidnight.status());
         assertEquals(2L, openedBeforeMidnight.openedByAccountId());
         assertEquals(VN_BEFORE_MIDNIGHT_DEC_09, openedBeforeMidnight.openedAt());
+
+        ArgumentCaptor<ContributionCampaignOpenedNotificationEvent> eventCaptor =
+                ArgumentCaptor.forClass(ContributionCampaignOpenedNotificationEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        ContributionCampaignOpenedNotificationEvent openedEvent = eventCaptor.getValue();
+        assertEquals(1L, openedEvent.campaignId());
+        assertEquals("END-TODAY", openedEvent.campaignCode());
+        assertEquals("Name END-TODAY", openedEvent.campaignName());
+        assertEquals("Desc", openedEvent.description());
+        assertEquals(LocalDate.of(2026, 12, 1), openedEvent.startsOn());
+        assertEquals(LocalDate.of(2026, 12, 10), openedEvent.endsOn());
 
         // Opening before startsOn and on startsOn at VN midnight (2026-12-10) succeeds
         ContributionCampaign beforeStart = campaign(2L, "FUTURE-START", ContributionCampaignStatus.DRAFT,
@@ -395,6 +412,7 @@ class ContributionCampaignServiceTest {
         assertEquals(ContributionErrors.CAMPAIGN_STATUS_NOT_OPEN, closeClosed.getCode());
         ConflictException closeDraft = assertThrows(ConflictException.class, () -> service.close(13L));
         assertEquals(ContributionErrors.CAMPAIGN_STATUS_NOT_OPEN, closeDraft.getCode());
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
@@ -457,7 +475,7 @@ class ContributionCampaignServiceTest {
 
     private ContributionCampaignService serviceAt(Instant instant) {
         return new ContributionCampaignService(
-                campaigns, householdLookup, currentAccount, Clock.fixed(instant, ZoneOffset.UTC));
+                campaigns, householdLookup, currentAccount, Clock.fixed(instant, ZoneOffset.UTC), eventPublisher);
     }
 
     private static ContributionCampaign campaign(long id,

@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -38,15 +39,18 @@ public class ContributionCampaignService {
     private final HouseholdLookup householdLookup;
     private final CurrentAccount currentAccount;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     public ContributionCampaignService(ContributionCampaignRepository campaigns,
                                        HouseholdLookup householdLookup,
                                        CurrentAccount currentAccount,
-                                       Clock clock) {
+                                       Clock clock,
+                                       ApplicationEventPublisher eventPublisher) {
         this.campaigns = campaigns;
         this.householdLookup = householdLookup;
         this.currentAccount = currentAccount;
         this.clock = clock;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -150,7 +154,9 @@ public class ContributionCampaignService {
                     "Campaign has already ended");
         }
         campaign.open(actorAccountId, clock.instant());
-        return toResponse(saveWithIntegrityGuard(campaign));
+        ContributionCampaign saved = saveWithIntegrityGuard(campaign);
+        publishOpenedNotification(saved);
+        return toResponse(saved);
     }
 
     @Transactional
@@ -263,6 +269,16 @@ public class ContributionCampaignService {
 
     private static ResourceNotFoundException notFound(long campaignId) {
         return new ResourceNotFoundException("Contribution campaign not found");
+    }
+
+    private void publishOpenedNotification(ContributionCampaign campaign) {
+        eventPublisher.publishEvent(new ContributionCampaignOpenedNotificationEvent(
+                campaign.getId(),
+                campaign.getCode(),
+                campaign.getName(),
+                campaign.getDescription(),
+                campaign.getStartsOn(),
+                campaign.getEndsOn()));
     }
 
     private ContributionCampaignResponse toResponse(ContributionCampaign campaign) {

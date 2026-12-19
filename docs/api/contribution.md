@@ -196,6 +196,7 @@ Chỉ cho phép sửa khi đợt ở trạng thái `DRAFT`, sử dụng Optimist
   - Cho phép mở **trước, đúng hoặc sau ngày `startsOn`** (bao gồm mở muộn), miễn đợt chưa hết hạn tại hôm nay theo `Asia/Ho_Chi_Minh`: bắt buộc `endsOn == null || endsOn.isAfter(today)`. Nếu `endsOn <= today`, từ chối `409 CAMPAIGN_ALREADY_ENDED` vì khoảng hiệu lực `[startsOn, endsOn)` đã kết thúc.
   - Mở muộn không làm thay đổi biên `[startsOn, endsOn)` dùng để kiểm tra `receivedOn` khi ghi thu (BM-016).
   - Ghi nhận `status = OPEN`, `openedByAccountId`, `openedAt` (UTC `Instant`).
+  - **Thông báo In-App tự động (`AFTER_COMMIT`):** Sau khi transaction mở đợt commit thành công (khi `bluemoon.notification.events.enabled=true`, mặc định bật), hệ thống gửi thông báo `SYSTEM` qua `notification.api.NotificationPublisher` tới toàn bộ tài khoản đang `ACTIVE` (`identity.api.AccountDirectory.findAllActiveAccountIds()`) với `category = CONTRIBUTION`, `priority = NORMAL`, `referenceType = CONTRIBUTION_CAMPAIGN`, `referenceId = campaignId`, `dedupKey = CONTRIB_CAMPAIGN_OPENED:<campaignId>`. Nội dung ghi rõ đợt đóng góp là tự nguyện (không phát sinh công nợ bắt buộc) và diễn đạt đúng khoảng nửa mở `[startsOn, endsOn)` (khi có `endsOn`, ngày nhận cuối là `endsOn - 1`). Nếu phát thông báo lỗi, chỉ ghi log cảnh báo và không rollback thao tác mở đợt.
 - **Response `200 OK`:** `ContributionCampaignResponse` với `status = OPEN`, `openedByAccountId`, `openedAt` và `version` tăng.
 - **Lỗi:**
   - `400 TYPE_MISMATCH`

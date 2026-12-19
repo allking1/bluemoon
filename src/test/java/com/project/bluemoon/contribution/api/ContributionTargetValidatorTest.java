@@ -29,6 +29,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class ContributionTargetValidatorTest {
@@ -46,7 +47,11 @@ class ContributionTargetValidatorTest {
         householdLookup = mock(HouseholdLookup.class);
         currentAccount = mock(CurrentAccount.class);
         ContributionCampaignService service = new ContributionCampaignService(
-                campaigns, householdLookup, currentAccount, Clock.fixed(NOW, ZoneOffset.UTC));
+                campaigns,
+                householdLookup,
+                currentAccount,
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                mock(ApplicationEventPublisher.class));
         validator = new ContributionTargetValidatorImpl(service);
     }
 

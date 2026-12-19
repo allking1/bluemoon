@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,6 +48,20 @@ public final class ContributionTestFixtures {
     private static final String SQL_DELETE_CAMPAIGN_BY_ID = loadSql("contribution/delete_campaign_by_id.sql");
     private static final String SQL_DELETE_CAMPAIGNS_BY_ACCOUNT =
             loadSql("contribution/delete_campaigns_by_account.sql");
+    private static final String SQL_FIND_CAMPAIGN_IDS_BY_ACCOUNT =
+            loadSql("contribution/find_campaign_ids_by_account.sql");
+    private static final String SQL_FIND_NOTIFICATION_MESSAGE_IDS_BY_CAMPAIGN =
+            loadSql("contribution/find_notification_message_ids_by_campaign.sql");
+    private static final String SQL_DELETE_NOTIFICATION_RECIPIENTS_BY_MESSAGE =
+            loadSql("contribution/delete_notification_recipients_by_message.sql");
+    private static final String SQL_DELETE_NOTIFICATION_TARGETS_BY_MESSAGE =
+            loadSql("contribution/delete_notification_targets_by_message.sql");
+    private static final String SQL_DELETE_NOTIFICATION_MESSAGE_BY_ID =
+            loadSql("contribution/delete_notification_message_by_id.sql");
+    private static final String SQL_DELETE_NOTIFICATION_RECIPIENTS_BY_ACCOUNT =
+            loadSql("contribution/delete_notification_recipients_by_account.sql");
+    private static final String SQL_COUNT_NOTIFICATION_RECIPIENTS_BY_ACCOUNT_AND_CAMPAIGN =
+            loadSql("contribution/count_notification_recipients_by_account_and_campaign.sql");
     private static final String SQL_DELETE_HOUSEHOLD_OCCUPANCIES =
             loadSql("contribution/delete_household_occupancies_by_household.sql");
     private static final String SQL_DELETE_HOUSEHOLD_OCCUPANCY_CHANGES =
@@ -148,6 +163,28 @@ public final class ContributionTestFixtures {
         long accountId = insertPendingAccount(username, passwordEncoder.encode(password));
         jdbc.update(SQL_INSERT_USER_ROLE, accountId, roleCode);
         return login(username, password);
+    }
+
+    public long createPendingUserAccount(String label) {
+        String shortId = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        String username = ("con_pend_" + label + "_" + shortId).toLowerCase();
+        String password = UUID.randomUUID().toString().substring(0, 16);
+        long accountId = insertPendingAccount(username, passwordEncoder.encode(password));
+        jdbc.update(SQL_INSERT_USER_ROLE, accountId, "USER");
+        return accountId;
+    }
+
+    public int countNotificationRecipientsForCampaign(long accountId, long campaignId) {
+        Integer count = jdbc.queryForObject(
+                SQL_COUNT_NOTIFICATION_RECIPIENTS_BY_ACCOUNT_AND_CAMPAIGN,
+                Integer.class,
+                accountId,
+                campaignId);
+        return count != null ? count : 0;
+    }
+
+    public int countNotificationMessagesForCampaign(long campaignId) {
+        return jdbc.queryForList(SQL_FIND_NOTIFICATION_MESSAGE_IDS_BY_CAMPAIGN, Long.class, campaignId).size();
     }
 
     public void disableAccount(String adminToken, long accountId) throws Exception {
@@ -308,11 +345,30 @@ public final class ContributionTestFixtures {
 
     public void cleanup() {
         transactionTemplate.executeWithoutResult(status -> {
-            List<Long> campaignIds = new ArrayList<>(trackedCampaignIds);
-            for (Long campaignId : campaignIds) {
+            List<Long> accountIds = new ArrayList<>(trackedAccountIds);
+            Set<Long> allCampaignIds = new LinkedHashSet<>(trackedCampaignIds);
+            for (Long accountId : accountIds) {
+                allCampaignIds.addAll(jdbc.queryForList(
+                        SQL_FIND_CAMPAIGN_IDS_BY_ACCOUNT, Long.class, accountId, accountId, accountId));
+            }
+
+            Set<Long> messageIds = new LinkedHashSet<>();
+            for (Long campaignId : allCampaignIds) {
+                messageIds.addAll(jdbc.queryForList(
+                        SQL_FIND_NOTIFICATION_MESSAGE_IDS_BY_CAMPAIGN, Long.class, campaignId));
+            }
+            for (Long messageId : messageIds) {
+                jdbc.update(SQL_DELETE_NOTIFICATION_RECIPIENTS_BY_MESSAGE, messageId);
+                jdbc.update(SQL_DELETE_NOTIFICATION_TARGETS_BY_MESSAGE, messageId);
+                jdbc.update(SQL_DELETE_NOTIFICATION_MESSAGE_BY_ID, messageId);
+            }
+            for (Long accountId : accountIds) {
+                jdbc.update(SQL_DELETE_NOTIFICATION_RECIPIENTS_BY_ACCOUNT, accountId);
+            }
+
+            for (Long campaignId : allCampaignIds) {
                 jdbc.update(SQL_DELETE_CAMPAIGN_BY_ID, campaignId);
             }
-            List<Long> accountIds = new ArrayList<>(trackedAccountIds);
             for (Long accountId : accountIds) {
                 jdbc.update(SQL_DELETE_CAMPAIGNS_BY_ACCOUNT, accountId, accountId, accountId);
             }
