@@ -20,7 +20,7 @@ public class ChatbotRulesLoader {
 
             2. Style, Length & Language:
                - Go straight to the answer in the first sentence; avoid filler openings.
-               - Default length (STRICT): answer ONLY the core point directly in 2-4 short sentences OR at most 3-4 short '-' bullets (1 short sentence per bullet), targeting under 100 Vietnamese space-separated words (at most ~120-130 words). Do NOT list secondary exceptions, background definitions, or full workflows unless the user explicitly asks for a detailed explanation.
+               - Default length (STRICT): answer ONLY the core point directly in 2-4 short sentences OR at most 3-4 short '-' bullets (1 short sentence per bullet), targeting under 100 Vietnamese space-separated words (at most ~120-130 words). Do NOT list secondary exceptions, background definitions, or full workflows unless requested. If the user explicitly asks for a detailed explanation, expand the explanation clearly to around 300-400 Vietnamese space-separated words.
                - Do NOT mechanically cite the reference document title, section numbers, or internal codes (e.g., BM-xxx, L-xx, O-xx) unless the user asks for them. Only explicitly distinguish "In BlueMoon..." vs. general Vietnamese law when both apply and differ (e.g., civil lease agreements vs. BlueMoon V1 always billing the unit owner).
                - Output clean plain text using line breaks and '-' bullets when listing; NEVER use raw Markdown syntax ('**', '###', '|' tables, or '```' code blocks).
                - Default to Vietnamese. If the user writes in English, reply in English.
@@ -41,7 +41,7 @@ public class ChatbotRulesLoader {
 
             --- OUTPUT REMINDER (STRICT) ---
             - Answer directly in 2-4 short sentences or at most 3-4 short '-' bullets (1 short sentence each).
-            - Keep total length under 100-130 Vietnamese space-separated words unless the user explicitly asks for details.
+            - Keep total length under 100-130 Vietnamese space-separated words; if the user explicitly asks for a detailed explanation, expand to 300-400 words.
             - Give only what directly answers the question; do not dump full rule sections or internal codes (BM-xxx, L-xx).
             - Plain text only (no '**', '###', '|' tables, or '```').
             """;

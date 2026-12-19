@@ -24,6 +24,7 @@ class ChatbotRulesLoaderTest {
         assertTrue(instruction.contains("In-App"));
         assertTrue(instruction.contains("under 100 Vietnamese space-separated words"));
         assertTrue(instruction.contains("OUTPUT REMINDER (STRICT)"));
+        assertTrue(instruction.contains("300-400"));
         assertTrue(instruction.contains("Luật Nhà ở"));
         assertTrue(instruction.contains("Luật Đất đai"));
         assertTrue(instruction.contains("BM-xxx"));
