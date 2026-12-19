@@ -1,0 +1,59 @@
+import { apiRequest } from './client'
+import { queryString, type Paged } from './page'
+
+export const VEHICLE_TYPES = ['MOTORBIKE', 'CAR'] as const
+export const PARKING_STATUSES = ['PENDING', 'ACTIVE', 'REJECTED', 'REVOKED', 'CANCELLED'] as const
+export type VehicleType = typeof VEHICLE_TYPES[number]
+export type ParkingStatus = typeof PARKING_STATUSES[number]
+
+export type ParkingCard = {
+  cardId: number
+  householdId: number
+  requestedByAccountId: number
+  vehicleType: VehicleType
+  licensePlate: string
+  vehicleDescription: string | null
+  cardNumber: string | null
+  status: ParkingStatus
+  validFrom: string | null
+  validTo: string | null
+  reviewReason: string | null
+  revokeReason: string | null
+}
+
+type VehicleInput = { vehicleType: VehicleType; licensePlate: string; vehicleDescription: string | null }
+type CardInput = { cardNumber: string; validFrom: string | null }
+const base = '/parking-cards'
+
+export function listParkingCards(filters: {
+  page: number
+  size: number
+  householdId?: number
+  status?: ParkingStatus | ''
+  vehicleType?: VehicleType | ''
+  licensePlate?: string
+  cardNumber?: string
+}) {
+  return apiRequest<Paged<ParkingCard>>(`${base}${queryString(filters)}`)
+}
+
+export const listMyParkingCards = (page: number, size: number) =>
+  apiRequest<Paged<ParkingCard>>(`${base}/my${queryString({ page, size })}`)
+
+export const requestParkingCard = (json: VehicleInput) =>
+  apiRequest<ParkingCard>(`${base}/requests`, { method: 'POST', json })
+
+export const issueParkingCard = (householdId: number, json: VehicleInput & CardInput) =>
+  apiRequest<ParkingCard>(`/households/${householdId}/parking-cards`, { method: 'POST', json })
+
+export const cancelParkingCard = (id: number) =>
+  apiRequest<ParkingCard>(`${base}/${id}/cancel`, { method: 'POST' })
+
+export const approveParkingCard = (id: number, json: CardInput & { reviewReason: string | null }) =>
+  apiRequest<ParkingCard>(`${base}/${id}/approve`, { method: 'POST', json })
+
+export const rejectParkingCard = (id: number, reason: string) =>
+  apiRequest<ParkingCard>(`${base}/${id}/reject`, { method: 'POST', json: { reason } })
+
+export const revokeParkingCard = (id: number, reason: string, validTo: string | null) =>
+  apiRequest<ParkingCard>(`${base}/${id}/revoke`, { method: 'POST', json: { reason, validTo } })

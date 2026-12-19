@@ -18,12 +18,13 @@ import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
 import { first, notFuture, requiredDate } from '../../lib/validation'
 import { NotFoundContent } from '../NotFoundPage'
+import { ParkingCardsPanel } from '../parking/ParkingCardsPage'
 import { HistoryTab } from './HistoryTab'
 import { MembersTab } from './MembersTab'
 import { ResidenceTab } from './ResidenceTab'
 
-type TabId = 'members' | 'residence' | 'history'
-const TAB_IDS: readonly TabId[] = ['members', 'residence', 'history']
+type TabId = 'members' | 'residence' | 'history' | 'parking'
+const TAB_IDS: readonly TabId[] = ['members', 'residence', 'history', 'parking']
 
 export function HouseholdDetailPage() {
   const { householdId } = useParams()
@@ -113,11 +114,13 @@ function HouseholdDetail({ id }: { id: number }) {
                   { id: 'members', label: t('members.tab') },
                   { id: 'residence', label: t('residence.tab') },
                   { id: 'history', label: t('history.tab') },
+                  { id: 'parking', label: t('parking.title') },
                 ]}
               />
               <TabPanel id={tab} idPrefix="household">
                 {tab === 'members' && <MembersTab key={version} household={data} writable={writable} onChanged={refresh} />}
                 {tab === 'residence' && <ResidenceTab key={version} household={data} writable={writable} onChanged={refresh} />}
+                {tab === 'parking' && <ParkingCardsPanel householdId={id} canIssue={writable} />}
                 {tab === 'history' && <HistoryTab key={version} household={data} writable={writable} onChanged={refresh} />}
               </TabPanel>
             </div>

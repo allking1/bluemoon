@@ -238,6 +238,12 @@ function GenerationResultDialog({ result, onClose }: { result: MonthlyGeneration
   )
 }
 
-const SKIP_REASONS = ['SKIPPED_ALREADY_EXISTS', 'SKIPPED_REQUIRES_MANUAL_REPLACEMENT', 'SKIPPED_MISSING_RESPONSIBILITY', 'SKIPPED_MISSING_FEE_RATE'] as const
+const SKIP_REASONS = [
+  'SKIPPED_ALREADY_EXISTS',
+  'SKIPPED_REQUIRES_MANUAL_REPLACEMENT',
+  'SKIPPED_MISSING_RESPONSIBILITY',
+  'SKIPPED_MISSING_FEE_RATE',
+  'SKIPPED_NO_APPLICABLE_FEE_LINES',
+] as const
 type SkipReason = (typeof SKIP_REASONS)[number]
 const isSkipReason = (code: string): code is SkipReason => (SKIP_REASONS as readonly string[]).includes(code)
