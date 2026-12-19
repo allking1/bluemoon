@@ -249,6 +249,7 @@ function TransferOwnershipDialog({ unit, onClose, onDone }: { unit: Unit; onClos
 
   return (
     <FormDialog
+      wide
       title={t('ownership.transferTitle', { code: unit.unitCode })}
       submitLabel={t('ownership.transfer')}
       onClose={onClose}

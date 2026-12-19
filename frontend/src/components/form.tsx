@@ -23,12 +23,12 @@ export function FieldShell({ label, error, hint, optional, children }: ShellProp
         {label}
         {optional && <span className="bm-label__optional"> ({t('form.optional')})</span>}
       </label>
+      {children({ id, describedBy, invalid: Boolean(error) })}
       {hint && (
         <p id={hintId} className="bm-hint">
           {hint}
         </p>
       )}
-      {children({ id, describedBy, invalid: Boolean(error) })}
       {error && (
         <p id={errorId} className="bm-field-error">
           <AlertIcon size={14} />

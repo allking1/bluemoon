@@ -45,7 +45,6 @@ export function CampaignFormDialog({ campaign, onClose, onSaved }: { campaign?: 
         onSaved(saved)
       }}
     >
-      {!campaign && <p className="bm-muted">{t('campaigns.createIntro')}</p>}
       <div className="bm-grid-2">
         <TextField label={t('campaigns.code')} value={code} onChange={setCode} error={errors.code} hint={t('campaigns.codeHint')} autoComplete="off" />
         <TextField label={t('campaigns.name')} value={name} onChange={setName} error={errors.name} />

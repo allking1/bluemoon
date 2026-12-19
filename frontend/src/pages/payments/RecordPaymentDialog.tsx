@@ -158,7 +158,7 @@ export function RecordPaymentDialog({
     setContributions(contributions.map((item) => (item.key === key ? { ...item, ...patch } : item)))
 
   return (
-    <FormDialog title={t('payments.recordTitle')} submitLabel={t('payments.recordSubmit', { total: formatVnd(Number(total)) })} onClose={onClose} validate={validate} onSubmit={submit}>
+    <FormDialog wide title={t('payments.recordTitle')} submitLabel={t('payments.recordSubmit', { total: formatVnd(Number(total)) })} onClose={onClose} validate={validate} onSubmit={submit}>
       <fieldset className="bm-stack" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="bm-card__title" style={{ marginBottom: 8 }}>
           {t('payments.payerSection')}
