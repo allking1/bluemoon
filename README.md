@@ -40,6 +40,7 @@ Mục này mô tả code/config thực tế. Roadmap, sơ đồ và checklist kh
 | [development.md](docs/development.md) | Điều kiện môi trường, cấu hình và lệnh chạy |
 | [frontend/README.md](frontend/README.md) | Cách chạy web frontend cùng backend dev trong container; [DESIGN.md](frontend/DESIGN.md) cho hệ thiết kế |
 | [deploy/README.md](deploy/README.md) | Triển khai production bằng Docker Compose, Nginx, HTTPS và backup/restore |
+| [demo/README.md](demo/README.md) | Chạy demo LAN một lệnh bằng Docker Compose + dữ liệu mẫu tự nạp (tách biệt hoàn toàn với `deploy/`, không dùng cho production) |
 | [testing.md](docs/testing.md) | Test theo rủi ro, bằng chứng và DoD |
 | [agile.md](docs/agile.md) | Vai trò, Planning/Daily/Review/Retro và nguồn trạng thái |
 | [roadmap.md](docs/roadmap.md) | Dự báo sprint, điều chỉnh theo kết quả thực tế |

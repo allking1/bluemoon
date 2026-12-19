@@ -1,0 +1,7 @@
+# Build context là gốc repo; backend demo chỉ cần .mvn, mvnw, pom.xml, src và entrypoint của demo.
+*
+!.mvn/
+!mvnw
+!pom.xml
+!src/
+!demo/backend-entrypoint.sh
