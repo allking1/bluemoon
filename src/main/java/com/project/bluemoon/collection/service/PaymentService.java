@@ -2,6 +2,8 @@ package com.project.bluemoon.collection.service;
 
 import com.project.bluemoon.billing.api.BillingObligationGateway;
 import com.project.bluemoon.billing.api.FeeAllocationCommand;
+import com.project.bluemoon.billing.api.FeeReceiptAllocation;
+import com.project.bluemoon.billing.api.FeeReceiptAllocation;
 import com.project.bluemoon.collection.dto.request.ReceiptAllocationRequest;
 import com.project.bluemoon.collection.dto.request.RecordPaymentRequest;
 import com.project.bluemoon.collection.dto.request.VoidPaymentRequest;
@@ -35,6 +37,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,6 +49,7 @@ import java.util.stream.Collectors;
 import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -56,6 +60,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.LinkedHashSet;
+import org.springframework.context.ApplicationEventPublisher;
+  
 @Service
 public class PaymentService {
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
@@ -71,6 +78,7 @@ public class PaymentService {
     private final CurrentAccount currentAccount;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
     public PaymentService(
             PaymentRepository payments,
@@ -79,7 +87,8 @@ public class PaymentService {
             CollectionPersonLookup collectionPersonLookup,
             CurrentAccount currentAccount,
             Clock clock,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            ApplicationEventPublisher eventPublisher) {
         this.payments = payments;
         this.billingObligationGateway = billingObligationGateway;
         this.contributionTargetValidator = contributionTargetValidator;
@@ -87,6 +96,7 @@ public class PaymentService {
         this.currentAccount = currentAccount;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.eventPublisher = eventPublisher;
     }
 
     /**
@@ -263,8 +273,12 @@ public class PaymentService {
                         r.invoiceLineId(),
                         r.amount().setScale(0, RoundingMode.UNNECESSARY)))
                 .toList();
+        List<FeeReceiptAllocation> feeAllocations = List.of();
         if (!feeCommands.isEmpty()) {
-            billingObligationGateway.allocateFeeReceipts(feeCommands);
+            List<FeeReceiptAllocation> allocated = billingObligationGateway.allocateFeeReceipts(feeCommands);
+            if (allocated != null) {
+                feeAllocations = allocated;
+            }
         }
 
         List<ReceiptAllocationRequest> contributionItems = request.receipts().stream()
@@ -310,7 +324,22 @@ public class PaymentService {
         }
 
         PaymentEntity saved = payments.saveAndFlush(payment);
-        // [NEED-TEAM-AGREEMENT: B9] Hook gắn ApplicationEventPublisher.publishEvent(new PaymentRecordedEvent(...)) cho Notification BM-022c
+
+        Set<Long> recipientPersonIds = new LinkedHashSet<>();
+        if (saved.getPayerPersonId() != null) {
+            recipientPersonIds.add(saved.getPayerPersonId());
+        }
+        for (FeeReceiptAllocation allocation : feeAllocations) {
+            recipientPersonIds.add(allocation.billedPersonId());
+        }
+        if (!recipientPersonIds.isEmpty()) {
+            eventPublisher.publishEvent(new PaymentRecordedNotificationEvent(
+                    saved.getId(),
+                    saved.getPaymentNumber(),
+                    saved.getTotalAmount(),
+                    saved.getPaymentMethod(),
+                    Set.copyOf(recipientPersonIds)));
+        }
         return toPaymentResponse(saved);
     }
 

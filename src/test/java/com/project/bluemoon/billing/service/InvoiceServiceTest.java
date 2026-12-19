@@ -53,6 +53,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.context.ApplicationEventPublisher;
 
 class InvoiceServiceTest {
     private static final Instant NOW = Instant.parse("2026-12-01T08:00:00Z");
@@ -67,7 +68,7 @@ class InvoiceServiceTest {
     private final BillingPersonLookup billingPersonLookup = mock(BillingPersonLookup.class);
     private final BillingActorAccess billingActorAccess = mock(BillingActorAccess.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-
+    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     private final InvoiceService service = new InvoiceService(
             invoices,
             invoiceLines,
@@ -76,7 +77,8 @@ class InvoiceServiceTest {
             propertyBillingLookup,
             billingPersonLookup,
             billingActorAccess,
-            clock);
+            clock,
+            eventPublisher);
 
     @Test
     void createDraftRoundsHalfUpUsesDayOneSnapshotAndForbidsRateFallback() {

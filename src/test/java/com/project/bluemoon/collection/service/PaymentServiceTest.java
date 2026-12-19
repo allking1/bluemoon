@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import com.project.bluemoon.billing.api.BillingObligationGateway;
 import com.project.bluemoon.billing.api.FeeAllocationCommand;
+import com.project.bluemoon.billing.api.FeeReceiptAllocation;
 import com.project.bluemoon.collection.dto.request.ReceiptAllocationRequest;
 import com.project.bluemoon.collection.dto.request.RecordPaymentRequest;
 import com.project.bluemoon.collection.dto.request.VoidPaymentRequest;
@@ -35,12 +36,16 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -57,6 +62,7 @@ class PaymentServiceTest {
     private final CollectionPersonLookup collectionPersonLookup = mock(CollectionPersonLookup.class);
     private final CurrentAccount currentAccount = mock(CurrentAccount.class);
     private final Clock clock = Clock.fixed(CLOCK_NOW, ZoneOffset.UTC);
+    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
 
     private final PaymentService service = new PaymentService(
             payments,
@@ -65,7 +71,8 @@ class PaymentServiceTest {
             collectionPersonLookup,
             currentAccount,
             clock,
-            noopTxManager());
+            noopTxManager(),
+            eventPublisher);
 
     @Test
     void recordMixedPaymentLocksBillingBeforeContributionAndConvertsReceivedOnToVnZone() {
@@ -81,6 +88,12 @@ class PaymentServiceTest {
                         7L, "TET2027", "Quỹ Tết", LocalDate.of(2026, 12, 1), null,
                         ContributionCampaignStatus.OPEN, 30L, "H-30",
                         LocalDate.of(2026, 1, 1), null, expectedVnDate));
+        when(billingObligationGateway.allocateFeeReceipts(
+                List.of(new FeeAllocationCommand(101L, new BigDecimal("200000")))))
+                .thenReturn(List.of(new FeeReceiptAllocation(
+                        11L, "INV-202612-A101-R1", 101L, 602L, 1L, "A101",
+                        YearMonth.of(2026, 12), "Phí quản lý",
+                        new BigDecimal("200000"), BigDecimal.ZERO)));
         stubSavePaymentWithGeneratedIds();
 
         RecordPaymentRequest request = new RecordPaymentRequest(
@@ -109,6 +122,14 @@ class PaymentServiceTest {
                 .allocateFeeReceipts(List.of(new FeeAllocationCommand(101L, new BigDecimal("200000"))));
         order.verify(contributionTargetValidator)
                 .validateForCollection(eq(7L), eq(30L), eq(expectedVnDate));
+
+        ArgumentCaptor<PaymentRecordedNotificationEvent> eventCaptor =
+                ArgumentCaptor.forClass(PaymentRecordedNotificationEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        PaymentRecordedNotificationEvent event = eventCaptor.getValue();
+        assertEquals(Set.of(501L, 602L), event.recipientPersonIds());
+        assertEquals(new BigDecimal("350000"), event.totalAmount());
+        assertEquals(PaymentMethod.BANK_TRANSFER, event.paymentMethod());
     }
 
     @Test
@@ -147,7 +168,7 @@ class PaymentServiceTest {
         PaymentService.RecordOutcome replay = service.recordPayment("idem-cash-1", request);
         assertFalse(replay.created());
         assertEquals(88L, replay.payment().id());
-        verifyNoInteractions(billingObligationGateway, contributionTargetValidator);
+        verifyNoInteractions(billingObligationGateway, contributionTargetValidator, eventPublisher);
 
         RecordPaymentRequest altered = new RecordPaymentRequest(
                 null,

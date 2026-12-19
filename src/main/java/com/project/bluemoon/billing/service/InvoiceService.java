@@ -65,6 +65,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
 
 @Service
 public class InvoiceService {
@@ -78,7 +79,9 @@ public class InvoiceService {
     private final PropertyBillingLookup propertyBillingLookup;
     private final BillingPersonLookup billingPersonLookup;
     private final BillingActorAccess billingActorAccess;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+
 
     public InvoiceService(
             InvoiceRepository invoices,
@@ -88,7 +91,8 @@ public class InvoiceService {
             PropertyBillingLookup propertyBillingLookup,
             BillingPersonLookup billingPersonLookup,
             BillingActorAccess billingActorAccess,
-            Clock clock) {
+            Clock clock, 
+            ApplicationEventPublisher eventPublisher) {
         this.invoices = invoices;
         this.invoiceLines = invoiceLines;
         this.feeTypes = feeTypes;
@@ -97,6 +101,7 @@ public class InvoiceService {
         this.billingPersonLookup = billingPersonLookup;
         this.billingActorAccess = billingActorAccess;
         this.clock = clock;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -169,7 +174,6 @@ public class InvoiceService {
         LocalDate monthStart = billingMonth.atDay(1);
         validateDueDate(monthStart, request.dueDate());
 
-        // [CONFIRMED: M1 / O-08] & [NEED-TEAM-AGREEMENT: M4] Batch chỉ tự sinh cho fee_type bắt buộc đang bật với phương pháp AREA_RATE hoặc FIXED
         List<FeeTypeEntity> mandatoryActiveTypes =
                 feeTypes.findAllByMandatoryTrueAndActiveTrueOrderByIdAsc().stream()
                         .filter(ft -> ft.getCalculationMethod() == CalculationMethod.AREA_RATE
@@ -325,10 +329,11 @@ public class InvoiceService {
                 invoice.issue(actorId, now);
             }
             InvoiceEntity saved = saveInvoiceWithUniqueGuard(invoice);
+            publishIssuedNotificationIfIssued(saved);
             created.add(toInvoiceSummary(saved));
         }
 
-        // [NEED-TEAM-AGREEMENT: B9] Nếu tích hợp Notification BM-022c ngay trong đợt này, publish InvoiceIssuedEvent tại đây cho các hóa đơn ISSUED.
+        
         return new MonthlyInvoiceGenerationResponse(
                 billingMonth,
                 activeUnits.size(),
@@ -423,7 +428,7 @@ public class InvoiceService {
 
         invoice.issue(actorId, clock.instant());
         InvoiceEntity saved = invoices.saveAndFlush(invoice);
-        // [NEED-TEAM-AGREEMENT: B9] Hook gắn ApplicationEventPublisher.publishEvent(new InvoiceIssuedEvent(...)) cho Notification BM-022c
+        publishIssuedNotificationIfIssued(saved);
         return toInvoiceResponse(saved);
     }
 
@@ -514,6 +519,7 @@ public class InvoiceService {
         }
 
         InvoiceEntity saved = saveInvoiceWithUniqueGuard(replacement);
+        publishIssuedNotificationIfIssued(saved);
         return toInvoiceResponse(saved);
     }
 
@@ -524,7 +530,7 @@ public class InvoiceService {
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice", "id", invoiceId));
 
         if (!actor.staff()) {
-            // [NEED-TEAM-AGREEMENT: M8] Kiểm tra chặt L-07: USER chỉ xem hóa đơn ISSUED/CANCELLED có billed_person_id == personId của mình
+            // Kiểm tra chặt L-07: USER chỉ xem hóa đơn ISSUED/CANCELLED có billed_person_id == personId của mình
             if (actor.personId() == null
                     || !actor.personId().equals(invoice.getBilledPersonId())
                     || invoice.getStatus() == InvoiceStatus.DRAFT) {
@@ -947,6 +953,20 @@ public class InvoiceService {
             }
         }
         return false;
+    }
+
+    private void publishIssuedNotificationIfIssued(InvoiceEntity invoice) {
+        if (invoice.getStatus() != InvoiceStatus.ISSUED) {
+            return;
+        }
+        eventPublisher.publishEvent(new InvoiceIssuedNotificationEvent(
+                invoice.getId(),
+                invoice.getInvoiceNumber(),
+                invoice.getUnitCodeSnapshot(),
+                YearMonth.from(invoice.getBillingMonth()),
+                invoice.getDueDate(),
+                invoice.getBilledPersonId(),
+                invoice.getTotalAmount()));
     }
 
     private InvoiceResponse toInvoiceResponse(InvoiceEntity e) {
