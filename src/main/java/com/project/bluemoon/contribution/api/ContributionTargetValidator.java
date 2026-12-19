@@ -3,6 +3,7 @@ package com.project.bluemoon.contribution.api;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import java.time.Instant;
 import java.time.LocalDate;
 import org.springframework.transaction.IllegalTransactionStateException;
 
@@ -40,4 +41,12 @@ public interface ContributionTargetValidator {
      *                                          or the household is not eligible on {@code receivedOn}
      */
     ContributionTarget validateForCollection(long campaignId, long householdId, LocalDate receivedOn);
+
+    /**
+     * Validates settlement of an existing QR request in the caller's transaction, with the same locks
+     * as direct collection. A closed campaign allows only requests created before closure
+     * whose actual receipt time is at or before closure.
+     */
+    ContributionTarget validateForSettlement(
+            long campaignId, long householdId, Instant requestCreatedAt, Instant receivedAt);
 }

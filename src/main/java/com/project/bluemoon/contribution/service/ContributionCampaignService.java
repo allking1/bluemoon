@@ -16,6 +16,7 @@ import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import com.project.bluemoon.shared.time.TimeConstants;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
@@ -203,6 +204,35 @@ public class ContributionCampaignService {
                     ContributionErrors.CAMPAIGN_STATUS_NOT_OPEN,
                     "Contribution campaign is not open");
         }
+        return validateReceiptTarget(campaign, campaignId, householdId, receivedOn);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ContributionTarget validateForSettlement(
+            long campaignId, long householdId, Instant requestCreatedAt, Instant receivedAt) {
+        if (requestCreatedAt == null || receivedAt == null) {
+            throw new BusinessException(
+                    ContributionErrors.INVALID_RECEIVED_DATE, "QR creation and receipt times are required");
+        }
+        ContributionCampaign campaign = campaigns.findByIdForShare(campaignId)
+                .orElseThrow(() -> notFound(campaignId));
+        Instant closedAt = campaign.getClosedAt();
+        if (campaign.getStatus() == ContributionCampaignStatus.DRAFT
+                || (campaign.getStatus() == ContributionCampaignStatus.CLOSED
+                    && (closedAt == null || !requestCreatedAt.isBefore(closedAt)))) {
+            throw new ConflictException(ContributionErrors.CAMPAIGN_STATUS_NOT_OPEN,
+                    "Campaign was not open for this payment request");
+        }
+        if (campaign.getStatus() == ContributionCampaignStatus.CLOSED && receivedAt.isAfter(closedAt)) {
+            throw new ConflictException(ContributionErrors.CAMPAIGN_CLOSED_BEFORE_RECEIPT,
+                    "Campaign closed before the transfer was received");
+        }
+        return validateReceiptTarget(campaign, campaignId, householdId,
+                LocalDate.ofInstant(receivedAt, TimeConstants.BUSINESS_ZONE));
+    }
+
+    private ContributionTarget validateReceiptTarget(
+            ContributionCampaign campaign, long campaignId, long householdId, LocalDate receivedOn) {
         if (receivedOn.isBefore(campaign.getStartsOn())
                 || (campaign.getEndsOn() != null && !receivedOn.isBefore(campaign.getEndsOn()))) {
             throw new ConflictException(

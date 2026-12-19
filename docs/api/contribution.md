@@ -238,13 +238,15 @@ Chỉ cho phép sửa khi đợt ở trạng thái `DRAFT`, sử dụng Optimist
   - Lưu trữ và quản lý vòng đời `contribution_campaign`.
   - Cung cấp bean công khai `ContributionTargetValidator` tại package `com.project.bluemoon.contribution.api` để kiểm tra tính hợp lệ của cặp `(campaignId, householdId)` tại ngày thực nhận tiền `receivedOn` (suy từ `receivedAt` theo `Asia/Ho_Chi_Minh`).
   - Ủy quyền kiểm tra hiệu lực hộ cho `residency.api.HouseholdLookup` (chỉ kiểm tra khoảng `[startedOn, closedOn)` của hộ, không bắt buộc hộ đang ở một căn).
-- **`collection` chịu trách nhiệm (thuộc phần chờ tích hợp ở BM-016):**
+- **`collection` chịu trách nhiệm:**
   - Ghi nhận `payment` và `receipt` (`purpose_type = CONTRIBUTION`, `campaign_id`, `household_id`, `amount`).
   - Chống ghi trùng / double-submit (`idempotency_key`, `request_hash`, `(payment_id, campaign_id, household_id)`).
   - Xử lý `VOID` chứng từ đóng góp nhập nhầm và tổng hợp số thực thu đối chiếu về nguồn.
   - Bảo toàn tính tự nguyện: hộ chưa đóng không phát sinh công nợ hay hóa đơn.
 
 ### Chữ ký và kiểu dữ liệu trong `com.project.bluemoon.contribution.api`
+
+`validateForSettlement(long campaignId, long householdId, Instant requestCreatedAt, Instant receivedAt)` dùng khi kế toán đối soát yêu cầu QR có sẵn. Hàm tham gia transaction của Collection (`MANDATORY`) và khóa chia sẻ đợt rồi hộ như `validateForCollection`. Thiếu một trong hai thời điểm trả 422 `INVALID_RECEIVED_DATE`. Đợt `DRAFT` hoặc yêu cầu tạo từ lúc đóng đợt trở đi trả 409 `CAMPAIGN_STATUS_NOT_OPEN`. Tiền nhận sau `closedAt` trả 409 `CAMPAIGN_CLOSED_BEFORE_RECEIPT`. Ngày thực nhận theo giờ Việt Nam vẫn phải nằm trong khoảng hiệu lực của đợt và hộ.
 
 Package `com.project.bluemoon.contribution.api` gồm:
 1. `ContributionCampaignStatus` (`enum`: `DRAFT`, `OPEN`, `CLOSED`)
@@ -310,10 +312,11 @@ Package `com.project.bluemoon.contribution.api` gồm:
      - Hộ chưa có hiệu lực hoặc đã đóng tại `receivedOn` (`!eligible`) → `ConflictException("HOUSEHOLD_NOT_ELIGIBLE_ON_DATE", ...)` (`409`, `code = "INVALID_STATE"`).
   6. Hợp lệ → trả `ContributionTarget`.
 
-### Câu hỏi nghiệp vụ mở cần chốt với Collection (Trạng thái: OPEN)
+### Đóng hộ lùi ngày sau khi ghi thu (CONFIRMED)
 
-- **Đóng hộ lùi ngày sau khi khoản thu đã commit:** Sau khi giao dịch ghi nhận đóng góp tại `receivedOn` đã **commit** vào `payment`/`receipt`, nếu `MANAGER` gọi đóng hộ lùi ngày với `closedOn <= receivedOn`, có cho phép đóng hộ cắt qua ngày thực nhận đó không?
-- **Phương án đề xuất (OPEN — chờ `hunganh` và người phụ trách `collection` thống nhất):** Cho phép đóng hộ lùi ngày theo quy tắc hiện hành của `residency`, giữ nguyên biên nhận đã ghi hợp lệ như chứng từ lịch sử và dùng `VOID` bên `collection` nếu phát hiện nhập sai. Xem bản bàn giao ngắn tại [BM-016-collection-handover.md](../reviews/BM-016-collection-handover.md).
+Cho phép đóng hộ lùi ngày theo quy tắc của `residency`, kể cả khi đã có khoản đóng góp tại ngày `receivedOn >= closedOn`. Giữ nguyên biên nhận đã ghi nhận trong khoản thu `POSTED` để đối chiếu lịch sử. Kế toán chỉ thực hiện `VOID` trong `collection` khi xác định chứng từ nhập sai.
+
+Khoản thu mới có `receivedOn >= closedOn` bị từ chối với 409 `HOUSEHOLD_NOT_ELIGIBLE_ON_DATE`. Collection tiếp tục kiểm tra qua `ContributionTargetValidator` và `HouseholdLookup`. Thao tác đóng hộ do Residency xử lý độc lập với Collection.
 
 ### Ma trận kiểm thử BM-016
 
@@ -321,7 +324,7 @@ Package `com.project.bluemoon.contribution.api` gồm:
 |---|---|---|---|
 | `residency.api.HouseholdLookup` | Ngày `< startedOn`, `== startedOn`, giữa khoảng khi `ACTIVE`, hộ chưa gắn căn (`occupancy`), sau `HEAD_TRANSFER`, hộ `CLOSED` tại `closedOn - 1`, `== closedOn`, `> closedOn`, hộ chưa có `HEAD`, `householdId` không tồn tại, `effectiveOn == null`; kiểm thử 2 chiều `findEligibilityOnForShare` (`FOR SHARE`) vs `close` (`FOR UPDATE`) trên MySQL | Đúng boolean `eligible`, đúng `404`/`422`, tuần tự hóa đúng cả 2 chiều và đọc được `closedOn` mới nhất | Đã kiểm thử trong `residency` |
 | `contribution.api.ContributionTargetValidator` | Đợt `DRAFT`/`CLOSED`; ngày nhận `< startsOn`, `== startsOn`, `== endsOn - 1`, `== endsOn`, `endsOn == null`; hộ `< startedOn`, `== startedOn`, `== closedOn - 1` khi đã đóng hộ, `== closedOn`, hộ không có căn; `campaignId`/`householdId` không tồn tại; `receivedOn == null`; đồng thời `FOR SHARE` vs `campaign.close` (`FOR UPDATE`) và 2 chiều `FOR SHARE` vs `household.close` (`FOR UPDATE`) trên MySQL | Trả `ContributionTarget` khi hợp lệ; đúng `404`/`409`/`422` khi vi phạm; đóng hộ chờ khi ghi thu giữ khóa trước và validator đọc `closedOn` mới khi đóng hộ giữ khóa trước | Đã kiểm thử trong `contribution` |
-| Tích hợp ghi thu trong `collection` | Tạo `payment` + `receipt(purpose_type = CONTRIBUTION)`, chống ghi trùng (`idempotency_key`), `VOID` khoản đóng góp, xác nhận không phát sinh công nợ; áp dụng quyết định đóng hộ lùi ngày nếu chốt chặn | Phụ thuộc module `collection` (BM-013/BM-014/BM-016 phần ghi thu) | Chờ Collection |
+| Tích hợp ghi thu trong `collection` | Tạo `payment` + `receipt(purpose_type = CONTRIBUTION)`, chống ghi trùng (`idempotency_key`), `VOID` khoản đóng góp, xác nhận không phát sinh công nợ. Đóng hộ lùi ngày giữ nguyên chứng từ đã ghi và từ chối khoản thu mới tại hoặc sau ngày đóng | BM-013/BM-014/BM-016 | Đã tích hợp |
 
 ---
 
