@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AccountStatus, RoleCode } from '../../api/auth'
 import { assignRole, disableAccount, enableAccount, removeRole, searchAccounts, type UserProfile } from '../../api/identity'
@@ -47,8 +47,7 @@ export function AccountsPage() {
   usePageTitle('nav.accounts')
   const { state } = useAuth()
   const myUsername = state.status === 'authenticated' ? state.user.username : null
-  const [draft, setDraft] = useState<Filters>({ username: '', status: '', role: '' })
-  const [filters, setFilters] = useState(draft)
+  const [filters, setFilters] = useState<Filters>({ username: '', status: '', role: '' })
   const [page, setPage] = useState(0)
   const [action, setAction] = useState<{ account: UserProfile; kind: Action } | null>(null)
   const [sort, setSort] = useState<SortState>(null)
@@ -77,17 +76,8 @@ export function AccountsPage() {
     comparators: ACCOUNT_COMPARATORS,
   })
 
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setPage(0)
-    setFilters(draft)
-    setStatusMulti(draft.status ? [draft.status] : [])
-    setRoleMulti(draft.role ? [draft.role] : [])
-  }
-
   function updateUsername(username: string) {
     setPage(0)
-    setDraft((d) => ({ ...d, username }))
     setFilters((f) => ({ ...f, username }))
   }
 
@@ -95,7 +85,6 @@ export function AccountsPage() {
     setPage(0)
     setStatusMulti(next)
     const single = next.length === 1 ? (next[0] as AccountStatus) : ''
-    setDraft((d) => ({ ...d, status: single }))
     setFilters((f) => ({ ...f, status: single }))
   }
 
@@ -103,14 +92,12 @@ export function AccountsPage() {
     setPage(0)
     setRoleMulti(next)
     const single = next.length === 1 ? (next[0] as RoleCode) : ''
-    setDraft((d) => ({ ...d, role: single }))
     setFilters((f) => ({ ...f, role: single }))
   }
 
   function clearAll() {
     setPage(0)
     setSort(null)
-    setDraft({ username: '', status: '', role: '' })
     setFilters({ username: '', status: '', role: '' })
     setPersonFilter('')
     setStatusMulti([])
@@ -144,26 +131,6 @@ export function AccountsPage() {
     <div>
       <PageHeader title={t('nav.accounts')} description={t('accounts.description')} />
       <section className="bm-card">
-        <form className="bm-filters" onSubmit={apply} role="search">
-          <TextField label={t('auth.login.username')} value={draft.username} onChange={(username) => setDraft({ ...draft, username })} />
-          <SelectField<AccountStatus>
-            label={t('profile.status')}
-            value={draft.status}
-            onChange={(status) => setDraft({ ...draft, status })}
-            options={statusOptions}
-            placeholder={t('form.all')}
-          />
-          <SelectField<RoleCode>
-            label={t('accounts.role')}
-            value={draft.role}
-            onChange={(role) => setDraft({ ...draft, role })}
-            options={roleOptions}
-            placeholder={t('form.all')}
-          />
-          <button type="submit" className="bm-btn bm-btn--secondary">
-            {t('common.apply')}
-          </button>
-        </form>
         <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent query={accounts} isEmpty={(data) => data.items.length === 0} empty={t('accounts.empty')}>
           {(data) => (

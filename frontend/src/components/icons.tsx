@@ -128,3 +128,20 @@ export function CloseTinyIcon({ size = 12 }: IconProps) {
     </svg>
   )
 }
+
+export function CheckBoxIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="3" width="18" height="18" rx="4.5" />
+    </svg>
+  )
+}
+
+export function CheckBoxCheckedIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="3" width="18" height="18" rx="4.5" fill="currentColor" fillOpacity="0.14" />
+      <path d="M7.5 12.5l3 3 6-6.5" strokeWidth="2.2" />
+    </svg>
+  )
+}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import {
@@ -11,18 +11,31 @@ import {
   type PaymentRequestStatus,
 } from '../../api/collection'
 import { useIsAccountant } from '../../auth/useRoles'
+import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
 import { Alert } from '../../components/Alert'
 import { StatusBadge } from '../../components/Badge'
+import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { FormDialog } from '../../components/Dialog'
-import { DateTimeField, SelectField, TextField } from '../../components/form'
+import { DateTimeField, TextField } from '../../components/form'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
-import { businessDateTimeLocal, fromBusinessDateTimeLocal } from '../../lib/dates'
+import { businessDateOf, businessDateTimeLocal, fromBusinessDateTimeLocal } from '../../lib/dates'
 import { errorMessage } from '../../lib/errors'
 import { formatDateTime } from '../../lib/format'
 import { formatVnd } from '../../lib/money'
-import { usePageSize } from '../../lib/pageSize'
-import { useQuery } from '../../lib/useQuery'
+import {
+  compareDate,
+  compareNumber,
+  compareRank,
+  compareText,
+  compareVietnameseName,
+  matchesDateRange,
+  matchesOptions,
+  matchesText,
+  type DateRange,
+  type SortState,
+} from '../../lib/tableSort'
+import { useHybridPagedTable } from '../../lib/useTableData'
 import { first, maxLength, required } from '../../lib/validation'
 import { PaymentRequestQrDialog } from './PaymentRequestQrDialog'
 
@@ -31,21 +44,76 @@ type DialogState =
   | { kind: 'approve'; req: PaymentRequest }
   | { kind: 'reject'; req: PaymentRequest }
 
+const REQUEST_COMPARATORS = {
+  referenceCode: (a: PaymentRequest, b: PaymentRequest) => compareText(a.referenceCode, b.referenceCode),
+  payerNameSnapshot: (a: PaymentRequest, b: PaymentRequest) => compareVietnameseName(a.payerNameSnapshot, b.payerNameSnapshot),
+  totalAmount: (a: PaymentRequest, b: PaymentRequest) => compareNumber(a.totalAmount, b.totalAmount),
+  status: (a: PaymentRequest, b: PaymentRequest) => compareRank(PAYMENT_REQUEST_STATUSES)(a.status, b.status),
+  createdAt: (a: PaymentRequest, b: PaymentRequest) => compareDate(a.createdAt, b.createdAt),
+}
+
 export function PaymentRequestsTab({ onChanged }: { onChanged?: () => void }) {
   const { t } = useTranslation()
   const isAccountant = useIsAccountant()
-  const [status, setStatus] = useState<PaymentRequestStatus | ''>('SUBMITTED')
-  const [refInput, setRefInput] = useState('')
-  const [appliedRef, setAppliedRef] = useState('')
+  const [statusMulti, setStatusMulti] = useState<string[]>(['SUBMITTED'])
+  const [refFilter, setRefFilter] = useState('')
+  const [payerFilter, setPayerFilter] = useState('')
+  const [createdRange, setCreatedRange] = useState<DateRange>({ from: '', to: '' })
+  const [sort, setSort] = useState<SortState>(null)
   const [page, setPage] = useState(0)
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
-  const pageSize = usePageSize()
-  const requests = useQuery(
-    () => searchPaymentRequests({ status, referenceCode: appliedRef, page, size: pageSize }),
-    [status, appliedRef, page, pageSize],
-  )
+  const serverStatus: PaymentRequestStatus | '' = statusMulti.length === 1 ? (statusMulti[0] as PaymentRequestStatus) : ''
+  const hasClientFilter = Boolean(statusMulti.length > 1 || payerFilter.trim() || createdRange.from || createdRange.to)
+
+  const requests = useHybridPagedTable<PaymentRequest>({
+    fetchPage: (p, size) =>
+      searchPaymentRequests({ status: serverStatus, referenceCode: refFilter.trim(), page: p, size }),
+    deps: [serverStatus, refFilter, hasClientFilter],
+    page,
+    sort,
+    hasClientFilter,
+    clientFilterKey: JSON.stringify([statusMulti, payerFilter, createdRange]),
+    clientFilter: (req) =>
+      matchesOptions(req.status, statusMulti) &&
+      matchesText(req.payerNameSnapshot, payerFilter) &&
+      matchesDateRange(businessDateOf(req.createdAt), createdRange),
+    comparators: REQUEST_COMPARATORS,
+  })
+
+  function clearAll() {
+    setPage(0)
+    setSort(null)
+    setStatusMulti([])
+    setRefFilter('')
+    setPayerFilter('')
+    setCreatedRange({ from: '', to: '' })
+  }
+
+  const statusOptions = PAYMENT_REQUEST_STATUSES.map((s) => ({
+    value: s,
+    label: t(`enum.PaymentRequestStatus.${s}`),
+  }))
+
+  const chips = useMemo<FilterChip[]>(() => {
+    const list: FilterChip[] = []
+    if (refFilter.trim()) list.push({ id: 'ref', label: `${t('paymentRequests.referenceCode')}: ${refFilter.trim()}`, onRemove: () => { setPage(0); setRefFilter('') } })
+    if (payerFilter.trim()) list.push({ id: 'payer', label: `${t('paymentRequests.payer')}: ${payerFilter.trim()}`, onRemove: () => { setPage(0); setPayerFilter('') } })
+    if (statusMulti.length > 0) list.push({ id: 'status', label: `${t('paymentRequests.status')}: ${statusMulti.map((v) => t(`enum.PaymentRequestStatus.${v as PaymentRequestStatus}`)).join(', ')}`, onRemove: () => { setPage(0); setStatusMulti([]) } })
+    if (createdRange.from || createdRange.to) list.push({ id: 'created', label: `${t('paymentRequests.createdAt')}: ${createdRange.from || '…'} – ${createdRange.to || '…'}`, onRemove: () => { setPage(0); setCreatedRange({ from: '', to: '' }) } })
+    if (sort) {
+      const colLabel: Record<string, string> = {
+        referenceCode: t('paymentRequests.referenceCode'),
+        payerNameSnapshot: t('paymentRequests.payer'),
+        totalAmount: t('paymentRequests.totalSelected'),
+        status: t('paymentRequests.status'),
+        createdAt: t('paymentRequests.createdAt'),
+      }
+      list.push({ id: 'sort', label: `${colLabel[sort.key] ?? sort.key} ${sort.dir === 'asc' ? '↑' : '↓'}`, onRemove: () => setSort(null) })
+    }
+    return list
+  }, [refFilter, payerFilter, statusMulti, createdRange, sort, t])
 
   function refresh() {
     requests.reload()
@@ -67,52 +135,57 @@ export function PaymentRequestsTab({ onChanged }: { onChanged?: () => void }) {
     <div className="bm-stack" style={{ gap: 16 }}>
       {actionError && <Alert tone="danger">{actionError}</Alert>}
       <section className="bm-card">
-        <form
-          className="bm-filters"
-          onSubmit={(e) => {
-            e.preventDefault()
-            setAppliedRef(refInput.trim())
-            setPage(0)
-          }}
-        >
-          <SelectField<PaymentRequestStatus>
-            label={t('paymentRequests.status')}
-            value={status}
-            placeholder={t('paymentRequests.allStatuses')}
-            onChange={(value) => {
-              setStatus(value)
-              setPage(0)
-            }}
-            options={PAYMENT_REQUEST_STATUSES.map((s) => ({
-              value: s,
-              label: t(`enum.PaymentRequestStatus.${s}`),
-            }))}
-          />
-          <TextField
-            label={t('paymentRequests.searchRef')}
-            placeholder={t('paymentRequests.searchRefPlaceholder')}
-            value={refInput}
-            onChange={setRefInput}
-          />
-          <button type="submit" className="bm-btn bm-btn--secondary">
-            {t('common.apply')}
-          </button>
-        </form>
+        <ActiveFilterBar chips={chips} onClearAll={clearAll} />
 
         <QueryContent query={requests} isEmpty={(data) => data.items.length === 0} empty={t('paymentRequests.empty')}>
           {(data) => (
             <>
               <div className="bm-table-wrap">
-                <table className="bm-table">
+                <table className="bm-table" style={{ minWidth: 920 }}>
                   <caption>{t('paymentRequests.caption', { total: data.totalElements })}</caption>
                   <thead>
                     <tr>
-                      <th scope="col">{t('paymentRequests.referenceCode')}</th>
-                      <th scope="col">{t('paymentRequests.payer')}</th>
+                      <ColumnHeader
+                        label={t('paymentRequests.referenceCode')}
+                        columnKey="referenceCode"
+                        sortMode="text"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                        filter={{ kind: 'text', value: refFilter, onChange: (v) => { setPage(0); setRefFilter(v) } }}
+                      />
+                      <ColumnHeader
+                        label={t('paymentRequests.payer')}
+                        columnKey="payerNameSnapshot"
+                        sortMode="name"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                        filter={{ kind: 'text', value: payerFilter, onChange: (v) => { setPage(0); setPayerFilter(v) } }}
+                      />
                       <th scope="col">{t('paymentRequests.itemsTitle')}</th>
-                      <th scope="col" className="bm-num">{t('paymentRequests.totalSelected')}</th>
-                      <th scope="col">{t('paymentRequests.status')}</th>
-                      <th scope="col">{t('paymentRequests.createdAt')}</th>
+                      <ColumnHeader
+                        label={t('paymentRequests.totalSelected')}
+                        columnKey="totalAmount"
+                        align="right"
+                        sortMode="number"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                      />
+                      <ColumnHeader
+                        label={t('paymentRequests.status')}
+                        columnKey="status"
+                        sortMode="status"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                        filter={{ kind: 'options', options: statusOptions, selected: statusMulti, onChange: (next) => { setPage(0); setStatusMulti(next) } }}
+                      />
+                      <ColumnHeader
+                        label={t('paymentRequests.createdAt')}
+                        columnKey="createdAt"
+                        sortMode="date"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                        filter={{ kind: 'dateRange', from: createdRange.from, to: createdRange.to, onChange: (from, to) => { setPage(0); setCreatedRange({ from, to }) } }}
+                      />
                       <th scope="col" className="bm-actions">{t('common.actions')}</th>
                     </tr>
                   </thead>

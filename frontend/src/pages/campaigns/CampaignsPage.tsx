@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { CAMPAIGN_STATUSES, RESIDENT_CAMPAIGN_STATUSES, searchCampaigns, type Campaign, type CampaignStatus } from '../../api/contribution'
@@ -6,7 +6,6 @@ import { useIsManager } from '../../auth/useRoles'
 import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
 import { PeriodBadge, StatusBadge } from '../../components/Badge'
 import { ColumnHeader } from '../../components/ColumnFilterHeader'
-import { DateField, SelectField, TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
@@ -45,8 +44,7 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
   const statusOptions = isResidentView ? RESIDENT_CAMPAIGN_STATUSES : CAMPAIGN_STATUSES
   const linkBase = isResidentView ? '/my-campaigns' : '/campaigns'
   const navigate = useNavigate()
-  const [draft, setDraft] = useState<Filters>({ code: '', name: '', status: '', effectiveOn: '' })
-  const [filters, setFilters] = useState(draft)
+  const [filters, setFilters] = useState<Filters>({ code: '', name: '', status: '', effectiveOn: '' })
   const [page, setPage] = useState(0)
   const [creating, setCreating] = useState(false)
   const [contributing, setContributing] = useState<Campaign | null>(null)
@@ -76,22 +74,13 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
     comparators: CAMPAIGN_COMPARATORS,
   })
 
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setPage(0)
-    setFilters(draft)
-    setStatusMulti(draft.status ? [draft.status] : [])
-  }
-
   function updateCode(code: string) {
     setPage(0)
-    setDraft((d) => ({ ...d, code }))
     setFilters((f) => ({ ...f, code }))
   }
 
   function updateName(name: string) {
     setPage(0)
-    setDraft((d) => ({ ...d, name }))
     setFilters((f) => ({ ...f, name }))
   }
 
@@ -99,14 +88,12 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
     setPage(0)
     setStatusMulti(next)
     const single = next.length === 1 ? (next[0] as CampaignStatus) : ''
-    setDraft((d) => ({ ...d, status: single }))
     setFilters((f) => ({ ...f, status: single }))
   }
 
   function clearAll() {
     setPage(0)
     setSort(null)
-    setDraft({ code: '', name: '', status: '', effectiveOn: '' })
     setFilters({ code: '', name: '', status: '', effectiveOn: '' })
     setStatusMulti([])
     setPeriodRange({ from: '', to: '' })
@@ -146,21 +133,6 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
         }
       />
       <section className="bm-card">
-        <form className="bm-filters" onSubmit={apply} role="search">
-          <TextField label={t('campaigns.code')} value={draft.code} onChange={(code) => setDraft({ ...draft, code })} />
-          <TextField label={t('campaigns.name')} value={draft.name} onChange={(name) => setDraft({ ...draft, name })} />
-          <SelectField<CampaignStatus>
-            label={t('campaigns.status')}
-            value={draft.status}
-            onChange={(status) => setDraft({ ...draft, status })}
-            options={statusFilterOptions}
-            placeholder={t('form.all')}
-          />
-          <DateField label={t('campaigns.effectiveOn')} value={draft.effectiveOn} onChange={(effectiveOn) => setDraft({ ...draft, effectiveOn })} />
-          <button type="submit" className="bm-btn bm-btn--secondary">
-            {t('common.apply')}
-          </button>
-        </form>
         <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent
           query={campaigns}

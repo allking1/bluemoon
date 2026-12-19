@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import {
@@ -14,7 +14,6 @@ import { useIsAccountant } from '../../auth/useRoles'
 import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
 import { StatusBadge } from '../../components/Badge'
 import { ColumnHeader } from '../../components/ColumnFilterHeader'
-import { DateField, SelectField, TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
@@ -35,7 +34,6 @@ import {
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
 import { useHybridPagedTable } from '../../lib/useTableData'
-import { after } from '../../lib/validation'
 import { PaymentRequestsTab } from './PaymentRequestsTab'
 import { RecordPaymentDialog } from './RecordPaymentDialog'
 
@@ -61,9 +59,7 @@ export function PaymentsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const activeTab: TabId = searchParams.get('tab') === 'qr' ? 'qr' : 'payments'
 
-  const [draft, setDraft] = useState<Filters>({ status: '', method: '', from: '', to: '', number: '' })
-  const [filters, setFilters] = useState(draft)
-  const [rangeError, setRangeError] = useState<string | null>(null)
+  const [filters, setFilters] = useState<Filters>({ status: '', method: '', from: '', to: '', number: '' })
   const [page, setPage] = useState(0)
   const [recording, setRecording] = useState(false)
   const [sort, setSort] = useState<SortState>(null)
@@ -110,27 +106,13 @@ export function PaymentsPage() {
     setSearchParams(next, { replace: true })
   }
 
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const error = draft.from && draft.to && draft.to !== draft.from ? after(draft.to, draft.from) : null
-    setRangeError(error)
-    if (error) return
-    setPage(0)
-    setFilters(draft)
-    setMethodMulti(draft.method ? [draft.method] : [])
-    setStatusMulti(draft.status ? [draft.status] : [])
-  }
-
   function updateNumber(number: string) {
     setPage(0)
-    setDraft((d) => ({ ...d, number }))
     setFilters((f) => ({ ...f, number }))
   }
 
   function updateRange(from: string, to: string) {
     setPage(0)
-    setRangeError(null)
-    setDraft((d) => ({ ...d, from, to }))
     setFilters((f) => ({ ...f, from, to }))
   }
 
@@ -138,7 +120,6 @@ export function PaymentsPage() {
     setPage(0)
     setMethodMulti(next)
     const single = next.length === 1 ? (next[0] as PaymentMethod) : ''
-    setDraft((d) => ({ ...d, method: single }))
     setFilters((f) => ({ ...f, method: single }))
   }
 
@@ -146,15 +127,12 @@ export function PaymentsPage() {
     setPage(0)
     setStatusMulti(next)
     const single = next.length === 1 ? (next[0] as PaymentStatus) : ''
-    setDraft((d) => ({ ...d, status: single }))
     setFilters((f) => ({ ...f, status: single }))
   }
 
   function clearAll() {
     setPage(0)
     setSort(null)
-    setRangeError(null)
-    setDraft({ status: '', method: '', from: '', to: '', number: '' })
     setFilters({ status: '', method: '', from: '', to: '', number: '' })
     setPayerFilter('')
     setMethodMulti([])
@@ -214,29 +192,7 @@ export function PaymentsPage() {
       {activeTab === 'payments' ? (
         <TabPanel id="payments" idPrefix="payments">
           <section className="bm-card">
-        <form className="bm-filters" onSubmit={apply} role="search">
-          <TextField label={t('payments.paymentNumber')} value={draft.number} onChange={(number) => setDraft({ ...draft, number })} />
-          <SelectField<PaymentMethod>
-            label={t('payments.method')}
-            value={draft.method}
-            onChange={(method) => setDraft({ ...draft, method })}
-            options={methodOptions}
-            placeholder={t('form.all')}
-          />
-          <SelectField<PaymentStatus>
-            label={t('payments.status')}
-            value={draft.status}
-            onChange={(status) => setDraft({ ...draft, status })}
-            options={statusOptions}
-            placeholder={t('form.all')}
-          />
-          <DateField label={t('payments.receivedFrom')} value={draft.from} onChange={(from) => setDraft({ ...draft, from })} />
-          <DateField label={t('payments.receivedTo')} value={draft.to} onChange={(to) => setDraft({ ...draft, to })} error={rangeError} />
-          <button type="submit" className="bm-btn bm-btn--secondary">
-            {t('common.apply')}
-          </button>
-        </form>
-        <ActiveFilterBar chips={chips} onClearAll={clearAll} />
+            <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent query={payments} isEmpty={(data) => data.items.length === 0} empty={t('payments.empty')}>
           {(data) => (
             <>

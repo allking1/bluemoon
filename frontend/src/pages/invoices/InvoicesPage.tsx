@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { exportInvoicesExcel, INVOICE_STATUSES, searchInvoices, type InvoicePaymentStatus, type InvoiceStatus, type InvoiceSummary, type MonthlyGeneration } from '../../api/billing'
@@ -8,7 +8,6 @@ import { Alert } from '../../components/Alert'
 import { StatusBadge } from '../../components/Badge'
 import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { Dialog } from '../../components/Dialog'
-import { MonthField, SelectField, TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
@@ -82,8 +81,7 @@ export function InvoicesPage() {
   usePageTitle('nav.invoices')
   const isAccountant = useIsAccountant()
   const navigate = useNavigate()
-  const [draft, setDraft] = useState<Filters>({ month: currentMonth(), status: '', unitCode: '' })
-  const [filters, setFilters] = useState(draft)
+  const [filters, setFilters] = useState<Filters>({ month: currentMonth(), status: '', unitCode: '' })
   const [page, setPage] = useState(0)
   const [dialog, setDialog] = useState<'create' | 'generate' | null>(null)
   const [generated, setGenerated] = useState<MonthlyGeneration | null>(null)
@@ -91,7 +89,7 @@ export function InvoicesPage() {
   const [sort, setSort] = useState<SortState>(null)
   const [colFilters, setColFilters] = useState<InvoiceColumnFilters>({
     ...EMPTY_INVOICE_COLUMN_FILTERS,
-    billingMonth: draft.month,
+    billingMonth: filters.month,
   })
 
   const docStatuses = colFilters.statuses.filter((s) => (INVOICE_STATUSES as readonly string[]).includes(s))
@@ -122,31 +120,17 @@ export function InvoicesPage() {
     comparators: INVOICE_COMPARATORS,
   })
 
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setPage(0)
-    setFilters(draft)
-    setColFilters((c) => ({
-      ...c,
-      billingMonth: draft.month,
-      unitCode: draft.unitCode,
-      statuses: draft.status ? [draft.status] : [],
-    }))
-  }
-
   function updateColFilters(next: InvoiceColumnFilters) {
     setPage(0)
     setColFilters(next)
     const nextDoc = next.statuses.filter((s) => (INVOICE_STATUSES as readonly string[]).includes(s))
     const singleDoc = nextDoc.length === 1 ? (nextDoc[0] as InvoiceStatus) : ''
-    setDraft((d) => ({ ...d, month: next.billingMonth, unitCode: next.unitCode, status: singleDoc }))
     setFilters((f) => ({ ...f, month: next.billingMonth, unitCode: next.unitCode, status: singleDoc }))
   }
 
   function clearAll() {
     setPage(0)
     setSort(null)
-    setDraft({ month: '', status: '', unitCode: '' })
     setFilters({ month: '', status: '', unitCode: '' })
     setColFilters(EMPTY_INVOICE_COLUMN_FILTERS)
   }
@@ -216,20 +200,6 @@ export function InvoicesPage() {
       />
       {exporter.error && <Alert tone="danger">{exporter.error}</Alert>}
       <section className="bm-card">
-        <form className="bm-filters" onSubmit={apply} role="search">
-          <MonthField label={t('invoices.billingMonth')} value={draft.month} onChange={(month) => setDraft({ ...draft, month })} />
-          <SelectField<InvoiceStatus>
-            label={t('invoices.status')}
-            value={draft.status}
-            onChange={(status) => setDraft({ ...draft, status })}
-            options={INVOICE_STATUSES.map((value) => ({ value, label: t(`enum.InvoiceStatus.${value}`) }))}
-            placeholder={t('form.all')}
-          />
-          <TextField label={t('units.unitCode')} value={draft.unitCode} onChange={(unitCode) => setDraft({ ...draft, unitCode })} />
-          <button type="submit" className="bm-btn bm-btn--secondary">
-            {t('common.apply')}
-          </button>
-        </form>
         <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent query={invoices} isEmpty={(data) => data.items.length === 0} empty={t('invoices.empty')}>
           {(data) => (
@@ -256,7 +226,6 @@ export function InvoicesPage() {
           onClose={() => setDialog(null)}
           onGenerated={(result) => {
             setGenerated(result)
-            setDraft({ month: result.billingMonth, status: '', unitCode: '' })
             setFilters({ month: result.billingMonth, status: '', unitCode: '' })
             setColFilters({ ...EMPTY_INVOICE_COLUMN_FILTERS, billingMonth: result.billingMonth })
             setPage(0)
@@ -321,7 +290,7 @@ export function InvoiceTable({
 
   return (
     <div className="bm-table-wrap">
-      <table className="bm-table" style={{ minWidth: 900 }}>
+      <table className="bm-table" style={{ minWidth: 880 }}>
         <caption>{caption}</caption>
         <thead>
           <tr>

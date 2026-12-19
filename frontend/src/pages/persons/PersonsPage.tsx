@@ -1,10 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { searchPersons, type Gender, type Person } from '../../api/identity'
 import { useCanWritePersons } from '../../auth/useRoles'
 import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
 import { ColumnHeader } from '../../components/ColumnFilterHeader'
-import { TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
@@ -39,8 +38,7 @@ export function PersonsPage() {
   const { t } = useTranslation()
   usePageTitle('nav.persons')
   const canWrite = useCanWritePersons()
-  const [draft, setDraft] = useState({ fullName: '', identityNumber: '' })
-  const [filters, setFilters] = useState(draft)
+  const [filters, setFilters] = useState({ fullName: '', identityNumber: '' })
   const [page, setPage] = useState(0)
   const [editing, setEditing] = useState<Person | 'new' | null>(null)
   const [sort, setSort] = useState<SortState>(null)
@@ -67,28 +65,19 @@ export function PersonsPage() {
     comparators: PERSON_COMPARATORS,
   })
 
-  function applyFilters(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setPage(0)
-    setFilters(draft)
-  }
-
   function updateFullName(fullName: string) {
     setPage(0)
-    setDraft((d) => ({ ...d, fullName }))
     setFilters((f) => ({ ...f, fullName }))
   }
 
   function updateIdentity(identityNumber: string) {
     setPage(0)
-    setDraft((d) => ({ ...d, identityNumber }))
     setFilters((f) => ({ ...f, identityNumber }))
   }
 
   function clearAll() {
     setPage(0)
     setSort(null)
-    setDraft({ fullName: '', identityNumber: '' })
     setFilters({ fullName: '', identityNumber: '' })
     setDobRange({ from: '', to: '' })
     setGenderFilter([])
@@ -134,18 +123,6 @@ export function PersonsPage() {
         }
       />
       <section className="bm-card">
-        <form className="bm-filters" onSubmit={applyFilters} role="search">
-          <TextField label={t('person.fullName')} value={draft.fullName} onChange={(fullName) => setDraft({ ...draft, fullName })} />
-          <TextField
-            label={t('person.identityNumber')}
-            value={draft.identityNumber}
-            onChange={(identityNumber) => setDraft({ ...draft, identityNumber })}
-            inputMode="numeric"
-          />
-          <button type="submit" className="bm-btn bm-btn--secondary">
-            {t('common.search')}
-          </button>
-        </form>
         <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent query={persons} isEmpty={(data) => data.items.length === 0} empty={t('persons.empty')}>
           {(data) => (

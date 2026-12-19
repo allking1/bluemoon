@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { searchUnits, UNIT_TYPES, type Unit, type UnitStatus, type UnitType } from '../../api/property'
@@ -6,7 +6,6 @@ import { useIsManager } from '../../auth/useRoles'
 import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
 import { StatusBadge } from '../../components/Badge'
 import { ColumnHeader } from '../../components/ColumnFilterHeader'
-import { SelectField, TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
@@ -36,14 +35,12 @@ export function UnitsPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const initialStatus = params.get('status')
-  const [draft, setDraft] = useState<Filters>({
+  const [filters, setFilters] = useState<Filters>({
     unitCode: '',
     floor: '',
     unitType: '',
     status: initialStatus === 'DRAFT' || initialStatus === 'ACTIVE' ? initialStatus : '',
   })
-  const [filters, setFilters] = useState(draft)
-  const [floorError, setFloorError] = useState<string | null>(null)
   const [page, setPage] = useState(0)
   const [creating, setCreating] = useState(false)
   const [sort, setSort] = useState<SortState>(null)
@@ -73,29 +70,15 @@ export function UnitsPage() {
     comparators: UNIT_COMPARATORS,
   })
 
-  function applyFilters(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const error = draft.floor.trim() ? integerBetween(draft.floor, -5, 200) : null
-    setFloorError(error)
-    if (error) return
-    setPage(0)
-    setFilters(draft)
-    setTypeMulti(draft.unitType ? [draft.unitType] : [])
-    setStatusMulti(draft.status ? [draft.status] : [])
-  }
-
   function updateUnitCode(unitCode: string) {
     setPage(0)
-    setDraft((d) => ({ ...d, unitCode }))
     setFilters((f) => ({ ...f, unitCode }))
   }
 
   function updateFloor(floor: string) {
     const trimmed = floor.trim()
     if (trimmed && integerBetween(trimmed, -5, 200)) return
-    setFloorError(null)
     setPage(0)
-    setDraft((d) => ({ ...d, floor }))
     setFilters((f) => ({ ...f, floor }))
   }
 
@@ -103,7 +86,6 @@ export function UnitsPage() {
     setPage(0)
     setTypeMulti(next)
     const single = next.length === 1 ? (next[0] as UnitType) : ''
-    setDraft((d) => ({ ...d, unitType: single }))
     setFilters((f) => ({ ...f, unitType: single }))
   }
 
@@ -111,16 +93,13 @@ export function UnitsPage() {
     setPage(0)
     setStatusMulti(next)
     const single = next.length === 1 ? (next[0] as UnitStatus) : ''
-    setDraft((d) => ({ ...d, status: single }))
     setFilters((f) => ({ ...f, status: single }))
   }
 
   function clearAll() {
     setPage(0)
     setSort(null)
-    setFloorError(null)
     const empty: Filters = { unitCode: '', floor: '', unitType: '', status: '' }
-    setDraft(empty)
     setFilters(empty)
     setTypeMulti([])
     setStatusMulti([])
@@ -181,27 +160,6 @@ export function UnitsPage() {
         }
       />
       <section className="bm-card">
-        <form className="bm-filters" onSubmit={applyFilters} role="search">
-          <TextField label={t('units.unitCode')} value={draft.unitCode} onChange={(unitCode) => setDraft({ ...draft, unitCode })} />
-          <TextField label={t('units.floor')} value={draft.floor} onChange={(floor) => setDraft({ ...draft, floor })} error={floorError} inputMode="numeric" />
-          <SelectField<UnitType>
-            label={t('units.unitType')}
-            value={draft.unitType}
-            onChange={(unitType) => setDraft({ ...draft, unitType })}
-            options={unitTypeOptions}
-            placeholder={t('form.all')}
-          />
-          <SelectField<UnitStatus>
-            label={t('units.status')}
-            value={draft.status}
-            onChange={(status) => setDraft({ ...draft, status })}
-            options={statusOptions}
-            placeholder={t('form.all')}
-          />
-          <button type="submit" className="bm-btn bm-btn--secondary">
-            {t('common.apply')}
-          </button>
-        </form>
         <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent query={units} isEmpty={(data) => data.items.length === 0} empty={t('units.empty')}>
           {(data) => (
