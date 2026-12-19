@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { markAllNotificationsRead, markNotificationRead, myNotifications, NOTIFICATION_CATEGORIES, type MyNotification, type NotificationCategory } from '../../api/notification'
 import { Alert } from '../../components/Alert'
 import { SelectField } from '../../components/form'
+import { CheckBoxCheckedIcon, CheckBoxIcon } from '../../components/icons'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
@@ -10,27 +11,38 @@ import { TabPanel, Tabs } from '../../components/Tabs'
 import { errorMessage } from '../../lib/errors'
 import { notifyNotificationsChanged } from '../../lib/events'
 import { formatDateTime } from '../../lib/format'
+import { compareDate, comparePriority, type SortState } from '../../lib/tableSort'
 import { usePageTitle } from '../../lib/usePageTitle'
-import { usePageSize } from '../../lib/pageSize'
-import { useQuery } from '../../lib/useQuery'
+import { useHybridPagedTable } from '../../lib/useTableData'
 import { PriorityBadge } from './PriorityBadge'
 
 type Filter = 'all' | 'unread'
 
-/** Hộp thư thông báo của tài khoản đang đăng nhập (BM-022a), mới nhất ở trên. */
+const INBOX_SORT: SortState = { key: 'priorityTime', dir: 'desc' }
+const INBOX_COMPARATORS = {
+  priorityTime: (a: MyNotification, b: MyNotification) => {
+    const byPriority = comparePriority(a.priority, b.priority)
+    if (byPriority !== 0) return byPriority
+    return compareDate(a.deliveredAt, b.deliveredAt)
+  },
+}
+
+/** Hộp thư thông báo của tài khoản đang đăng nhập (BM-022a): ưu tiên Khẩn → Quan trọng → Thường, mới nhất ở trên. */
 export function InboxPage() {
   const { t } = useTranslation()
-  const pageSize = usePageSize()
   usePageTitle('nav.notifications')
   const [filter, setFilter] = useState<Filter>('all')
   const [category, setCategory] = useState<NotificationCategory | ''>('')
   const [page, setPage] = useState(0)
   const [failure, setFailure] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
-  const notifications = useQuery(
-    () => myNotifications({ unreadOnly: filter === 'unread' ? true : null, category, page, size: pageSize }),
-    [filter, category, page, pageSize],
-  )
+  const notifications = useHybridPagedTable<MyNotification>({
+    fetchPage: (p, size) => myNotifications({ unreadOnly: filter === 'unread' ? true : null, category, page: p, size }),
+    deps: [filter, category],
+    page,
+    sort: INBOX_SORT,
+    comparators: INBOX_COMPARATORS,
+  })
 
   async function run(action: () => Promise<unknown>) {
     setBusy(true)
@@ -110,7 +122,6 @@ function InboxItem({ item, disabled, onRead }: { item: MyNotification; disabled:
   return (
     <li>
       <article className={`bm-inbox__item${item.read ? ' bm-inbox__item--read' : ''}`}>
-        <span className={`bm-inbox__dot${item.read ? '' : ' bm-inbox__dot--unread'}`} aria-hidden="true" />
         <div className="bm-inbox__body">
           <div className="bm-row">
             <h2 className="bm-inbox__title" style={{ fontSize: 16 }}>
@@ -125,10 +136,20 @@ function InboxItem({ item, disabled, onRead }: { item: MyNotification; disabled:
             {item.sourceType === 'SYSTEM' && <> · {t('inbox.system')}</>}
           </p>
         </div>
-        {!item.read && (
-          <button type="button" className="bm-btn bm-btn--link" disabled={disabled} onClick={onRead}>
-            {t('inbox.markRead')}
-            <span className="sr-only">: {item.title}</span>
+        {item.read ? (
+          <span className="bm-inbox__check bm-inbox__check--done" aria-hidden="true">
+            <CheckBoxCheckedIcon size={20} />
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="bm-inbox__check"
+            disabled={disabled}
+            onClick={onRead}
+            aria-label={`${t('inbox.markRead')}: ${item.title}`}
+            title={t('inbox.markRead')}
+          >
+            <CheckBoxIcon size={20} />
           </button>
         )}
       </article>

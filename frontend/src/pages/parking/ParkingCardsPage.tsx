@@ -57,7 +57,6 @@ export function ParkingCardsPanel({
   const { t } = useTranslation()
   const manager = useIsManager()
   const showHousehold = !resident && householdId === undefined
-  const [draft, setDraft] = useState<Filters>(initialFilters)
   const [filters, setFilters] = useState<Filters>(initialFilters)
   const [page, setPage] = useState(0)
   const [dialog, setDialog] = useState<{ action: Action; card?: ParkingCard } | null>(null)
@@ -106,13 +105,11 @@ export function ParkingCardsPanel({
 
   function updatePlate(licensePlate: string) {
     setPage(0)
-    setDraft((d) => ({ ...d, licensePlate }))
     setFilters((f) => ({ ...f, licensePlate: licensePlate.trim() }))
   }
 
   function updateCardNumber(cardNumber: string) {
     setPage(0)
-    setDraft((d) => ({ ...d, cardNumber }))
     setFilters((f) => ({ ...f, cardNumber: cardNumber.trim() }))
   }
 
@@ -120,7 +117,6 @@ export function ParkingCardsPanel({
     setPage(0)
     setStatusMulti(next)
     const single = next.length === 1 ? (next[0] as ParkingStatus) : ''
-    setDraft((d) => ({ ...d, status: single }))
     setFilters((f) => ({ ...f, status: single }))
   }
 
@@ -128,14 +124,12 @@ export function ParkingCardsPanel({
     setPage(0)
     setVehicleMulti(next)
     const single = next.length === 1 ? (next[0] as VehicleType) : ''
-    setDraft((d) => ({ ...d, vehicleType: single }))
     setFilters((f) => ({ ...f, vehicleType: single }))
   }
 
   function clearAll() {
     setPage(0)
     setSort(null)
-    setDraft(initialFilters)
     setFilters(initialFilters)
     setStatusMulti([])
     setVehicleMulti([])
@@ -187,29 +181,6 @@ export function ParkingCardsPanel({
         ? <PageHeader title={t(resident ? 'parking.mine' : 'parking.title')} actions={createButton} />
         : createButton && <div className="bm-row">{createButton}</div>}
       <section className="bm-card">
-        {showHousehold && (
-          <form className="bm-filters" onSubmit={(event) => {
-            event.preventDefault()
-            setPage(0)
-            setFilters({ ...draft, licensePlate: draft.licensePlate.trim(), cardNumber: draft.cardNumber.trim() })
-            setStatusMulti(draft.status ? [draft.status] : [])
-            setVehicleMulti(draft.vehicleType ? [draft.vehicleType] : [])
-          }}>
-            <SelectField<ParkingStatus> label={t('parking.status')} value={draft.status}
-              onChange={(status) => setDraft({ ...draft, status })}
-              options={statusOptions}
-              placeholder={t('form.all')} />
-            <SelectField<VehicleType> label={t('parking.vehicleType')} value={draft.vehicleType}
-              onChange={(vehicleType) => setDraft({ ...draft, vehicleType })}
-              options={vehicleOptions}
-              placeholder={t('form.all')} />
-            <TextField label={t('parking.plate')} value={draft.licensePlate}
-              onChange={(licensePlate) => setDraft({ ...draft, licensePlate })} />
-            <TextField label={t('parking.number')} value={draft.cardNumber}
-              onChange={(cardNumber) => setDraft({ ...draft, cardNumber })} />
-            <button type="submit" className="bm-btn bm-btn--secondary">{t('common.search')}</button>
-          </form>
-        )}
         <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent query={cards} isEmpty={(result) => result.items.length === 0} empty={t('parking.empty')}>
           {(result) => (

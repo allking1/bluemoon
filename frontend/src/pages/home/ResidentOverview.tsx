@@ -8,10 +8,12 @@ import { LoadingRows } from '../../components/QueryStates'
 import { todayIso } from '../../lib/dates'
 import { formatDate, formatDateTime } from '../../lib/format'
 import { formatVnd, sumWholeVnd } from '../../lib/money'
+import { compareDate, comparePriority } from '../../lib/tableSort'
 import { useQuery } from '../../lib/useQuery'
 import { PriorityBadge } from '../notifications/PriorityBadge'
 
 const LATEST_NOTIFICATIONS = 3
+const OVERVIEW_FETCH_SIZE = 20
 
 /**
  * Tổng quan cho cư dân, chỉ dùng API USER được gọi: hóa đơn của chính mình (L-07) và hộp thư.
@@ -34,7 +36,15 @@ export function ResidentOverview({ linked }: { linked: boolean }) {
       complete: all.complete,
     }
   }, [linked])
-  const latest = useQuery(() => myNotifications({ page: 0, size: LATEST_NOTIFICATIONS }), [])
+  const latest = useQuery(async () => {
+    const res = await myNotifications({ page: 0, size: OVERVIEW_FETCH_SIZE })
+    const sorted = res.items.slice().sort((a, b) => {
+      const byPriority = comparePriority(b.priority, a.priority)
+      if (byPriority !== 0) return byPriority
+      return compareDate(b.deliveredAt, a.deliveredAt)
+    })
+    return { ...res, items: sorted.slice(0, LATEST_NOTIFICATIONS) }
+  }, [])
 
   return (
     <div className="bm-stack" style={{ gap: 16 }}>

@@ -142,21 +142,65 @@ export function SelectField<V extends string>({
   )
 }
 
-/** Chọn tháng "YYYY-MM" (kỳ hóa đơn). */
+const MONTH_OPTIONS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'] as const
+const CURRENT_YEAR = new Date().getFullYear()
+
+/** Chọn tháng "YYYY-MM" (hiển thị gọn MM/YYYY thay vì "Tháng Mười Hai 2026"). */
 export function MonthField(props: CommonProps) {
+  const [selectedYear, selectedMonth] = props.value ? props.value.split('-') : ['', '']
+  const parsedYear = Number(selectedYear)
+  const years = Array.from({ length: 8 }, (_, i) => CURRENT_YEAR - 5 + i)
+  if (Number.isInteger(parsedYear) && parsedYear > 1900 && !years.includes(parsedYear)) {
+    years.push(parsedYear)
+    years.sort((a, b) => a - b)
+  }
+
+  const update = (nextYear: string, nextMonth: string) => {
+    if (!nextMonth) {
+      props.onChange('')
+      return
+    }
+    const y = nextYear || String(CURRENT_YEAR)
+    props.onChange(`${y}-${nextMonth}`)
+  }
+
   return (
     <FieldShell label={props.label} error={props.error} hint={props.hint} optional={props.optional}>
       {({ id, describedBy, invalid }) => (
-        <input
-          id={id}
-          className="bm-input"
-          type="month"
-          value={props.value}
-          onChange={(event) => props.onChange(event.target.value)}
-          disabled={props.disabled}
-          aria-invalid={invalid || undefined}
-          aria-describedby={describedBy}
-        />
+        <div className="bm-month-field">
+          <select
+            id={id}
+            className="bm-select bm-tabular"
+            value={selectedMonth}
+            onChange={(event) => update(selectedYear, event.target.value)}
+            disabled={props.disabled}
+            aria-invalid={invalid || undefined}
+            aria-describedby={describedBy}
+          >
+            <option value="">--</option>
+            {MONTH_OPTIONS.map((mm) => (
+              <option key={mm} value={mm}>
+                {mm}
+              </option>
+            ))}
+          </select>
+          <span className="bm-month-field__sep" aria-hidden="true">/</span>
+          <select
+            className="bm-select bm-tabular"
+            value={selectedYear || (selectedMonth ? String(CURRENT_YEAR) : '')}
+            onChange={(event) => update(event.target.value, selectedMonth || '01')}
+            disabled={props.disabled}
+            aria-invalid={invalid || undefined}
+            aria-describedby={describedBy}
+          >
+            <option value="">----</option>
+            {years.map((y) => (
+              <option key={y} value={String(y)}>
+                {y}
+              </option>
+            ))}
+          </select>
+        </div>
       )}
     </FieldShell>
   )

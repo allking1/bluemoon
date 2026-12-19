@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { CALCULATION_METHODS, searchFeeTypes, type CalculationMethod, type FeeType } from '../../api/billing'
@@ -6,7 +6,6 @@ import { useIsManager } from '../../auth/useRoles'
 import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
 import { Badge } from '../../components/Badge'
 import { ColumnHeader } from '../../components/ColumnFilterHeader'
-import { SelectField, TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
@@ -15,9 +14,7 @@ import { usePageTitle } from '../../lib/usePageTitle'
 import { useHybridPagedTable } from '../../lib/useTableData'
 import { FeeTypeFormDialog } from './FeeTypeFormDialog'
 
-type YesNo = 'true' | 'false'
-type Filters = { feeCode: string; method: CalculationMethod | ''; mandatory: YesNo | ''; active: YesNo | '' }
-const toBool = (value: YesNo | '') => (value === '' ? null : value === 'true')
+type Filters = { feeCode: string; method: CalculationMethod | '' }
 
 const FEE_COMPARATORS = {
   feeCode: (a: FeeType, b: FeeType) => compareText(a.feeCode, b.feeCode),
@@ -32,8 +29,7 @@ export function FeeTypesPage() {
   usePageTitle('nav.feeTypes')
   const canWrite = useIsManager()
   const navigate = useNavigate()
-  const [draft, setDraft] = useState<Filters>({ feeCode: '', method: '', mandatory: '', active: '' })
-  const [filters, setFilters] = useState(draft)
+  const [filters, setFilters] = useState<Filters>({ feeCode: '', method: '' })
   const [page, setPage] = useState(0)
   const [creating, setCreating] = useState(false)
   const [sort, setSort] = useState<SortState>(null)
@@ -50,12 +46,10 @@ export function FeeTypesPage() {
       searchFeeTypes({
         feeCode: filters.feeCode.trim(),
         calculationMethod: serverMethod,
-        mandatory: toBool(filters.mandatory),
-        active: toBool(filters.active),
         page: p,
         size,
       }),
-    deps: [filters.feeCode, serverMethod, filters.mandatory, filters.active, hasClientFilter],
+    deps: [filters.feeCode, serverMethod, hasClientFilter],
     page,
     sort,
     hasClientFilter,
@@ -72,10 +66,6 @@ export function FeeTypesPage() {
     },
     comparators: FEE_COMPARATORS,
   })
-  const yesNo = [
-    { value: 'true' as const, label: t('common.yes') },
-    { value: 'false' as const, label: t('common.no') },
-  ]
   const methodOptions = CALCULATION_METHODS.map((value) => ({ value, label: t(`enum.CalculationMethod.${value}`) }))
   const flagOptions = [
     { value: 'mandatory', label: t('fees.mandatoryBadge') },
@@ -84,16 +74,8 @@ export function FeeTypesPage() {
     { value: 'inactive', label: t('fees.inactiveBadge') },
   ]
 
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setPage(0)
-    setFilters(draft)
-    setMethodMulti(draft.method ? [draft.method] : [])
-  }
-
   function updateFeeCode(feeCode: string) {
     setPage(0)
-    setDraft((d) => ({ ...d, feeCode }))
     setFilters((f) => ({ ...f, feeCode }))
   }
 
@@ -101,15 +83,13 @@ export function FeeTypesPage() {
     setPage(0)
     setMethodMulti(next)
     const single = next.length === 1 ? (next[0] as CalculationMethod) : ''
-    setDraft((d) => ({ ...d, method: single }))
     setFilters((f) => ({ ...f, method: single }))
   }
 
   function clearAll() {
     setPage(0)
     setSort(null)
-    setDraft({ feeCode: '', method: '', mandatory: '', active: '' })
-    setFilters({ feeCode: '', method: '', mandatory: '', active: '' })
+    setFilters({ feeCode: '', method: '' })
     setFeeNameFilter('')
     setUnitFilter('')
     setMethodMulti([])
@@ -153,21 +133,6 @@ export function FeeTypesPage() {
         }
       />
       <section className="bm-card">
-        <form className="bm-filters" onSubmit={apply} role="search">
-          <TextField label={t('fees.feeCode')} value={draft.feeCode} onChange={(feeCode) => setDraft({ ...draft, feeCode })} />
-          <SelectField<CalculationMethod>
-            label={t('fees.method')}
-            value={draft.method}
-            onChange={(method) => setDraft({ ...draft, method })}
-            options={methodOptions}
-            placeholder={t('form.all')}
-          />
-          <SelectField<YesNo> label={t('fees.mandatory')} value={draft.mandatory} onChange={(mandatory) => setDraft({ ...draft, mandatory })} options={yesNo} placeholder={t('form.all')} />
-          <SelectField<YesNo> label={t('fees.active')} value={draft.active} onChange={(active) => setDraft({ ...draft, active })} options={yesNo} placeholder={t('form.all')} />
-          <button type="submit" className="bm-btn bm-btn--secondary">
-            {t('common.apply')}
-          </button>
-        </form>
         <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent query={feeTypes} isEmpty={(data) => data.items.length === 0} empty={t('fees.empty')}>
           {(data) => (

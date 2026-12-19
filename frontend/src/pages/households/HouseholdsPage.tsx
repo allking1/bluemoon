@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import type { Person } from '../../api/identity'
@@ -8,7 +8,7 @@ import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterB
 import { StatusBadge } from '../../components/Badge'
 import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { FormDialog } from '../../components/Dialog'
-import { DateField, SelectField, TextField } from '../../components/form'
+import { DateField, TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { PersonPicker } from '../../components/pickers'
@@ -43,8 +43,7 @@ export function HouseholdsPage() {
   usePageTitle('nav.households')
   const canWrite = useIsManager()
   const navigate = useNavigate()
-  const [draft, setDraft] = useState<{ householdCode: string; status: HouseholdStatus | '' }>({ householdCode: '', status: '' })
-  const [filters, setFilters] = useState(draft)
+  const [filters, setFilters] = useState<{ householdCode: string; status: HouseholdStatus | '' }>({ householdCode: '', status: '' })
   const [page, setPage] = useState(0)
   const [creating, setCreating] = useState(false)
   const [sort, setSort] = useState<SortState>(null)
@@ -69,16 +68,8 @@ export function HouseholdsPage() {
     comparators: HOUSEHOLD_COMPARATORS,
   })
 
-  function applyFilters(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setPage(0)
-    setFilters(draft)
-    setStatusMulti(draft.status ? [draft.status] : [])
-  }
-
   function updateCode(householdCode: string) {
     setPage(0)
-    setDraft((d) => ({ ...d, householdCode }))
     setFilters((f) => ({ ...f, householdCode }))
   }
 
@@ -86,14 +77,12 @@ export function HouseholdsPage() {
     setPage(0)
     setStatusMulti(next)
     const single = next.length === 1 ? (next[0] as HouseholdStatus) : ''
-    setDraft((d) => ({ ...d, status: single }))
     setFilters((f) => ({ ...f, status: single }))
   }
 
   function clearAll() {
     setPage(0)
     setSort(null)
-    setDraft({ householdCode: '', status: '' })
     setFilters({ householdCode: '', status: '' })
     setStatusMulti([])
     setHeadRange({ from: '', to: '' })
@@ -134,19 +123,6 @@ export function HouseholdsPage() {
         }
       />
       <section className="bm-card">
-        <form className="bm-filters" onSubmit={applyFilters} role="search">
-          <TextField label={t('households.householdCode')} value={draft.householdCode} onChange={(householdCode) => setDraft({ ...draft, householdCode })} />
-          <SelectField<HouseholdStatus>
-            label={t('households.status')}
-            value={draft.status}
-            onChange={(status) => setDraft({ ...draft, status })}
-            options={statusOptions}
-            placeholder={t('form.all')}
-          />
-          <button type="submit" className="bm-btn bm-btn--secondary">
-            {t('common.apply')}
-          </button>
-        </form>
         <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent query={households} isEmpty={(data) => data.items.length === 0} empty={t('households.empty')}>
           {(data) => (

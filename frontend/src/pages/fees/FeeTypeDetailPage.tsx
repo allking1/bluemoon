@@ -142,18 +142,6 @@ function RatesSection({ feeType, canWrite }: { feeType: FeeType; canWrite: boole
         </div>
       ) : (
         <>
-          <div className="bm-filters">
-            <SelectField<UnitType>
-              label={t('units.unitType')}
-              value={unitType}
-              onChange={(val) => {
-                setUnitType(val)
-                setUnitTypeMulti(val ? [val] : [])
-              }}
-              options={unitTypeOptions}
-              placeholder={t('form.all')}
-            />
-          </div>
           <EffectiveDateControl value={viewAt} onChange={setViewAt} />
           <QueryContent
             query={rates}

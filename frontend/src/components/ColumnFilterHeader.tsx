@@ -264,17 +264,7 @@ function FilterBody({ filter, onClose }: { filter: ColumnFilterConfig; onClose: 
   }
 
   if (filter.kind === 'month') {
-    return (
-      <div className="bm-filter-popover__field">
-        <input
-          type="month"
-          className="bm-filter-popover__input"
-          value={filter.value}
-          onChange={(e) => filter.onChange(e.target.value)}
-          autoFocus
-        />
-      </div>
-    )
+    return <MonthGridPicker value={filter.value} onChange={filter.onChange} />
   }
 
   return (
@@ -297,6 +287,55 @@ function FilterBody({ filter, onClose }: { filter: ColumnFilterConfig; onClose: 
           onChange={(e) => filter.onChange(filter.from, e.target.value)}
         />
       </label>
+    </div>
+  )
+}
+
+const MONTHS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'] as const
+
+function MonthGridPicker({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+  const [selectedYear, selectedMonth] = value ? value.split('-') : ['', '']
+  const parsedYear = Number(selectedYear)
+  const [year, setYear] = useState(() => (Number.isInteger(parsedYear) && parsedYear > 1900 ? parsedYear : new Date().getFullYear()))
+  const [prevSelectedYear, setPrevSelectedYear] = useState(selectedYear)
+
+  if (selectedYear !== prevSelectedYear) {
+    setPrevSelectedYear(selectedYear)
+    if (Number.isInteger(parsedYear) && parsedYear > 1900) {
+      setYear(parsedYear)
+    }
+  }
+
+  return (
+    <div className="bm-month-picker">
+      <div className="bm-month-picker__header">
+        <button type="button" className="bm-month-picker__nav" onClick={() => setYear((y) => y - 1)} aria-label="‹">
+          ‹
+        </button>
+        <span className="bm-month-picker__year bm-tabular">
+          {selectedMonth && selectedYear ? `${selectedMonth}/${selectedYear}` : year}
+        </span>
+        <button type="button" className="bm-month-picker__nav" onClick={() => setYear((y) => y + 1)} aria-label="›">
+          ›
+        </button>
+      </div>
+      <div className="bm-month-picker__grid">
+        {MONTHS.map((mm) => {
+          const candidate = `${year}-${mm}`
+          const active = value === candidate
+          return (
+            <button
+              key={mm}
+              type="button"
+              className={`bm-month-picker__cell bm-tabular${active ? ' bm-month-picker__cell--active' : ''}`}
+              aria-pressed={active}
+              onClick={() => onChange(active ? '' : candidate)}
+            >
+              {mm}/{String(year).slice(-2)}
+            </button>
+          )
+        })}
+      </div>
     </div>
   )
 }

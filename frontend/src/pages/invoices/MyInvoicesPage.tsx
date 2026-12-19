@@ -1,18 +1,27 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { searchInvoices, type InvoiceStatus } from '../../api/billing'
+import { searchInvoices, type InvoicePaymentStatus, type InvoiceStatus } from '../../api/billing'
 import { useAuth } from '../../auth/useAuth'
+import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
 import { Alert } from '../../components/Alert'
-import { SelectField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
+import { formatMonth } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
-import { InvoiceTable } from './InvoicesPage'
+import { InvoiceTable, type InvoiceColumnFilters } from './InvoicesPage'
 
 const RESIDENT_STATUSES: readonly InvoiceStatus[] = ['ISSUED', 'CANCELLED']
+const EMPTY_FILTERS: InvoiceColumnFilters = {
+  invoiceNumber: '',
+  unitCode: '',
+  billingMonth: '',
+  billedPerson: '',
+  statuses: [],
+  dueDate: { from: '', to: '' },
+}
 
 /**
  * Hóa đơn của cư dân: chỉ hóa đơn đứng tên người chịu phí là chính họ, đã phát hành hoặc đã hủy (L-07).
@@ -24,12 +33,34 @@ export function MyInvoicesPage() {
   usePageTitle('nav.myInvoices')
   const { state } = useAuth()
   const linked = state.status === 'authenticated' && state.user.person !== null
-  const [status, setStatus] = useState<InvoiceStatus | ''>('')
+  const [colFilters, setColFilters] = useState<InvoiceColumnFilters>(EMPTY_FILTERS)
   const [page, setPage] = useState(0)
+
+  const docStatuses = colFilters.statuses.filter((s) => (RESIDENT_STATUSES as readonly string[]).includes(s))
+  const serverStatus: InvoiceStatus | '' = docStatuses.length === 1 ? (docStatuses[0] as InvoiceStatus) : ''
+  const serverMonth = colFilters.billingMonth
+  const serverUnit = colFilters.unitCode.trim()
+
   const invoices = useQuery(
-    () => (linked ? searchInvoices({ status, page, size: pageSize }) : Promise.resolve(null)),
-    [linked, status, page, pageSize],
+    () => (linked ? searchInvoices({ status: serverStatus, billingMonth: serverMonth, unitCode: serverUnit, page, size: pageSize }) : Promise.resolve(null)),
+    [linked, serverStatus, serverMonth, serverUnit, page, pageSize],
   )
+
+  const chips = useMemo<FilterChip[]>(() => {
+    const list: FilterChip[] = []
+    if (colFilters.invoiceNumber.trim()) list.push({ id: 'num', label: `${t('invoices.invoiceNumber')}: ${colFilters.invoiceNumber.trim()}`, onRemove: () => { setPage(0); setColFilters((c) => ({ ...c, invoiceNumber: '' })) } })
+    if (colFilters.unitCode.trim()) list.push({ id: 'unit', label: `${t('invoices.unit')}: ${colFilters.unitCode.trim()}`, onRemove: () => { setPage(0); setColFilters((c) => ({ ...c, unitCode: '' })) } })
+    if (colFilters.billingMonth) list.push({ id: 'month', label: `${t('invoices.billingMonth')}: ${formatMonth(colFilters.billingMonth)}`, onRemove: () => { setPage(0); setColFilters((c) => ({ ...c, billingMonth: '' })) } })
+    if (colFilters.billedPerson.trim()) list.push({ id: 'person', label: `${t('invoices.billedPerson')}: ${colFilters.billedPerson.trim()}`, onRemove: () => { setPage(0); setColFilters((c) => ({ ...c, billedPerson: '' })) } })
+    if (colFilters.statuses.length > 0) {
+      const label = colFilters.statuses
+        .map((s) => ((RESIDENT_STATUSES as readonly string[]).includes(s) ? t(`enum.InvoiceStatus.${s as InvoiceStatus}`) : t(`enum.InvoicePaymentStatus.${s as InvoicePaymentStatus}`)))
+        .join(', ')
+      list.push({ id: 'status', label: `${t('invoices.status')}: ${label}`, onRemove: () => { setPage(0); setColFilters((c) => ({ ...c, statuses: [] })) } })
+    }
+    if (colFilters.dueDate.from || colFilters.dueDate.to) list.push({ id: 'due', label: `${t('invoices.dueDate')}: ${colFilters.dueDate.from || '…'} – ${colFilters.dueDate.to || '…'}`, onRemove: () => { setPage(0); setColFilters((c) => ({ ...c, dueDate: { from: '', to: '' } })) } })
+    return list
+  }, [colFilters, t])
 
   return (
     <div>
@@ -38,23 +69,28 @@ export function MyInvoicesPage() {
         <Alert tone="info">{t('myInvoices.noPerson')}</Alert>
       ) : (
         <section className="bm-card">
-          <div className="bm-filters">
-            <SelectField<InvoiceStatus>
-              label={t('invoices.status')}
-              value={status}
-              onChange={(value) => {
-                setStatus(value)
-                setPage(0)
-              }}
-              options={RESIDENT_STATUSES.map((value) => ({ value, label: t(`enum.InvoiceStatus.${value}`) }))}
-              placeholder={t('form.all')}
-            />
-          </div>
+          <ActiveFilterBar
+            chips={chips}
+            onClearAll={() => {
+              setPage(0)
+              setColFilters(EMPTY_FILTERS)
+            }}
+          />
           <QueryContent query={invoices} isEmpty={(data) => data === null || data.items.length === 0} empty={t('myInvoices.empty')}>
             {(data) =>
               data && (
                 <>
-                  <InvoiceTable items={data.items} caption={t('invoices.caption', { total: data.totalElements })} linkBase="/my-invoices" allowedStatuses={RESIDENT_STATUSES} />
+                  <InvoiceTable
+                    items={data.items}
+                    caption={t('invoices.caption', { total: data.totalElements })}
+                    linkBase="/my-invoices"
+                    allowedStatuses={RESIDENT_STATUSES}
+                    filters={colFilters}
+                    onFiltersChange={(next) => {
+                      setPage(0)
+                      setColFilters(next)
+                    }}
+                  />
                   <Pagination data={data} onPage={setPage} />
                 </>
               )
