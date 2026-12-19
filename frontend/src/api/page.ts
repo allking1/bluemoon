@@ -7,7 +7,8 @@ export type Paged<T> = {
   totalPages: number
 }
 
-export const PAGE_SIZE = 20
+/** Mặc định khi không truyền số dòng; giao diện dùng lựa chọn của người dùng (lib/pageSize). */
+export const PAGE_SIZE = 10
 /** Giới hạn trên của backend cho `size` (1..100). Dùng cho danh sách con thường ngắn như thành viên hộ. */
 export const MAX_PAGE_SIZE = 100
 
@@ -35,4 +36,11 @@ export async function fetchAllPages<T>(
     if (page + 1 >= result.totalPages) return { items, totalElements: result.totalElements, complete: true }
   }
   return { items, totalElements: items.length, complete: false }
+}
+
+/** Cắt một trang từ danh sách đã có sẵn ở client (vd bảng báo cáo tự cộng), cùng dạng Paged để dùng <Pagination>. */
+export function pageOf<T>(items: readonly T[], page: number, size: number = PAGE_SIZE): Paged<T> {
+  const totalPages = Math.max(Math.ceil(items.length / size), 1)
+  const current = Math.min(Math.max(page, 0), totalPages - 1)
+  return { items: items.slice(current * size, current * size + size), page: current, size, totalElements: items.length, totalPages }
 }

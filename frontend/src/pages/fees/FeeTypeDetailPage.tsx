@@ -6,15 +6,17 @@ import { UNIT_TYPES, type UnitType } from '../../api/property'
 import { useIsManager } from '../../auth/useRoles'
 import { Alert } from '../../components/Alert'
 import { Badge, PeriodBadge } from '../../components/Badge'
+import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { FormDialog } from '../../components/Dialog'
 import { EffectiveDateControl } from '../../components/EffectiveDateControl'
 import { DateField, SelectField, TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { QueryContent } from '../../components/QueryStates'
-import { todayIso } from '../../lib/dates'
+import { periodState, todayIso } from '../../lib/dates'
 import { normalizeDecimal } from '../../lib/decimal'
 import { formatDate, formatDateTime, formatPeriod } from '../../lib/format'
 import { formatUnitPrice } from '../../lib/money'
+import { compareDate, compareNumber, compareText, matchesOptions, sortItems, type SortState } from '../../lib/tableSort'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
 import { after, first, hasErrors, positiveDecimal, requiredDate } from '../../lib/validation'
@@ -98,13 +100,29 @@ function FeeTypeDetail({ id }: { id: number }) {
   )
 }
 
+const PERIOD_STATES = ['current', 'scheduled', 'ended'] as const
+
+const RATE_COMPARATORS = {
+  unitType: (a: FeeRate, b: FeeRate) => compareText(a.unitType, b.unitType),
+  unitPrice: (a: FeeRate, b: FeeRate) => compareNumber(a.unitPrice, b.unitPrice),
+  validFrom: (a: FeeRate, b: FeeRate) => compareDate(a.validFrom, b.validFrom),
+}
+
 function RatesSection({ feeType, canWrite }: { feeType: FeeType; canWrite: boolean }) {
   const { t } = useTranslation()
   const [unitType, setUnitType] = useState<UnitType | ''>('')
   const [viewAt, setViewAt] = useState('')
+  const [sort, setSort] = useState<SortState>(null)
+  const [unitTypeMulti, setUnitTypeMulti] = useState<string[]>([])
+  const [statusFilter, setStatusFilter] = useState<string[]>([])
   const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'close'; rate: FeeRate } | null>(null)
-  const rates = useQuery(() => listFeeRates(feeType.id, { unitType, effectiveOn: viewAt || undefined }), [feeType.id, unitType, viewAt])
+  const rates = useQuery(
+    () => listFeeRates(feeType.id, { unitType: unitTypeMulti.length === 1 ? (unitTypeMulti[0] as UnitType) : unitTypeMulti.length > 1 ? '' : unitType, effectiveOn: viewAt || undefined }),
+    [feeType.id, unitType, unitTypeMulti.join(','), viewAt],
+  )
   const external = feeType.calculationMethod === 'EXTERNAL_AMOUNT'
+  const unitTypeOptions = UNIT_TYPES.map((value) => ({ value, label: t(`enum.UnitType.${value}`) }))
+  const statusOptions = PERIOD_STATES.map((value) => ({ value, label: t(`period.${value}`) }))
 
   return (
     <section className="bm-card" aria-labelledby="fee-rates">
@@ -128,8 +146,11 @@ function RatesSection({ feeType, canWrite }: { feeType: FeeType; canWrite: boole
             <SelectField<UnitType>
               label={t('units.unitType')}
               value={unitType}
-              onChange={setUnitType}
-              options={UNIT_TYPES.map((value) => ({ value, label: t(`enum.UnitType.${value}`) }))}
+              onChange={(val) => {
+                setUnitType(val)
+                setUnitTypeMulti(val ? [val] : [])
+              }}
+              options={unitTypeOptions}
               placeholder={t('form.all')}
             />
           </div>
@@ -139,18 +160,49 @@ function RatesSection({ feeType, canWrite }: { feeType: FeeType; canWrite: boole
             isEmpty={(list) => list.length === 0}
             empty={viewAt ? t('fees.ratesEmptyAt', { date: formatDate(viewAt) }) : t('fees.ratesEmpty')}
           >
-            {(list) => (
+            {(list) => {
+              const filtered = list.filter(
+                (rate) =>
+                  matchesOptions(rate.unitType, unitTypeMulti) &&
+                  matchesOptions(periodState(rate.validFrom, rate.validTo, viewAt || undefined), statusFilter),
+              )
+              const rows = sortItems(filtered, sort, RATE_COMPARATORS)
+              return (
               <div className="bm-table-wrap">
                 <table className="bm-table" style={{ minWidth: 720 }}>
                   <caption>{viewAt ? t('fees.ratesCaptionAt', { date: formatDate(viewAt) }) : t('fees.ratesCaption')}</caption>
                   <thead>
                     <tr>
-                      <th scope="col">{t('units.unitType')}</th>
-                      <th scope="col" className="bm-num">
-                        {t('fees.unitPrice', { unit: feeType.unitOfMeasure })}
-                      </th>
-                      <th scope="col">{t('period.effective')}</th>
-                      <th scope="col">{t('period.status')}</th>
+                      <ColumnHeader
+                        label={t('units.unitType')}
+                        columnKey="unitType"
+                        sortMode="text"
+                        sort={sort}
+                        onSort={setSort}
+                        filter={{
+                          kind: 'options',
+                          options: unitTypeOptions,
+                          selected: unitTypeMulti,
+                          onChange: (next) => {
+                            setUnitTypeMulti(next)
+                            setUnitType(next.length === 1 ? (next[0] as UnitType) : '')
+                          },
+                        }}
+                      />
+                      <ColumnHeader
+                        label={t('fees.unitPrice', { unit: feeType.unitOfMeasure })}
+                        columnKey="unitPrice"
+                        align="right"
+                        sortMode="number"
+                        sort={sort}
+                        onSort={setSort}
+                      />
+                      <ColumnHeader label={t('period.effective')} columnKey="validFrom" sortMode="date" sort={sort} onSort={setSort} />
+                      <ColumnHeader
+                        label={t('period.status')}
+                        columnKey="status"
+                        filter={{ kind: 'options', options: statusOptions, selected: statusFilter, onChange: setStatusFilter }}
+                      />
                       {canWrite && (
                         <th scope="col" className="bm-actions">
                           {t('common.actions')}
@@ -159,7 +211,7 @@ function RatesSection({ feeType, canWrite }: { feeType: FeeType; canWrite: boole
                     </tr>
                   </thead>
                   <tbody>
-                    {list.map((rate) => (
+                    {rows.map((rate) => (
                       <tr key={rate.id}>
                         <th scope="row">{t(`enum.UnitType.${rate.unitType}`)}</th>
                         <td className="bm-num">{formatUnitPrice(rate.unitPrice)}</td>
@@ -181,7 +233,8 @@ function RatesSection({ feeType, canWrite }: { feeType: FeeType; canWrite: boole
                   </tbody>
                 </table>
               </div>
-            )}
+              )
+            }}
           </QueryContent>
         </>
       )}

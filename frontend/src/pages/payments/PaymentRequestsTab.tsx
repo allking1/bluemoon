@@ -10,7 +10,6 @@ import {
   type PaymentRequest,
   type PaymentRequestStatus,
 } from '../../api/collection'
-import { PAGE_SIZE } from '../../api/page'
 import { useIsAccountant } from '../../auth/useRoles'
 import { Alert } from '../../components/Alert'
 import { StatusBadge } from '../../components/Badge'
@@ -22,6 +21,7 @@ import { businessDateTimeLocal, fromBusinessDateTimeLocal } from '../../lib/date
 import { errorMessage } from '../../lib/errors'
 import { formatDateTime } from '../../lib/format'
 import { formatVnd } from '../../lib/money'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { first, maxLength, required } from '../../lib/validation'
 import { PaymentRequestQrDialog } from './PaymentRequestQrDialog'
@@ -41,9 +41,10 @@ export function PaymentRequestsTab({ onChanged }: { onChanged?: () => void }) {
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
+  const pageSize = usePageSize()
   const requests = useQuery(
-    () => searchPaymentRequests({ status, referenceCode: appliedRef, page, size: PAGE_SIZE }),
-    [status, appliedRef, page],
+    () => searchPaymentRequests({ status, referenceCode: appliedRef, page, size: pageSize }),
+    [status, appliedRef, page, pageSize],
   )
 
   function refresh() {

@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams } from 'react-router'
-import { getPayment, voidPayment, type Payment } from '../../api/collection'
+import { getPayment, voidPayment, type Payment, type Receipt, type ReceiptPurposeType } from '../../api/collection'
 import { useIsAccountant } from '../../auth/useRoles'
 import { Alert } from '../../components/Alert'
 import { StatusBadge } from '../../components/Badge'
+import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { FormDialog } from '../../components/Dialog'
 import { TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
@@ -12,6 +13,7 @@ import { QueryContent } from '../../components/QueryStates'
 import { CampaignRef, HouseholdRef } from '../../components/refs'
 import { formatDateTime } from '../../lib/format'
 import { formatVnd } from '../../lib/money'
+import { compareNumber, compareText, matchesOptions, matchesText, sortItems, type SortState } from '../../lib/tableSort'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
 import { first, maxLength, required } from '../../lib/validation'
@@ -23,6 +25,77 @@ export function PaymentDetailPage() {
   const id = Number(paymentId)
   if (!Number.isInteger(id) || id <= 0) return <NotFoundContent />
   return <PaymentDetail key={id} id={id} />
+}
+
+const RECEIPT_PURPOSES: readonly ReceiptPurposeType[] = ['FEE', 'CONTRIBUTION']
+
+const RECEIPT_COMPARATORS = {
+  receiptNumber: (a: Receipt, b: Receipt) => compareText(a.receiptNumber, b.receiptNumber),
+  purposeType: (a: Receipt, b: Receipt) => compareText(a.purposeType, b.purposeType),
+  amount: (a: Receipt, b: Receipt) => compareNumber(a.amount, b.amount),
+}
+
+function ReceiptsTable({ receipts }: { receipts: Receipt[] }) {
+  const { t } = useTranslation()
+  const [sort, setSort] = useState<SortState>(null)
+  const [numberFilter, setNumberFilter] = useState('')
+  const [purposeFilter, setPurposeFilter] = useState<string[]>([])
+  const purposeOptions = RECEIPT_PURPOSES.map((value) => ({ value, label: t(`enum.ReceiptPurposeType.${value}`) }))
+  const rows = sortItems(
+    receipts.filter((r) => matchesText(r.receiptNumber, numberFilter) && matchesOptions(r.purposeType, purposeFilter)),
+    sort,
+    RECEIPT_COMPARATORS,
+  )
+  return (
+    <div className="bm-table-wrap">
+      <table className="bm-table" style={{ minWidth: 720 }}>
+        <thead>
+          <tr>
+            <ColumnHeader
+              label={t('payments.receiptNumber')}
+              columnKey="receiptNumber"
+              sortMode="text"
+              sort={sort}
+              onSort={setSort}
+              filter={{ kind: 'text', value: numberFilter, onChange: setNumberFilter }}
+            />
+            <ColumnHeader
+              label={t('payments.purpose')}
+              columnKey="purposeType"
+              sortMode="text"
+              sort={sort}
+              onSort={setSort}
+              filter={{ kind: 'options', options: purposeOptions, selected: purposeFilter, onChange: setPurposeFilter }}
+            />
+            <th scope="col">{t('payments.target')}</th>
+            <ColumnHeader label={t('payments.amount')} columnKey="amount" align="right" sortMode="number" sort={sort} onSort={setSort} />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((receipt) => (
+            <tr key={receipt.id}>
+              <th scope="row" className="bm-tabular">
+                {receipt.receiptNumber}
+              </th>
+              <td>{t(`enum.ReceiptPurposeType.${receipt.purposeType}`)}</td>
+              <td>
+                {receipt.purposeType === 'FEE' ? (
+                  t('payments.invoiceLineRef', { id: receipt.invoiceLineId ?? 0 })
+                ) : (
+                  <span>
+                    {receipt.campaignId !== null && <CampaignRef id={receipt.campaignId} />}
+                    {' · '}
+                    {receipt.householdId !== null && <HouseholdRef id={receipt.householdId} />}
+                  </span>
+                )}
+              </td>
+              <td className="bm-num">{formatVnd(receipt.amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 function PaymentDetail({ id }: { id: number }) {
@@ -110,42 +183,7 @@ function PaymentDetail({ id }: { id: number }) {
                 {t('payments.receipts')}
               </h2>
             </div>
-            <div className="bm-table-wrap">
-              <table className="bm-table" style={{ minWidth: 720 }}>
-                <thead>
-                  <tr>
-                    <th scope="col">{t('payments.receiptNumber')}</th>
-                    <th scope="col">{t('payments.purpose')}</th>
-                    <th scope="col">{t('payments.target')}</th>
-                    <th scope="col" className="bm-num">
-                      {t('payments.amount')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.receipts.map((receipt) => (
-                    <tr key={receipt.id}>
-                      <th scope="row" className="bm-tabular">
-                        {receipt.receiptNumber}
-                      </th>
-                      <td>{t(`enum.ReceiptPurposeType.${receipt.purposeType}`)}</td>
-                      <td>
-                        {receipt.purposeType === 'FEE' ? (
-                          t('payments.invoiceLineRef', { id: receipt.invoiceLineId ?? 0 })
-                        ) : (
-                          <span>
-                            {receipt.campaignId !== null && <CampaignRef id={receipt.campaignId} />}
-                            {' · '}
-                            {receipt.householdId !== null && <HouseholdRef id={receipt.householdId} />}
-                          </span>
-                        )}
-                      </td>
-                      <td className="bm-num">{formatVnd(receipt.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ReceiptsTable receipts={data.receipts} />
           </section>
           {voiding && <VoidDialog payment={data} onClose={() => setVoiding(false)} onDone={payment.reload} />}
         </div>

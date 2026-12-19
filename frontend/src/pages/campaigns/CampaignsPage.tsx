@@ -1,22 +1,39 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { CAMPAIGN_STATUSES, RESIDENT_CAMPAIGN_STATUSES, searchCampaigns, type Campaign, type CampaignStatus } from '../../api/contribution'
-import { PAGE_SIZE } from '../../api/page'
 import { useIsManager } from '../../auth/useRoles'
+import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
 import { PeriodBadge, StatusBadge } from '../../components/Badge'
+import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { DateField, SelectField, TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
 import { periodState } from '../../lib/dates'
 import { formatPeriod } from '../../lib/format'
+import {
+  compareDate,
+  compareRank,
+  compareText,
+  matchesDateRange,
+  matchesOptions,
+  type DateRange,
+  type SortState,
+} from '../../lib/tableSort'
 import { usePageTitle } from '../../lib/usePageTitle'
-import { useQuery } from '../../lib/useQuery'
+import { useHybridPagedTable } from '../../lib/useTableData'
 import { CampaignContributeQrDialog } from './CampaignContributeQrDialog'
 import { CampaignFormDialog } from './CampaignFormDialog'
 
 type Filters = { code: string; name: string; status: CampaignStatus | ''; effectiveOn: string }
+
+const CAMPAIGN_COMPARATORS = {
+  campaignCode: (a: Campaign, b: Campaign) => compareText(a.campaignCode, b.campaignCode),
+  campaignName: (a: Campaign, b: Campaign) => compareText(a.campaignName, b.campaignName),
+  startsOn: (a: Campaign, b: Campaign) => compareDate(a.startsOn, b.startsOn),
+  status: (a: Campaign, b: Campaign) => compareRank(CAMPAIGN_STATUSES)(a.status, b.status),
+}
 
 /** Đợt đóng góp tự nguyện (BM-015): hộ chưa đóng không phát sinh công nợ (L-12). */
 export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' }) {
@@ -33,24 +50,87 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
   const [page, setPage] = useState(0)
   const [creating, setCreating] = useState(false)
   const [contributing, setContributing] = useState<Campaign | null>(null)
-  const campaigns = useQuery(
-    () =>
+  const [sort, setSort] = useState<SortState>(null)
+  const [statusMulti, setStatusMulti] = useState<string[]>([])
+  const [periodRange, setPeriodRange] = useState<DateRange>({ from: '', to: '' })
+
+  const hasClientFilter = Boolean(statusMulti.length > 1 || periodRange.from || periodRange.to)
+  const serverStatus = statusMulti.length === 1 ? (statusMulti[0] as CampaignStatus) : statusMulti.length > 1 ? '' : filters.status
+
+  const campaigns = useHybridPagedTable<Campaign>({
+    fetchPage: (p, size) =>
       searchCampaigns({
         campaignCode: filters.code.trim(),
         campaignName: filters.name.trim(),
-        status: filters.status,
+        status: serverStatus,
         effectiveOn: filters.effectiveOn,
-        page,
-        size: PAGE_SIZE,
+        page: p,
+        size,
       }),
-    [filters, page],
-  )
+    deps: [filters.code, filters.name, serverStatus, filters.effectiveOn, hasClientFilter],
+    page,
+    sort,
+    hasClientFilter,
+    clientFilterKey: JSON.stringify([statusMulti, periodRange]),
+    clientFilter: (c) => matchesOptions(c.status, statusMulti) && matchesDateRange(c.startsOn, periodRange),
+    comparators: CAMPAIGN_COMPARATORS,
+  })
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setPage(0)
     setFilters(draft)
+    setStatusMulti(draft.status ? [draft.status] : [])
   }
+
+  function updateCode(code: string) {
+    setPage(0)
+    setDraft((d) => ({ ...d, code }))
+    setFilters((f) => ({ ...f, code }))
+  }
+
+  function updateName(name: string) {
+    setPage(0)
+    setDraft((d) => ({ ...d, name }))
+    setFilters((f) => ({ ...f, name }))
+  }
+
+  function updateStatusMulti(next: string[]) {
+    setPage(0)
+    setStatusMulti(next)
+    const single = next.length === 1 ? (next[0] as CampaignStatus) : ''
+    setDraft((d) => ({ ...d, status: single }))
+    setFilters((f) => ({ ...f, status: single }))
+  }
+
+  function clearAll() {
+    setPage(0)
+    setSort(null)
+    setDraft({ code: '', name: '', status: '', effectiveOn: '' })
+    setFilters({ code: '', name: '', status: '', effectiveOn: '' })
+    setStatusMulti([])
+    setPeriodRange({ from: '', to: '' })
+  }
+
+  const statusFilterOptions = statusOptions.map((value) => ({ value, label: t(`enum.CampaignStatus.${value}`) }))
+
+  const chips = useMemo<FilterChip[]>(() => {
+    const list: FilterChip[] = []
+    if (filters.code.trim()) list.push({ id: 'code', label: `${t('campaigns.code')}: ${filters.code.trim()}`, onRemove: () => updateCode('') })
+    if (filters.name.trim()) list.push({ id: 'name', label: `${t('campaigns.name')}: ${filters.name.trim()}`, onRemove: () => updateName('') })
+    if (periodRange.from || periodRange.to) list.push({ id: 'period', label: `${t('campaigns.period')}: ${periodRange.from || '…'} – ${periodRange.to || '…'}`, onRemove: () => { setPage(0); setPeriodRange({ from: '', to: '' }) } })
+    if (statusMulti.length > 0) list.push({ id: 'status', label: `${t('campaigns.status')}: ${statusMulti.map((v) => t(`enum.CampaignStatus.${v as CampaignStatus}`)).join(', ')}`, onRemove: () => updateStatusMulti([]) })
+    if (sort) {
+      const colLabel: Record<string, string> = {
+        campaignCode: t('campaigns.code'),
+        campaignName: t('campaigns.name'),
+        startsOn: t('campaigns.period'),
+        status: t('campaigns.status'),
+      }
+      list.push({ id: 'sort', label: `${colLabel[sort.key] ?? sort.key} ${sort.dir === 'asc' ? '↑' : '↓'}`, onRemove: () => setSort(null) })
+    }
+    return list
+  }, [filters, periodRange, statusMulti, sort, t])
 
   return (
     <div>
@@ -73,7 +153,7 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
             label={t('campaigns.status')}
             value={draft.status}
             onChange={(status) => setDraft({ ...draft, status })}
-            options={statusOptions.map((value) => ({ value, label: t(`enum.CampaignStatus.${value}`) }))}
+            options={statusFilterOptions}
             placeholder={t('form.all')}
           />
           <DateField label={t('campaigns.effectiveOn')} value={draft.effectiveOn} onChange={(effectiveOn) => setDraft({ ...draft, effectiveOn })} />
@@ -81,6 +161,7 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
             {t('common.apply')}
           </button>
         </form>
+        <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent
           query={campaigns}
           isEmpty={(data) => data.items.length === 0}
@@ -93,10 +174,38 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
                   <caption>{t('campaigns.caption', { total: data.totalElements })}</caption>
                   <thead>
                     <tr>
-                      <th scope="col">{t('campaigns.code')}</th>
-                      <th scope="col">{t('campaigns.name')}</th>
-                      <th scope="col">{t('campaigns.period')}</th>
-                      <th scope="col">{t('campaigns.status')}</th>
+                      <ColumnHeader
+                        label={t('campaigns.code')}
+                        columnKey="campaignCode"
+                        sortMode="text"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                        filter={{ kind: 'text', value: filters.code, onChange: updateCode }}
+                      />
+                      <ColumnHeader
+                        label={t('campaigns.name')}
+                        columnKey="campaignName"
+                        sortMode="text"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                        filter={{ kind: 'text', value: filters.name, onChange: updateName }}
+                      />
+                      <ColumnHeader
+                        label={t('campaigns.period')}
+                        columnKey="startsOn"
+                        sortMode="date"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                        filter={{ kind: 'dateRange', from: periodRange.from, to: periodRange.to, onChange: (from, to) => { setPage(0); setPeriodRange({ from, to }) } }}
+                      />
+                      <ColumnHeader
+                        label={t('campaigns.status')}
+                        columnKey="status"
+                        sortMode="status"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                        filter={{ kind: 'options', options: statusFilterOptions, selected: statusMulti, onChange: updateStatusMulti }}
+                      />
                       {isResidentView && (
                         <th scope="col" className="bm-nowrap" style={{ textAlign: 'center' }}>
                           {t('common.actions')}

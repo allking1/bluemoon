@@ -3,18 +3,22 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { searchInvoices, type InvoiceStatus, type InvoiceSummary } from '../../api/billing'
 import { getPayment, searchPayments, type Payment, type PaymentMethod, type PaymentSummary } from '../../api/collection'
-import { fetchAllPages } from '../../api/page'
+import { fetchAllPages, pageOf } from '../../api/page'
 import { searchUnits } from '../../api/property'
 import { Alert } from '../../components/Alert'
+import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { DateField, MonthField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
+import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
 import { TabPanel, Tabs } from '../../components/Tabs'
 import { CampaignRef } from '../../components/refs'
 import { addDaysIso, businessDateOf, currentMonth, firstDayOfMonthIso, startOfBusinessDay, todayIso } from '../../lib/dates'
 import { formatDate, formatMonth } from '../../lib/format'
 import { formatVnd } from '../../lib/money'
+import { compareDate, compareNumber, compareText, compareVietnameseName, matchesText, sortItems, type SortState } from '../../lib/tableSort'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { after } from '../../lib/validation'
 
@@ -60,6 +64,10 @@ type DebtData = {
 function DebtReport() {
   const { t } = useTranslation()
   const [month, setMonth] = useState(currentMonth())
+  const pageSize = usePageSize()
+  // Trang của bảng căn còn nợ; đổi kỳ thì về trang đầu.
+  const [owingPage, setOwingPage] = useState({ month, page: 0 })
+  const owingPageIndex = owingPage.month === month ? owingPage.page : 0
   const report = useQuery(async (): Promise<DebtData> => {
     const [all, units] = await Promise.all([
       fetchAllPages((page, size) => searchInvoices({ billingMonth: month, page, size })),
@@ -132,37 +140,7 @@ function DebtReport() {
               {owing.length === 0 ? (
                 <p className="bm-empty">{t('reports.noOwing')}</p>
               ) : (
-                <div className="bm-table-wrap">
-                  <table className="bm-table" style={{ minWidth: 720 }}>
-                    <caption>{t('reports.owingCaption', { count: owing.length })}</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">{t('invoices.unit')}</th>
-                        <th scope="col">{t('invoices.billedPerson')}</th>
-                        <th scope="col">{t('invoices.dueDate')}</th>
-                        <th scope="col" className="bm-num">
-                          {t('invoices.total')}
-                        </th>
-                        <th scope="col" className="bm-num">
-                          {t('invoices.remaining')}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {owing.map((invoice) => (
-                        <tr key={invoice.id}>
-                          <th scope="row">
-                            <Link to={`/invoices/${invoice.id}`}>{invoice.unitCodeSnapshot}</Link>
-                          </th>
-                          <td>{invoice.billedPersonNameSnapshot}</td>
-                          <td className="bm-tabular">{formatDate(invoice.dueDate)}</td>
-                          <td className="bm-num">{formatVnd(invoice.totalAmount)}</td>
-                          <td className="bm-num">{formatVnd(invoice.remainingAmount)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <OwingUnitsTable owing={owing} page={owingPageIndex} pageSize={pageSize} onPage={(page) => setOwingPage({ month, page })} />
               )}
             </div>
           )
@@ -196,6 +174,11 @@ function CollectionReport() {
   const today = todayIso()
   const [from, setFrom] = useState(firstDayOfMonthIso(today))
   const [to, setTo] = useState(today)
+  const pageSize = usePageSize()
+  // Trang của bảng tiền thu theo ngày; đổi khoảng ngày thì về trang đầu.
+  const range = `${from}|${to}`
+  const [dayPage, setDayPage] = useState({ range, page: 0 })
+  const dayPageIndex = dayPage.range === range ? dayPage.page : 0
   const rangeError = from && to && from !== to ? after(to, from) : null
   const report = useQuery(async (): Promise<CollectionData | null> => {
     if (!from || !to || rangeError) return null
@@ -277,63 +260,167 @@ function CollectionReport() {
               </dl>
               <p className="bm-hint">{t('reports.voidNote')}</p>
               {!data.details && <Alert tone="info">{t('reports.tooManyForDetails', { limit: DETAIL_LIMIT })}</Alert>}
-              {campaigns.size > 0 && (
-                <div className="bm-table-wrap">
-                  <table className="bm-table">
-                    <caption>{t('reports.byCampaign')}</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">{t('payments.campaign')}</th>
-                        <th scope="col" className="bm-num">
-                          {t('payments.amount')}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[...campaigns.entries()].map(([campaignId, amount]) => (
-                        <tr key={campaignId}>
-                          <th scope="row">
-                            <CampaignRef id={campaignId} />
-                          </th>
-                          <td className="bm-num">{formatVnd(amount)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {days.size > 0 && (
-                <div className="bm-table-wrap">
-                  <table className="bm-table">
-                    <caption>{t('reports.byDay')}</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">{t('reports.day')}</th>
-                        <th scope="col" className="bm-num">
-                          {t('payments.total')}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[...days.entries()]
-                        .sort(([a], [b]) => b.localeCompare(a))
-                        .map(([day, amount]) => (
-                          <tr key={day}>
-                            <th scope="row" className="bm-tabular">
-                              {formatDate(day)}
-                            </th>
-                            <td className="bm-num">{formatVnd(amount)}</td>
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+              {campaigns.size > 0 && <CampaignTotalsTable entries={[...campaigns.entries()]} />}
+              {days.size > 0 && <DayTotalsTable entries={[...days.entries()]} page={dayPageIndex} pageSize={pageSize} onPage={(page) => setDayPage({ range, page })} />}
               {data.payments.length === 0 && <p className="bm-empty">{t('reports.noPayments')}</p>}
             </div>
           )
         }}
       </QueryContent>
     </section>
+  )
+}
+
+const OWING_COMPARATORS = {
+  unitCodeSnapshot: (a: InvoiceSummary, b: InvoiceSummary) => compareText(a.unitCodeSnapshot, b.unitCodeSnapshot),
+  billedPersonNameSnapshot: (a: InvoiceSummary, b: InvoiceSummary) => compareVietnameseName(a.billedPersonNameSnapshot, b.billedPersonNameSnapshot),
+  dueDate: (a: InvoiceSummary, b: InvoiceSummary) => compareDate(a.dueDate, b.dueDate),
+  totalAmount: (a: InvoiceSummary, b: InvoiceSummary) => compareNumber(a.totalAmount, b.totalAmount),
+  remainingAmount: (a: InvoiceSummary, b: InvoiceSummary) => compareNumber(a.remainingAmount, b.remainingAmount),
+}
+
+function OwingUnitsTable({
+  owing,
+  page,
+  pageSize,
+  onPage,
+}: {
+  owing: InvoiceSummary[]
+  page: number
+  pageSize: number
+  onPage: (page: number) => void
+}) {
+  const { t } = useTranslation()
+  const [sort, setSort] = useState<SortState>({ key: 'remainingAmount', dir: 'desc' })
+  const [unitFilter, setUnitFilter] = useState('')
+  const [personFilter, setPersonFilter] = useState('')
+  const rows = sortItems(
+    owing.filter((inv) => matchesText(inv.unitCodeSnapshot, unitFilter) && matchesText(inv.billedPersonNameSnapshot, personFilter)),
+    sort,
+    OWING_COMPARATORS,
+  )
+  const paged = pageOf(rows, page, pageSize)
+  return (
+    <div className="bm-table-wrap">
+      <table className="bm-table" style={{ minWidth: 720 }}>
+        <caption>{t('reports.owingCaption', { count: owing.length })}</caption>
+        <thead>
+          <tr>
+            <ColumnHeader
+              label={t('invoices.unit')}
+              columnKey="unitCodeSnapshot"
+              sortMode="text"
+              sort={sort}
+              onSort={(next) => { onPage(0); setSort(next) }}
+              filter={{ kind: 'text', value: unitFilter, onChange: (v) => { onPage(0); setUnitFilter(v) } }}
+            />
+            <ColumnHeader
+              label={t('invoices.billedPerson')}
+              columnKey="billedPersonNameSnapshot"
+              sortMode="name"
+              sort={sort}
+              onSort={(next) => { onPage(0); setSort(next) }}
+              filter={{ kind: 'text', value: personFilter, onChange: (v) => { onPage(0); setPersonFilter(v) } }}
+            />
+            <ColumnHeader label={t('invoices.dueDate')} columnKey="dueDate" sortMode="date" sort={sort} onSort={(next) => { onPage(0); setSort(next) }} />
+            <ColumnHeader label={t('invoices.total')} columnKey="totalAmount" align="right" sortMode="number" sort={sort} onSort={(next) => { onPage(0); setSort(next) }} />
+            <ColumnHeader label={t('invoices.remaining')} columnKey="remainingAmount" align="right" sortMode="number" sort={sort} onSort={(next) => { onPage(0); setSort(next) }} />
+          </tr>
+        </thead>
+        <tbody>
+          {paged.items.map((invoice) => (
+            <tr key={invoice.id}>
+              <th scope="row">
+                <Link to={`/invoices/${invoice.id}`}>{invoice.unitCodeSnapshot}</Link>
+              </th>
+              <td>{invoice.billedPersonNameSnapshot}</td>
+              <td className="bm-tabular">{formatDate(invoice.dueDate)}</td>
+              <td className="bm-num">{formatVnd(invoice.totalAmount)}</td>
+              <td className="bm-num">{formatVnd(invoice.remainingAmount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Pagination data={paged} onPage={onPage} />
+    </div>
+  )
+}
+
+const CAMPAIGN_TOTAL_COMPARATORS = {
+  amount: (a: [number, number], b: [number, number]) => compareNumber(a[1], b[1]),
+}
+
+function CampaignTotalsTable({ entries }: { entries: [number, number][] }) {
+  const { t } = useTranslation()
+  const [sort, setSort] = useState<SortState>({ key: 'amount', dir: 'desc' })
+  const rows = sortItems(entries, sort, CAMPAIGN_TOTAL_COMPARATORS)
+  return (
+    <div className="bm-table-wrap">
+      <table className="bm-table">
+        <caption>{t('reports.byCampaign')}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t('payments.campaign')}</th>
+            <ColumnHeader label={t('payments.amount')} columnKey="amount" align="right" sortMode="number" sort={sort} onSort={setSort} />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([campaignId, amount]) => (
+            <tr key={campaignId}>
+              <th scope="row">
+                <CampaignRef id={campaignId} />
+              </th>
+              <td className="bm-num">{formatVnd(amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+const DAY_TOTAL_COMPARATORS = {
+  day: (a: [string, number], b: [string, number]) => compareDate(a[0], b[0]),
+  total: (a: [string, number], b: [string, number]) => compareNumber(a[1], b[1]),
+}
+
+function DayTotalsTable({
+  entries,
+  page,
+  pageSize,
+  onPage,
+}: {
+  entries: [string, number][]
+  page: number
+  pageSize: number
+  onPage: (page: number) => void
+}) {
+  const { t } = useTranslation()
+  const [sort, setSort] = useState<SortState>({ key: 'day', dir: 'desc' })
+  const rows = sortItems(entries, sort, DAY_TOTAL_COMPARATORS)
+  const paged = pageOf(rows, page, pageSize)
+  return (
+    <div className="bm-table-wrap">
+      <table className="bm-table">
+        <caption>{t('reports.byDay')}</caption>
+        <thead>
+          <tr>
+            <ColumnHeader label={t('reports.day')} columnKey="day" sortMode="date" sort={sort} onSort={(next) => { onPage(0); setSort(next) }} />
+            <ColumnHeader label={t('payments.total')} columnKey="total" align="right" sortMode="number" sort={sort} onSort={(next) => { onPage(0); setSort(next) }} />
+          </tr>
+        </thead>
+        <tbody>
+          {paged.items.map(([day, amount]) => (
+            <tr key={day}>
+              <th scope="row" className="bm-tabular">
+                {formatDate(day)}
+              </th>
+              <td className="bm-num">{formatVnd(amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Pagination data={paged} onPage={onPage} />
+    </div>
   )
 }
