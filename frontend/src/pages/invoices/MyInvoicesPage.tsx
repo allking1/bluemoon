@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { searchInvoices, type InvoiceStatus } from '../../api/billing'
-import { PAGE_SIZE } from '../../api/page'
 import { useAuth } from '../../auth/useAuth'
 import { Alert } from '../../components/Alert'
 import { SelectField } from '../../components/form'
@@ -9,6 +8,7 @@ import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { InvoiceTable } from './InvoicesPage'
 
@@ -20,14 +20,15 @@ const RESIDENT_STATUSES: readonly InvoiceStatus[] = ['ISSUED', 'CANCELLED']
  */
 export function MyInvoicesPage() {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   usePageTitle('nav.myInvoices')
   const { state } = useAuth()
   const linked = state.status === 'authenticated' && state.user.person !== null
   const [status, setStatus] = useState<InvoiceStatus | ''>('')
   const [page, setPage] = useState(0)
   const invoices = useQuery(
-    () => (linked ? searchInvoices({ status, page, size: PAGE_SIZE }) : Promise.resolve(null)),
-    [linked, status, page],
+    () => (linked ? searchInvoices({ status, page, size: pageSize }) : Promise.resolve(null)),
+    [linked, status, page, pageSize],
   )
 
   return (

@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from 'react'
+import { Suspense, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet } from 'react-router'
 import { pendingVerifications } from '../api/identity'
@@ -39,6 +39,17 @@ export function AppShell() {
       stop()
     }
   }, [reloadUnread])
+  // Sidebar dính ngay dưới header khi cuộn: đo chiều cao thật của header (có thể đổi khi đổi ngôn ngữ/cỡ màn hình).
+  const headerRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const header = headerRef.current
+    if (!header) return
+    const update = () => document.documentElement.style.setProperty('--bm-header-height', `${header.offsetHeight}px`)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(header)
+    return () => observer.disconnect()
+  }, [state.status])
   if (state.status !== 'authenticated') return null // RequireAuth đã chặn trước
 
   const { user } = state
@@ -52,7 +63,7 @@ export function AppShell() {
         {t('common.skipToContent')}
       </a>
 
-      <header className="bm-header">
+      <header className="bm-header" ref={headerRef}>
         <Link to="/" className="bm-brand">
           <span className="bm-brand__tile" style={{ color: 'var(--bm-surface)' }}>
             <MoonIcon />

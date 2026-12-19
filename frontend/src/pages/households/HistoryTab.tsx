@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MAX_PAGE_SIZE } from '../../api/page'
 import {
   cancelHouseholdChange,
   cancelLeave,
@@ -21,6 +20,7 @@ import { QueryContent } from '../../components/QueryStates'
 import { PersonName } from '../../components/refs'
 import { isFuture } from '../../lib/dates'
 import { formatDate, formatDateTime } from '../../lib/format'
+import { usePageSize } from '../../lib/pageSize'
 import { compareDate, compareText, matchesOptions, sortItems, type SortState } from '../../lib/tableSort'
 import { useQuery } from '../../lib/useQuery'
 
@@ -61,6 +61,7 @@ const canCancel = (change: { effectiveOn: string; cancelledAt: string | null }) 
  */
 export function HistoryTab({ household, writable, onChanged }: Props) {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   const [memberPage, setMemberPage] = useState(0)
   const [occupancyPage, setOccupancyPage] = useState(0)
   const [pending, setPending] = useState<Pending | null>(null)
@@ -70,8 +71,8 @@ export function HistoryTab({ household, writable, onChanged }: Props) {
   const [occSort, setOccSort] = useState<SortState>(null)
   const [occTypeFilter, setOccTypeFilter] = useState<string[]>([])
   const [occStatusFilter, setOccStatusFilter] = useState<string[]>([])
-  const memberChanges = useQuery(() => listHouseholdChanges(household.householdId, memberPage, MAX_PAGE_SIZE), [household.householdId, memberPage])
-  const occupancyChanges = useQuery(() => listOccupancyChanges(household.householdId, occupancyPage, MAX_PAGE_SIZE), [household.householdId, occupancyPage])
+  const memberChanges = useQuery(() => listHouseholdChanges(household.householdId, memberPage, pageSize), [household.householdId, memberPage, pageSize])
+  const occupancyChanges = useQuery(() => listOccupancyChanges(household.householdId, occupancyPage, pageSize), [household.householdId, occupancyPage, pageSize])
   const memberTypeOptions = MEMBER_CHANGE_TYPES.map((value) => ({ value, label: t(`enum.HouseholdChangeType.${value}`) }))
   const occTypeOptions = OCCUPANCY_CHANGE_TYPES.map((value) => ({ value, label: t(`enum.OccupancyChangeType.${value}`) }))
   const statusOptions = CHANGE_STATES.map((value) => ({

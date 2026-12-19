@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MAX_PAGE_SIZE } from '../../api/page'
 import type { Unit } from '../../api/property'
 import { leaveOccupancy, listHouseholdOccupancies, moveIn, transferOccupancy, type Household, type Occupancy } from '../../api/residency'
 import { PeriodBadge } from '../../components/Badge'
@@ -13,6 +12,7 @@ import { QueryContent } from '../../components/QueryStates'
 import { UnitRef } from '../../components/refs'
 import { periodState, todayIso } from '../../lib/dates'
 import { formatDate, formatDateTime, formatPeriod } from '../../lib/format'
+import { usePageSize } from '../../lib/pageSize'
 import { compareDate, matchesOptions, sortItems, type SortState } from '../../lib/tableSort'
 import { useQuery } from '../../lib/useQuery'
 import { after, first, hasErrors, requiredDate } from '../../lib/validation'
@@ -29,14 +29,15 @@ const RESIDENCE_COMPARATORS = {
 /** Căn ở chính của hộ: tối đa một căn mỗi ngày; độc lập với sở hữu (BM-009, L-05). */
 export function ResidenceTab({ household, writable, onChanged }: Props) {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   const [page, setPage] = useState(0)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [sort, setSort] = useState<SortState>(null)
   const [statusFilter, setStatusFilter] = useState<string[]>([])
   const statusOptions = PERIOD_STATES.map((value) => ({ value, label: t(`period.${value}`) }))
   const occupancies = useQuery(
-    () => listHouseholdOccupancies(household.householdId, { page, size: MAX_PAGE_SIZE }),
-    [household.householdId, page],
+    () => listHouseholdOccupancies(household.householdId, { page, size: pageSize }),
+    [household.householdId, page, pageSize],
   )
   const open = occupancies.data?.items.find((item) => item.validTo === null)
 

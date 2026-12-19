@@ -37,4 +37,9 @@ class ResidencyLookupImpl implements ResidencyLookup {
     public Optional<Long> findActiveHouseholdIdByPersonId(long personId, LocalDate effectiveOn) {
         return residencyReadService.findActiveHouseholdIdByPersonId(personId, effectiveOn);
     }
+
+    @Override
+    public Set<Long> findActiveUnitIdsByResidentPersonId(long personId, LocalDate effectiveOn) {
+        return residencyReadService.findActiveUnitIdsByResidentPersonId(personId, effectiveOn);
+    }
 }

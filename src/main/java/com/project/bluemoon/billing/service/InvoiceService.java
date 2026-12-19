@@ -1,5 +1,8 @@
 package com.project.bluemoon.billing.service;
 
+import com.project.bluemoon.billing.api.BillableFeeLineSnapshot;
+import com.project.bluemoon.billing.api.InvoiceCancelledEvent;
+import com.project.bluemoon.billing.api.InvoiceIssuedEvent;
 import com.project.bluemoon.billing.api.FeeAllocationCommand;
 import com.project.bluemoon.billing.api.FeeReceiptAllocation;
 import com.project.bluemoon.billing.dto.request.CancelInvoiceRequest;
@@ -45,6 +48,7 @@ import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -466,7 +470,9 @@ public class InvoiceService {
                     "Cannot cancel an invoice that already has valid payments");
         }
         invoice.cancel(actorId, clock.instant(), request.reason());
-        return toInvoiceResponse(invoices.saveAndFlush(invoice));
+        InvoiceEntity saved = invoices.saveAndFlush(invoice);
+        eventPublisher.publishEvent(new InvoiceCancelledEvent(saved.getId()));
+        return toInvoiceResponse(saved);
     }
 
     @Transactional
@@ -499,6 +505,7 @@ public class InvoiceService {
             previous.cancel(actorId, now, request.cancellationReason());
             // Flush để nhả khóa duy nhất uq_invoice_active_month (active_unit_id, billing_month) trước khi chèn bản mới
             invoices.saveAndFlush(previous);
+            eventPublisher.publishEvent(new InvoiceCancelledEvent(previous.getId()));
         }
 
         BillingRecipient recipient = propertyBillingLookup
@@ -555,6 +562,42 @@ public class InvoiceService {
             }
         }
         return toInvoiceResponse(invoice);
+    }
+
+    @Transactional(readOnly = true)
+    public long getInvoiceBilledPersonId(long invoiceId) {
+        InvoiceEntity invoice = invoices.findById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice", "id", invoiceId));
+        return invoice.getBilledPersonId();
+    }
+
+    @Transactional(readOnly = true)
+    public List<BillableFeeLineSnapshot> findUnpaidFeeLinesForInvoice(
+            long invoiceId, Long requiredBilledPersonId) {
+        InvoiceEntity invoice = invoices.findDetailedById(invoiceId)
+                .orElseThrow(() -> new ResourceNotFoundException("Invoice", "id", invoiceId));
+        if (requiredBilledPersonId != null
+                && (invoice.getBilledPersonId() == null
+                        || !requiredBilledPersonId.equals(invoice.getBilledPersonId()))) {
+            throw new AccessDeniedException(
+                    "Resident can only pay invoices billed to their own profile");
+        }
+        if (invoice.getStatus() != InvoiceStatus.ISSUED) {
+            throw new ConflictException(
+                    BillingErrors.INVOICE_NOT_PAYABLE,
+                    "Only ISSUED invoices can be paid");
+        }
+        return invoice.getLines().stream()
+                .filter(l -> l.getRemainingAmount().compareTo(BigDecimal.ZERO) > 0)
+                .sorted(Comparator.comparingInt(InvoiceLineEntity::getLineNumber))
+                .map(l -> new BillableFeeLineSnapshot(
+                        invoice.getId(),
+                        invoice.getInvoiceNumber(),
+                        l.getId(),
+                        invoice.getBilledPersonId(),
+                        l.getDescriptionSnapshot(),
+                        l.getRemainingAmount()))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -984,6 +1027,30 @@ public class InvoiceService {
                 invoice.getDueDate(),
                 invoice.getBilledPersonId(),
                 invoice.getTotalAmount()));
+        if (invoice.getId() == null) {
+            return;
+        }
+        List<BillableFeeLineSnapshot> unpaidSnapshots = invoice.getLines().stream()
+                .filter(l -> l.getId() != null
+                        && l.getRemainingAmount().compareTo(BigDecimal.ZERO) > 0)
+                .sorted(Comparator.comparingInt(InvoiceLineEntity::getLineNumber))
+                .map(l -> new BillableFeeLineSnapshot(
+                        invoice.getId(),
+                        invoice.getInvoiceNumber(),
+                        l.getId(),
+                        invoice.getBilledPersonId(),
+                        l.getDescriptionSnapshot(),
+                        l.getRemainingAmount()))
+                .toList();
+        if (!unpaidSnapshots.isEmpty()) {
+            eventPublisher.publishEvent(new InvoiceIssuedEvent(
+                    invoice.getId(),
+                    invoice.getInvoiceNumber(),
+                    invoice.getBilledPersonId(),
+                    invoice.getBilledPersonNameSnapshot(),
+                    invoice.getIssuedByAccountId(),
+                    unpaidSnapshots));
+        }
     }
 
     private InvoiceResponse toInvoiceResponse(InvoiceEntity e) {

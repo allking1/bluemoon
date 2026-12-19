@@ -82,3 +82,87 @@ export function searchPayments(params: {
 }
 
 export const getPayment = (id: number) => apiRequest<Payment>(`/payments/${id}`)
+
+export type PaymentRequestStatus = 'PENDING' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | 'EXPIRED'
+export const PAYMENT_REQUEST_STATUSES: readonly PaymentRequestStatus[] = [
+  'PENDING',
+  'SUBMITTED',
+  'APPROVED',
+  'REJECTED',
+  'CANCELLED',
+  'EXPIRED',
+]
+
+export type BankTransferInfo = {
+  bankBin: string
+  bankName: string
+  accountNo: string
+  accountName: string
+}
+
+export type PaymentRequestItem = {
+  id: number
+  purposeType: ReceiptPurposeType
+  invoiceId: number | null
+  invoiceLineId: number | null
+  campaignId: number | null
+  householdId: number | null
+  amount: number
+  descriptionSnapshot: string
+}
+
+export type PaymentRequest = {
+  id: number
+  referenceCode: string
+  requesterAccountId: number
+  payerPersonId: number
+  payerNameSnapshot: string
+  totalAmount: number
+  status: PaymentRequestStatus
+  qrPayload: string
+  bankInfo: BankTransferInfo
+  transferContent: string
+  accountantMessage: string | null
+  residentBankRef: string | null
+  residentNote: string | null
+  expiresAt: string
+  createdAt: string
+  submittedAt: string | null
+  reviewedByAccountId: number | null
+  reviewedAt: string | null
+  reviewReason: string | null
+  approvedPaymentId: number | null
+  version: number
+  items: PaymentRequestItem[]
+}
+
+export const searchPaymentRequests = (params: {
+  status?: PaymentRequestStatus | ''
+  referenceCode?: string
+  payerPersonId?: number | null
+  page: number
+  size: number
+}) => apiRequest<Paged<PaymentRequest>>(`/payment-requests${queryString(params)}`)
+
+export const submitPaymentRequest = (id: number, body: { bankReference: string | null; note: string | null }) =>
+  apiRequest<PaymentRequest>(`/payment-requests/${id}/submit`, { method: 'POST', json: body })
+
+export const cancelPaymentRequest = (id: number) =>
+  apiRequest<PaymentRequest>(`/payment-requests/${id}/cancel`, { method: 'POST' })
+
+export const approvePaymentRequest = (
+  id: number,
+  body: { bankReference: string | null; receivedAt: string | null; note: string | null },
+) => apiRequest<PaymentRequest>(`/payment-requests/${id}/approve`, { method: 'POST', json: body })
+
+export const rejectPaymentRequest = (id: number, reason: string) =>
+  apiRequest<PaymentRequest>(`/payment-requests/${id}/reject`, { method: 'POST', json: { reason } })
+
+export const getInvoicePaymentRequest = async (invoiceId: number): Promise<PaymentRequest | null> =>
+  (await apiRequest<PaymentRequest | undefined>(`/payment-requests/by-invoice/${invoiceId}`)) ?? null
+
+export const ensureInvoicePaymentRequest = (invoiceId: number) =>
+  apiRequest<PaymentRequest>(`/payment-requests/by-invoice/${invoiceId}`, { method: 'POST' })
+
+export const createCampaignPaymentRequest = (campaignId: number, amount: string) =>
+  apiRequest<PaymentRequest>(`/payment-requests/by-campaign/${campaignId}`, { method: 'POST', json: { amount } })

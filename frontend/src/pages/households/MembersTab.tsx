@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Person } from '../../api/identity'
-import { MAX_PAGE_SIZE } from '../../api/page'
 import { addMember, cancelLeave, leaveMember, listMemberships, transferHead, type Household, type MemberRole, type Membership } from '../../api/residency'
 import { PeriodBadge } from '../../components/Badge'
 import { ColumnHeader } from '../../components/ColumnFilterHeader'
@@ -14,6 +13,7 @@ import { PersonName } from '../../components/refs'
 import { isFuture, periodState, todayIso } from '../../lib/dates'
 import { formatDate, formatPeriod } from '../../lib/format'
 import { personLookup } from '../../lib/lookups'
+import { usePageSize } from '../../lib/pageSize'
 import { compareDate, compareText, matchesOptions, matchesText, sortItems, type SortState } from '../../lib/tableSort'
 import { useQuery } from '../../lib/useQuery'
 import { after, blankToNull, first, hasErrors, maxLength, requiredDate } from '../../lib/validation'
@@ -32,13 +32,14 @@ const MEMBER_COMPARATORS = {
 /** Thành viên hộ: một chủ hộ đang mở, thành viên có thể rời hoặc lên lịch rời (BM-008). */
 export function MembersTab({ household, writable, onChanged }: Props) {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   const [page, setPage] = useState(0)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [sort, setSort] = useState<SortState>(null)
   const [roleFilter, setRoleFilter] = useState<string[]>([])
   const [relFilter, setRelFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<string[]>([])
-  const memberships = useQuery(() => listMemberships(household.householdId, page, MAX_PAGE_SIZE), [household.householdId, page])
+  const memberships = useQuery(() => listMemberships(household.householdId, page, pageSize), [household.householdId, page, pageSize])
   const openMembers = memberships.data?.items.filter((item) => item.role === 'MEMBER' && item.validTo === null) ?? []
   const roleOptions = ROLES.map((value) => ({ value, label: t(`enum.MemberRole.${value}`) }))
   const statusOptions = PERIOD_STATES.map((value) => ({ value, label: t(`period.${value}`) }))

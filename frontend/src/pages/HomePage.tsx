@@ -60,7 +60,7 @@ export function HomePage() {
     <div className="bm-stack" style={{ gap: 20 }}>
       <h1 className="bm-page-title">{t('home.greeting', { name: user.person?.fullName ?? user.username })}</h1>
       <p className="bm-muted">{t('home.intro')}</p>
-      {user.roles.includes('USER') && <ResidentOverview linked={user.person !== null} />}
+      {!hasAnyRole(roles, ['ADMIN', 'MANAGER', 'ACCOUNTANT']) && user.roles.includes('USER') && <ResidentOverview linked={user.person !== null} />}
       {visible.length > 0 && (
         <section aria-labelledby="home-stats">
           <h2 id="home-stats" className="sr-only">

@@ -1,7 +1,15 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router'
-import { PAYMENT_METHODS, PAYMENT_STATUSES, searchPayments, type PaymentMethod, type PaymentStatus, type PaymentSummary } from '../../api/collection'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import {
+  PAYMENT_METHODS,
+  PAYMENT_STATUSES,
+  searchPaymentRequests,
+  searchPayments,
+  type PaymentMethod,
+  type PaymentStatus,
+  type PaymentSummary,
+} from '../../api/collection'
 import { useIsAccountant } from '../../auth/useRoles'
 import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
 import { StatusBadge } from '../../components/Badge'
@@ -10,6 +18,7 @@ import { DateField, SelectField, TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
+import { TabPanel, Tabs } from '../../components/Tabs'
 import { addDaysIso, startOfBusinessDay } from '../../lib/dates'
 import { formatDateTime } from '../../lib/format'
 import { formatVnd } from '../../lib/money'
@@ -24,11 +33,14 @@ import {
   type SortState,
 } from '../../lib/tableSort'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { useQuery } from '../../lib/useQuery'
 import { useHybridPagedTable } from '../../lib/useTableData'
 import { after } from '../../lib/validation'
+import { PaymentRequestsTab } from './PaymentRequestsTab'
 import { RecordPaymentDialog } from './RecordPaymentDialog'
 
 type Filters = { status: PaymentStatus | ''; method: PaymentMethod | ''; from: string; to: string; number: string }
+type TabId = 'payments' | 'qr'
 
 const PAYMENT_COMPARATORS = {
   paymentNumber: (a: PaymentSummary, b: PaymentSummary) => compareText(a.paymentNumber, b.paymentNumber),
@@ -40,12 +52,15 @@ const PAYMENT_COMPARATORS = {
   status: (a: PaymentSummary, b: PaymentSummary) => compareRank(PAYMENT_STATUSES)(a.status, b.status),
 }
 
-/** Các lần thu tiền (BM-013, BM-014). Kế toán ghi nhận và hủy; ban quản lý xem. */
+/** Các lần thu tiền (BM-013, BM-014) và duyệt yêu cầu thanh toán VietQR. */
 export function PaymentsPage() {
   const { t } = useTranslation()
   usePageTitle('nav.payments')
   const isAccountant = useIsAccountant()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const activeTab: TabId = searchParams.get('tab') === 'qr' ? 'qr' : 'payments'
+
   const [draft, setDraft] = useState<Filters>({ status: '', method: '', from: '', to: '', number: '' })
   const [filters, setFilters] = useState(draft)
   const [rangeError, setRangeError] = useState<string | null>(null)
@@ -83,6 +98,17 @@ export function PaymentsPage() {
       matchesOptions(p.status, statusMulti),
     comparators: PAYMENT_COMPARATORS,
   })
+  const submittedCount = useQuery(
+    () => searchPaymentRequests({ status: 'SUBMITTED', page: 0, size: 1 }).then((p) => p.totalElements).catch(() => 0),
+    [],
+  )
+
+  function setTab(tab: TabId) {
+    const next = new URLSearchParams(searchParams)
+    if (tab === 'qr') next.set('tab', 'qr')
+    else next.delete('tab')
+    setSearchParams(next, { replace: true })
+  }
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -159,6 +185,7 @@ export function PaymentsPage() {
     }
     return list
   }, [filters, payerFilter, methodMulti, statusMulti, sort, t])
+  const qrCount = submittedCount.data ?? 0
 
   return (
     <div>
@@ -173,7 +200,20 @@ export function PaymentsPage() {
           )
         }
       />
-      <section className="bm-card">
+      <Tabs<TabId>
+        idPrefix="payments"
+        label={t('payments.tabsLabel')}
+        active={activeTab}
+        onChange={setTab}
+        tabs={[
+          { id: 'payments', label: t('payments.tabReceipts') },
+          { id: 'qr', label: qrCount > 0 ? t('payments.tabQrWithCount', { count: qrCount }) : t('payments.tabQr') },
+        ]}
+      />
+
+      {activeTab === 'payments' ? (
+        <TabPanel id="payments" idPrefix="payments">
+          <section className="bm-card">
         <form className="bm-filters" onSubmit={apply} role="search">
           <TextField label={t('payments.paymentNumber')} value={draft.number} onChange={(number) => setDraft({ ...draft, number })} />
           <SelectField<PaymentMethod>
@@ -289,6 +329,17 @@ export function PaymentsPage() {
           )}
         </QueryContent>
       </section>
+        </TabPanel>
+      ) : (
+        <TabPanel id="qr" idPrefix="payments">
+          <PaymentRequestsTab
+            onChanged={() => {
+              payments.reload()
+              submittedCount.reload()
+            }}
+          />
+        </TabPanel>
+      )}
       {recording && <RecordPaymentDialog onClose={() => setRecording(false)} onSaved={(payment) => navigate(`/payments/${payment.id}`)} />}
     </div>
   )

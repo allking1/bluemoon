@@ -72,4 +72,13 @@ public interface ResidencyLookup {
      * @throws IllegalArgumentException if {@code effectiveOn} is {@code null}
      */
     Optional<Long> findActiveHouseholdIdByPersonId(long personId, LocalDate effectiveOn);
+
+    /**
+     * Returns distinct active {@code unitId}s where {@code personId} is an effective member of an
+     * {@code ACTIVE} household whose occupancy in that unit is effective on {@code effectiveOn}
+     * under {@code [validFrom, validTo)}.
+     *
+     * <p>Read-only, acquires no row locks, and performs no HTTP role checks.
+     */
+    Set<Long> findActiveUnitIdsByResidentPersonId(long personId, LocalDate effectiveOn);
 }

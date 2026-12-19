@@ -12,6 +12,7 @@ export const MyHouseholdPage = lazy(() => import('../pages/households/MyHousehol
 export const InvoiceDetailPage = lazy(() => import('../pages/invoices/InvoiceDetailPage').then((module) => ({ default: module.InvoiceDetailPage })))
 export const InvoicesPage = lazy(() => import('../pages/invoices/InvoicesPage').then((module) => ({ default: module.InvoicesPage })))
 export const MyInvoicesPage = lazy(() => import('../pages/invoices/MyInvoicesPage').then((module) => ({ default: module.MyInvoicesPage })))
+export const MyUnitsPage = lazy(() => import('../pages/units/MyUnitsPage').then((module) => ({ default: module.MyUnitsPage })))
 export const InboxPage = lazy(() => import('../pages/notifications/InboxPage').then((module) => ({ default: module.InboxPage })))
 export const ManageNotificationsPage = lazy(() => import('../pages/notifications/ManageNotificationsPage').then((module) => ({ default: module.ManageNotificationsPage })))
 export const PaymentDetailPage = lazy(() => import('../pages/payments/PaymentDetailPage').then((module) => ({ default: module.PaymentDetailPage })))
