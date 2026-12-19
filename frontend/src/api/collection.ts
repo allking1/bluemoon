@@ -132,6 +132,7 @@ export type PaymentRequest = {
   reviewedAt: string | null
   reviewReason: string | null
   approvedPaymentId: number | null
+  approvedPaymentStatus: PaymentStatus | null
   version: number
   items: PaymentRequestItem[]
 }
@@ -140,6 +141,7 @@ export const searchPaymentRequests = (params: {
   status?: PaymentRequestStatus | ''
   referenceCode?: string
   payerPersonId?: number | null
+  campaignId?: number
   page: number
   size: number
 }) => apiRequest<Paged<PaymentRequest>>(`/payment-requests${queryString(params)}`)

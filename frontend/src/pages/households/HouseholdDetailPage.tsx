@@ -136,6 +136,7 @@ function HouseholdDetail({ id }: { id: number }) {
 /** Đóng hộ: kết thúc mọi thành viên đang mở; phải rời căn trước (BM-008c, BM-009). */
 function CloseHouseholdDialog({ householdId, code, onClose, onDone }: { householdId: number; code: string; onClose: () => void; onDone: () => void }) {
   const { t } = useTranslation()
+  const today = todayIso()
   const [closedOn, setClosedOn] = useState(todayIso())
   const [error, setError] = useState<string | null>(null)
   return (
@@ -155,7 +156,8 @@ function CloseHouseholdDialog({ householdId, code, onClose, onDone }: { househol
       }}
     >
       <Alert tone="warning">{t('households.closeWarning')}</Alert>
-      <DateField label={t('households.closedOn')} value={closedOn} onChange={setClosedOn} error={error} max={todayIso()} hint={t('households.closedOnHint')} />
+      {closedOn && closedOn < today && <Alert tone="warning">{t('households.backdatedCloseWarning')}</Alert>}
+      <DateField label={t('households.closedOn')} value={closedOn} onChange={setClosedOn} error={error} max={today} hint={t('households.closedOnHint')} />
     </FormDialog>
   )
 }

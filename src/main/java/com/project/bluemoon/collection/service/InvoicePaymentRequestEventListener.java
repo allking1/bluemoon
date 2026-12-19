@@ -4,10 +4,14 @@ import com.project.bluemoon.billing.api.InvoiceCancelledEvent;
 import com.project.bluemoon.billing.api.InvoiceIssuedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Tự động tạo mã VietQR khi phát hành hóa đơn và tự hủy mã đang mở khi hóa đơn bị hủy/thay thế.
- * Chạy đồng bộ trong cùng transaction với {@code billing} để đảm bảo nhất quán dữ liệu.
+ * QR mới được tạo cùng giao dịch phát hành. Hủy QR sau khi hóa đơn commit và nhả khóa.
  */
 @Component
 public class InvoicePaymentRequestEventListener {
@@ -22,7 +26,8 @@ public class InvoicePaymentRequestEventListener {
         paymentRequestService.createAutoForIssuedInvoice(event);
     }
 
-    @EventListener
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onInvoiceCancelled(InvoiceCancelledEvent event) {
         paymentRequestService.cancelOpenForInvoice(event.invoiceId());
     }

@@ -10,7 +10,7 @@ import { Pagination } from '../../components/Pagination'
 import { UnitPicker } from '../../components/pickers'
 import { QueryContent } from '../../components/QueryStates'
 import { UnitRef } from '../../components/refs'
-import { periodState, todayIso } from '../../lib/dates'
+import { addDaysIso, periodState, todayIso } from '../../lib/dates'
 import { formatDate, formatDateTime, formatPeriod } from '../../lib/format'
 import { usePageSize } from '../../lib/pageSize'
 import { compareDate, matchesOptions, sortItems, type SortState } from '../../lib/tableSort'
@@ -40,6 +40,7 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
     [household.householdId, page, pageSize],
   )
   const open = occupancies.data?.items.find((item) => item.validTo === null)
+  const current = occupancies.data?.items.find((item) => periodState(item.validFrom, item.validTo) === 'current')
 
   return (
     <section className="bm-card" aria-labelledby="residence-title">
@@ -121,7 +122,7 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
       </QueryContent>
 
       {dialog?.kind === 'moveIn' && <UnitChangeDialog household={household} onClose={() => setDialog(null)} onDone={onChanged} />}
-      {dialog?.kind === 'transfer' && <UnitChangeDialog household={household} open={dialog.open} onClose={() => setDialog(null)} onDone={onChanged} />}
+      {dialog?.kind === 'transfer' && <UnitChangeDialog household={household} open={dialog.open} current={current} onClose={() => setDialog(null)} onDone={onChanged} />}
       {dialog?.kind === 'leave' && (
         <LeaveUnitDialog householdId={household.householdId} occupancy={dialog.occupancy} onClose={() => setDialog(null)} onDone={onChanged} />
       )}
@@ -130,11 +131,15 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
 }
 
 /** Nhận căn (chưa có căn đang mở) hoặc chuyển căn (đóng căn cũ, mở căn mới cùng ngày). */
-function UnitChangeDialog({ household, open, onClose, onDone }: { household: Household; open?: Occupancy; onClose: () => void; onDone: () => void }) {
+function UnitChangeDialog({ household, open, current, onClose, onDone }: {
+  household: Household; open?: Occupancy; current?: Occupancy; onClose: () => void; onDone: () => void
+}) {
   const { t } = useTranslation()
   const [unit, setUnit] = useState<Unit | null>(null)
-  const [date, setDate] = useState(todayIso())
+  const [date, setDate] = useState(() => defaultChangeDate(open?.validFrom))
   const [errors, setErrors] = useState<Record<string, string | null>>({})
+  const scheduled = open && periodState(open.validFrom, open.validTo) === 'scheduled' ? open : undefined
+  const currentUnit = open && !scheduled ? open : current
   return (
     <FormDialog
       title={open ? t('residence.transferTitle', { code: household.householdCode }) : t('residence.moveInTitle', { code: household.householdCode })}
@@ -155,9 +160,14 @@ function UnitChangeDialog({ household, open, onClose, onDone }: { household: Hou
         else await moveIn(household.householdId, { unitId: unit.id, validFrom: date })
       }}
     >
-      {open && (
+      {currentUnit && (
         <p className="bm-muted">
-          {t('residence.currentUnit')}: <UnitRef id={open.unitId} /> · {t('period.startedOn', { date: formatDate(open.validFrom) })}
+          {t('residence.currentUnit')}: <UnitRef id={currentUnit.unitId} /> · {formatPeriod(currentUnit.validFrom, currentUnit.validTo)}
+        </p>
+      )}
+      {scheduled && (
+        <p className="bm-muted">
+          {t('residence.scheduledUnit')}: <UnitRef id={scheduled.unitId} /> · {t('period.startedOn', { date: formatDate(scheduled.validFrom) })}
         </p>
       )}
       <UnitPicker label={open ? t('residence.newUnit') : t('residence.unit')} value={unit} onChange={setUnit} error={errors.unit} residentialOnly />
@@ -174,8 +184,9 @@ function UnitChangeDialog({ household, open, onClose, onDone }: { household: Hou
 
 function LeaveUnitDialog({ householdId, occupancy, onClose, onDone }: { householdId: number; occupancy: Occupancy; onClose: () => void; onDone: () => void }) {
   const { t } = useTranslation()
-  const [validTo, setValidTo] = useState(todayIso())
+  const [validTo, setValidTo] = useState(() => defaultChangeDate(occupancy.validFrom))
   const [error, setError] = useState<string | null>(null)
+  const scheduled = periodState(occupancy.validFrom, occupancy.validTo) === 'scheduled'
   return (
     <FormDialog
       title={t('residence.leaveTitle')}
@@ -192,9 +203,14 @@ function LeaveUnitDialog({ householdId, occupancy, onClose, onDone }: { househol
       }}
     >
       <p>
-        <UnitRef id={occupancy.unitId} /> · {t('period.startedOn', { date: formatDate(occupancy.validFrom) })}
+        {t(scheduled ? 'residence.scheduledUnit' : 'residence.currentUnit')}: <UnitRef id={occupancy.unitId} /> · {t('period.startedOn', { date: formatDate(occupancy.validFrom) })}
       </p>
       <DateField label={t('residence.leaveDate')} value={validTo} onChange={setValidTo} error={error} hint={t('residence.leaveDateHint')} />
     </FormDialog>
   )
+}
+
+function defaultChangeDate(validFrom?: string): string {
+  const today = todayIso()
+  return validFrom && validFrom >= today ? addDaysIso(validFrom, 1) : today
 }

@@ -27,6 +27,47 @@ public interface ParkingCardRepository extends JpaRepository<ParkingCard, Long> 
     @Query("select p from ParkingCard p where p.id = :id")
     Optional<ParkingCard> lockById(@Param("id") long id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select p from ParkingCard p
+            where p.licensePlate = :plate and p.status in :statuses
+              and (:excludedId is null or p.id <> :excludedId)
+              and (p.validTo is null or (p.validTo > p.validFrom and p.validTo > :from))
+            order by p.id asc
+            """)
+    List<ParkingCard> lockOverlappingPeriods(@Param("plate") String plate,
+                                              @Param("statuses") Collection<ParkingCardStatus> statuses,
+                                              @Param("excludedId") Long excludedId,
+                                              @Param("from") LocalDate from);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select p from ParkingCard p
+            where p.cardNumber = :number and p.status = :status
+              and p.validTo > p.validFrom and p.validTo > :from
+            order by p.id asc
+            """)
+    List<ParkingCard> lockCardsWithOverlappingNumber(@Param("number") String number,
+                                                      @Param("status") ParkingCardStatus status,
+                                                      @Param("from") LocalDate from);
+
+    List<ParkingCard> findByHouseholdIdAndStatusAndValidFromGreaterThanEqualOrderByIdAsc(
+            long householdId, ParkingCardStatus status, LocalDate validFrom);
+
+    @Query("""
+            select p from ParkingCard p
+            where p.householdId = :householdId and p.status = :status and p.validFrom >= :from
+              and not exists (
+                select 1 from HouseholdOccupancy o
+                where o.household.id = :householdId and o.id <> :targetId
+                  and o.validFrom <= p.validFrom and (o.validTo is null or o.validTo > p.validFrom))
+            order by p.id asc
+            """)
+    List<ParkingCard> findCardsLosingMoveIn(@Param("householdId") long householdId,
+                                           @Param("status") ParkingCardStatus status,
+                                           @Param("from") LocalDate from,
+                                           @Param("targetId") long targetId);
+
     @Query("""
             select p from ParkingCard p
             where (:householdId is null or p.householdId = :householdId)

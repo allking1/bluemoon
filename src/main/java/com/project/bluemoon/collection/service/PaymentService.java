@@ -57,6 +57,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -113,13 +114,23 @@ public class PaymentService {
     }
 
     /**
-     * Tái sử dụng trọn vẹn luồng ghi nhận + khóa chống deadlock + idempotency khi kế toán duyệt
-     * {@code PaymentRequest} của cư dân. Không mở transaction ngoài cùng.
+     * Ghi phiếu trong transaction đã giữ khóa trên yêu cầu QR, để cả hai cùng commit hoặc rollback.
      */
-    RecordOutcome recordPaymentForApproval(
-            long actorId, String rawIdempotencyKey, RecordPaymentRequest request) {
+    @Transactional(propagation = Propagation.MANDATORY)
+    PaymentResponse recordPaymentForApproval(
+            long actorId, String rawIdempotencyKey, RecordPaymentRequest request, Instant requestCreatedAt) {
         String idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
-        return recordPaymentInternal(actorId, idempotencyKey, request);
+        validateRecordRequest(request);
+        byte[] requestHash = PaymentRequestHasher.hash(request);
+        Optional<PaymentResponse> replay = findExistingIdempotent(actorId, idempotencyKey, requestHash);
+        if (replay.isPresent()) {
+            return replay.get();
+        }
+        try {
+            return persistPaymentTransaction(actorId, idempotencyKey, requestHash, request, requestCreatedAt);
+        } catch (DataIntegrityViolationException ex) {
+            throw paymentIntegrityConflict(ex);
+        }
     }
 
     private RecordOutcome recordPaymentInternal(
@@ -135,7 +146,7 @@ public class PaymentService {
 
         try {
             PaymentResponse created = transactionTemplate.execute(status ->
-                    persistPaymentTransaction(actorId, idempotencyKey, requestHash, request));
+                    persistPaymentTransaction(actorId, idempotencyKey, requestHash, request, null));
             return new RecordOutcome(created, true);
         } catch (DataIntegrityViolationException ex) {
             if (containsConstraint(ex, "uq_payment_idempotency")) {
@@ -143,17 +154,19 @@ public class PaymentService {
                         .map(existing -> new RecordOutcome(existing, false))
                         .orElseThrow(() -> ex);
             }
-            if (containsConstraint(ex, "uq_receipt_payment_line")
-                    || containsConstraint(ex, "uq_receipt_payment_contribution")) {
-                throw new ConflictException(
-                        CollectionErrors.DUPLICATE_RECEIPT_TARGET,
-                        "Duplicate receipt target in the same payment");
-            }
-            log.warn("Integrity constraint violation when recording payment", ex);
-            throw new ConflictException(
-                    CollectionErrors.PAYMENT_CONSTRAINT,
-                    "Payment violates system integrity constraints");
+            throw paymentIntegrityConflict(ex);
         }
+    }
+
+    private static ConflictException paymentIntegrityConflict(DataIntegrityViolationException ex) {
+        if (containsConstraint(ex, "uq_receipt_payment_line")
+                || containsConstraint(ex, "uq_receipt_payment_contribution")) {
+            return new ConflictException(CollectionErrors.DUPLICATE_RECEIPT_TARGET,
+                    "Duplicate receipt target in the same payment");
+        }
+        log.warn("Integrity constraint violation when recording payment", ex);
+        return new ConflictException(CollectionErrors.PAYMENT_CONSTRAINT,
+                "Payment violates system integrity constraints");
     }
 
     @Transactional
@@ -265,7 +278,8 @@ public class PaymentService {
             long actorId,
             String idempotencyKey,
             byte[] requestHash,
-            RecordPaymentRequest request) {
+            RecordPaymentRequest request,
+            Instant requestCreatedAt) {
         Instant now = clock.instant();
         Instant receivedAt = request.receivedAt() != null ? request.receivedAt() : now;
         // [NEED-TEAM-AGREEMENT: M12] Thời điểm thực nhận không được ở tương lai
@@ -303,11 +317,15 @@ public class PaymentService {
                         .thenComparing(ReceiptAllocationRequest::householdId))
                 .toList();
         if (!contributionItems.isEmpty()) {
-            // [BLOCKED-BY-@hunganh: B4/B5] Dùng ContributionTargetValidator + quy đổi receivedOn theo Asia/Ho_Chi_Minh
             LocalDate receivedOn = LocalDate.ofInstant(receivedAt, TimeConstants.BUSINESS_ZONE);
             for (ReceiptAllocationRequest item : contributionItems) {
-                contributionTargetValidator.validateForCollection(
-                        item.campaignId(), item.householdId(), receivedOn);
+                if (requestCreatedAt != null) {
+                    contributionTargetValidator.validateForSettlement(
+                            item.campaignId(), item.householdId(), requestCreatedAt, receivedAt);
+                } else {
+                    contributionTargetValidator.validateForCollection(
+                            item.campaignId(), item.householdId(), receivedOn);
+                }
             }
         }
 

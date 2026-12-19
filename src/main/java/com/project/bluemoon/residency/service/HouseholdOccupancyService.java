@@ -15,10 +15,13 @@ import com.project.bluemoon.residency.entity.HouseholdOccupancyChange;
 import com.project.bluemoon.residency.entity.HouseholdStatus;
 import com.project.bluemoon.residency.entity.MemberRole;
 import com.project.bluemoon.residency.entity.OccupancyChangeType;
+import com.project.bluemoon.residency.entity.ParkingCard;
+import com.project.bluemoon.residency.entity.ParkingCardStatus;
 import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
 import com.project.bluemoon.residency.repository.HouseholdOccupancyChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdOccupancyRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
+import com.project.bluemoon.residency.repository.ParkingCardRepository;
 import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.shared.exception.BusinessException;
@@ -28,6 +31,8 @@ import com.project.bluemoon.shared.time.TimeConstants;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -47,6 +52,7 @@ public class HouseholdOccupancyService {
     private final HouseholdMembershipRepository memberships;
     private final HouseholdOccupancyRepository occupancies;
     private final HouseholdOccupancyChangeRepository changes;
+    private final ParkingCardRepository parkingCards;
     private final ResidencyLockCoordinator lockCoordinator;
     private final ResidencyDeadlockRetryExecutor writeExecutor;
     private final UnitLookup unitLookup;
@@ -57,6 +63,7 @@ public class HouseholdOccupancyService {
                                      HouseholdMembershipRepository memberships,
                                      HouseholdOccupancyRepository occupancies,
                                      HouseholdOccupancyChangeRepository changes,
+                                     ParkingCardRepository parkingCards,
                                      ResidencyLockCoordinator lockCoordinator,
                                      ResidencyDeadlockRetryExecutor writeExecutor,
                                      UnitLookup unitLookup,
@@ -66,6 +73,7 @@ public class HouseholdOccupancyService {
         this.memberships = memberships;
         this.occupancies = occupancies;
         this.changes = changes;
+        this.parkingCards = parkingCards;
         this.lockCoordinator = lockCoordinator;
         this.writeExecutor = writeExecutor;
         this.unitLookup = unitLookup;
@@ -167,6 +175,9 @@ public class HouseholdOccupancyService {
             throw new ConflictException(
                     "INVALID_OCCUPANCY_DATE", "Leave date must be after occupancy start date");
         }
+        requireNoCardsLosingResidence(
+                parkingCards.findByHouseholdIdAndStatusAndValidFromGreaterThanEqualOrderByIdAsc(
+                        householdId, ParkingCardStatus.ACTIVE, request.validTo()));
         Instant now = clock.instant();
         occupancy.end(request.validTo(), actorId, now);
         occupancies.flush();
@@ -237,8 +248,20 @@ public class HouseholdOccupancyService {
     private void cancelMoveIn(long householdId, HouseholdOccupancyChange change) {
         HouseholdOccupancy target = findOccupancy(householdId, change.getTargetOccupancyId());
         requireUnchangedTarget(target, change);
+        requireNoCardsLosingResidence(parkingCards.findCardsLosingMoveIn(
+                householdId, ParkingCardStatus.ACTIVE, target.getValidFrom(), target.getId()));
         occupancies.delete(target);
         occupancies.flush();
+    }
+
+    private static void requireNoCardsLosingResidence(List<ParkingCard> cards) {
+        if (!cards.isEmpty()) {
+            String cardLabels = cards.stream()
+                    .map(card -> card.getCardNumber() + " (" + card.getLicensePlate() + ")")
+                    .collect(Collectors.joining(", "));
+            throw new ConflictException("OCCUPANCY_HAS_PARKING_CARDS",
+                    "Revoke these active parking cards before removing their residence: " + cardLabels);
+        }
     }
 
     private void cancelTransfer(long householdId, HouseholdOccupancyChange change) {

@@ -392,6 +392,8 @@ Các API ghi (`POST`) dưới đây chỉ dành cho account `ACTIVE` có role `M
 
 Mỗi lệnh nhận căn tạo một khoảng đang mở. Vì vậy, muốn nhập một chuỗi biến động cũ phải nhập theo thứ tự ngày; lệnh chuyển/rời tiếp theo đóng khoảng trước. Không ghi đè khoảng đã kết thúc. Nếu có lịch tương lai sai, dùng API hủy dưới đây trước khi đặt lịch thay thế. Căn ở chính không đổi owner hay đại diện chịu phí.
 
+Rời căn bị từ chối với 409 `OCCUPANCY_HAS_PARKING_CARDS` nếu còn thẻ `ACTIVE` bắt đầu vào hoặc sau ngày rời. Hủy lịch `MOVE_IN` trả cùng lỗi nếu làm thẻ `ACTIVE` mất cư trú chính tại ngày bắt đầu thẻ. Chi tiết lỗi nêu số thẻ và biển số cần xử lý trước.
+
 ### Tra cứu lịch sử
 
 - `GET /api/v1/households/{householdId}/occupancies?effectiveOn=YYYY-MM-DD&page=0&size=20`: trả trang `items`, `page`, `size`, `totalElements`, `totalPages`, sắp theo `validFrom`, `occupancyId` tăng dần. Không truyền `effectiveOn` thì trả toàn lịch sử; có ngày thì chỉ khoảng có hiệu lực ngày đó (0 hoặc 1 phần tử).
@@ -546,8 +548,12 @@ Contract Java nội bộ cho phép các module tầng cao hơn (như `notificati
 
 Response gồm `cardId`, `householdId`, `requestedByPersonId`, `requestedByAccountId`, thông tin xe/thẻ (`vehicleType`, `licensePlate`, `vehicleDescription`, `cardNumber`), `status`, `validFrom`, `validTo`, `requestedAt`, `reviewedByAccountId`, `reviewedAt`, `reviewReason`, `revokedByAccountId`, `revokedAt`, `revokeReason` và `version`. Ngày mặc định lấy theo giờ Việt Nam. Biển số và số thẻ được cắt khoảng trắng hai đầu và chuyển thành chữ hoa trước khi kiểm tra độ dài.
 
-Khi gửi đơn, hộ phải có cư trú chính hiệu lực tại `APARTMENT` hoặc `PENTHOUSE` vào hôm nay. Khi duyệt hoặc cấp tại quầy, điều kiện này áp dụng tại `validFrom` (mặc định hôm nay). Nếu thiếu cư trú phù hợp, trả 409 `PARKING_CARD_RESIDENCE_REQUIRED`. Trả 400 cho định dạng sai, 401/403 cho xác thực/quyền, 404 nếu không có hộ hoặc thẻ trong phạm vi truy cập và 409 cho sai trạng thái, mã trùng hoặc ngày vô hiệu hóa trước ngày bắt đầu.
+Khi gửi đơn, hộ phải có cư trú chính hiệu lực tại `APARTMENT` hoặc `PENTHOUSE` vào hôm nay. Khi duyệt hoặc cấp tại quầy, điều kiện này áp dụng tại `validFrom` (mặc định hôm nay). Nếu thiếu cư trú phù hợp, trả 409 `PARKING_CARD_RESIDENCE_REQUIRED`. Trả 400 cho định dạng sai, 401/403 cho xác thực/quyền, 404 nếu không có hộ hoặc thẻ trong phạm vi truy cập và 409 cho sai trạng thái, mã trùng hoặc ngày vô hiệu hóa không hợp lệ (`PARKING_CARD_INVALID_END`): thẻ đã bắt đầu (`validFrom <= hôm nay`) chỉ được vô hiệu hóa với `validFrom <= validTo <= hôm nay` (mặc định hôm nay); thẻ chưa tới ngày hiệu lực (`validFrom > hôm nay`) được hủy ngay bằng `validTo = validFrom` (khoảng rỗng, mặc định khi bỏ trống `validTo`).
 
-`page` và `size` mặc định lần lượt là 0 và 20. Tham số ngoài phạm vi trả 422 `INVALID_PAGE` (tối đa 100 thẻ mỗi trang). Đóng hộ còn thẻ `ACTIVE` hoặc đơn `PENDING` trả 409 `HOUSEHOLD_HAS_OPEN_PARKING_CARDS`.
+Khi duyệt hoặc cấp tại quầy, khoảng `[validFrom, +∞)` của thẻ mới không được giao với khoảng hiệu lực của thẻ khác cùng biển số ở trạng thái `ACTIVE` hoặc `REVOKED`. Nếu chồng lấn, trả 409 `PARKING_CARD_PERIOD_OVERLAP`. Thẻ mới có thể bắt đầu đúng ngày `validTo` của thẻ cũ. Thẻ từng bị vô hiệu hóa ngay tại ngày bắt đầu (`validFrom = validTo`) có khoảng rỗng và không cản cấp lại.
+
+`page` và `size` mặc định lần lượt là 0 và 20. Tham số ngoài phạm vi trả 422 `INVALID_PAGE` (tối đa 100 thẻ mỗi trang). Đóng hộ tại `closedOn` bị chặn 409 `HOUSEHOLD_HAS_OPEN_PARKING_CARDS` nếu còn thẻ `ACTIVE`, đơn `PENDING`, hoặc thẻ `REVOKED` có khoảng hiệu lực khác rỗng kéo dài qua `closedOn` (`validTo > validFrom` và `validTo > closedOn`). Hủy lịch nhận căn hoặc ghi nhận rời căn làm thẻ `ACTIVE` mất cư trú tại `validFrom` trả 409 `OCCUPANCY_HAS_PARKING_CARDS` kèm số thẻ và biển số cần xử lý trước.
+
+Khoảng hiệu lực của các thẻ cùng số thẻ vật lý không được chồng lấn, kể cả khi thẻ cũ đã chuyển sang `REVOKED`. Có thể cấp lại số thẻ từ đúng ngày `validTo` của thẻ cũ. Trùng nhau trả 409 `PARKING_CARD_NUMBER_EXISTS`.
 
 `residency.api.ParkingCardLookup.countEffectiveCardsByUnitOn` trả số thẻ xe máy/ô tô theo căn và ngày, dựa trên cả hai khoảng hiệu lực của cư trú chính và thẻ. Danh sách ID rỗng hoặc `null` cho kết quả rỗng. Căn không có thẻ hiệu lực có thể vắng trong map.
