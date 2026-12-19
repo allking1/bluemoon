@@ -54,6 +54,10 @@ const vi = {
     selectHousehold: 'Vui lòng chọn một hộ.',
     wholeVnd: 'Nhập số tiền nguyên đồng lớn hơn 0, vd 1.500.000.',
   },
+  account: {
+    open: 'Tài khoản của {{name}}',
+    theme: 'Giao diện',
+  },
   nav: {
     label: 'Điều hướng chính',
     groupOperations: 'Nghiệp vụ',
@@ -168,6 +172,17 @@ const vi = {
     intro: 'Chọn một mục ở menu bên trái để bắt đầu.',
     yourRoles: 'Vai trò của bạn',
     statsTitle: 'Số liệu nhanh',
+    resident: {
+      debtTitle: 'Hóa đơn của bạn',
+      remaining: 'Còn phải đóng',
+      owingCount: 'Hóa đơn chưa đóng đủ',
+      nextDue: 'Hạn thanh toán gần nhất',
+      overdue: 'Có {{count}} hóa đơn đã quá hạn thanh toán. Vui lòng liên hệ ban quản lý hoặc kế toán.',
+      partial: 'Bạn có rất nhiều hóa đơn; số liệu trên chỉ tính một phần. Xem đủ ở mục Hóa đơn của tôi.',
+      loadFailed: 'Không tải được dữ liệu. Thử tải lại trang.',
+      latestTitle: 'Thông báo mới nhất',
+      allNotifications: 'Xem tất cả',
+    },
     stats: {
       units: 'Tổng số căn',
       draftUnits: 'Căn còn nháp',

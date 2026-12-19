@@ -93,6 +93,23 @@ a:hover { color: var(--bm-primary-hover); }
   display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px;
   border-radius: 50%; background: var(--bm-primary); color: var(--bm-surface); font-size: 13px; font-weight: 700;
 }
+/* Menu tài khoản: bấm avatar mở bảng hồ sơ, giao diện, ngôn ngữ, đăng xuất */
+.bm-account { position: relative; }
+.bm-account__trigger { width: 40px; height: 40px; border: 0; cursor: pointer; font: inherit; font-size: 14px; font-weight: 700; }
+.bm-account__trigger:hover, .bm-account__trigger[aria-expanded='true'] { background: var(--bm-primary-hover); }
+.bm-account__panel {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 50; width: 300px; max-width: calc(100vw - 24px);
+  display: flex; flex-direction: column; gap: 2px; padding: 8px;
+  background: var(--bm-surface); border: 1px solid var(--bm-border); border-radius: var(--bm-radius-card);
+  box-shadow: var(--bm-shadow-dialog);
+}
+.bm-account__item {
+  display: block; width: 100%; padding: 10px 12px; border: 0; border-radius: var(--bm-radius-button);
+  background: none; font: inherit; font-weight: 600; color: var(--bm-heading); text-align: left; text-decoration: none; cursor: pointer;
+}
+.bm-account__item:hover { background: var(--bm-nav-hover); color: var(--bm-heading); }
+.bm-account__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; font-weight: 600; color: var(--bm-heading); }
+.bm-account__divider { border: 0; border-top: 1px solid var(--bm-divider); margin: 4px 0; }
 .bm-body { display: flex; flex-wrap: nowrap; align-items: stretch; flex-grow: 1; }
 .bm-sidebar { flex: 0 0 var(--bm-sidebar-width); padding: 12px 12px 28px; }
 .bm-sidebar__group {
@@ -444,6 +461,14 @@ body:has(.bm-chat) .bm-noel-gifts-right {
 
 .bm-app, .bm-standalone { position: relative; z-index: 1; }
 .bm-header, .bm-sidebar, .bm-card, .bm-standalone__top, .bm-standalone__card { position: relative; z-index: 1; }
+/* Header nằm trên nội dung trang để menu tài khoản không bị thẻ phía dưới che (vẫn dưới chat nổi, z-index 40). */
+.bm-header { z-index: 30; }
+/* Góc phải chỉ còn avatar + chuông: giữ header một hàng; màn hẹp ẩn dòng phụ của logo. */
+.bm-header { flex-wrap: nowrap; }
+.bm-header__account { flex-wrap: nowrap; margin-left: auto; }
+@media (max-width: 520px) {
+  .bm-brand__tagline { display: none; }
+}
 
 .bm-theme-toggle {
   min-height: var(--bm-control-height); padding: 0 14px;
