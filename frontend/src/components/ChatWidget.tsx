@@ -12,7 +12,7 @@ import type { PlainKey } from '../i18n/keys'
 import { errorMessage } from '../lib/errors'
 import { formatDateTime } from '../lib/format'
 import { Alert } from './Alert'
-import { AlertIcon, ChatIcon } from './icons'
+import { AlertIcon, ChatIcon, CollapseIcon, ExpandIcon, MoonIcon, RefreshIcon } from './icons'
 
 type ChatMessage = {
   id: number
@@ -41,6 +41,7 @@ function toRequestHistory(messages: readonly ChatMessage[]): ChatHistoryItem[] {
 export function ChatWidget() {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [draft, setDraft] = useState('')
   const [fieldError, setFieldError] = useState<string | null>(null)
@@ -141,30 +142,42 @@ export function ChatWidget() {
       {open && (
         <section
           id={panelId}
-          className="bm-chat__panel bm-card"
+          className={`bm-chat__panel bm-card${expanded ? ' bm-chat__panel--expanded' : ''}`}
           role="region"
           aria-labelledby={titleId}
           onKeyDown={handlePanelKeyDown}
         >
           <header className="bm-chat__header">
-            <div>
+            <div className="bm-chat__brand">
+              <span className="bm-chat__logo" aria-hidden="true">
+                <MoonIcon size={16} />
+              </span>
               <h2 id={titleId} className="bm-chat__title">
                 {t('chatbot.title')}
               </h2>
-              <p className="bm-chat__subtitle">{t('chatbot.subtitle')}</p>
             </div>
             <div className="bm-chat__header-actions">
-              {messages.length > 0 && (
-                <button
-                  type="button"
-                  className="bm-btn bm-btn--link bm-chat__clear"
-                  onClick={handleClear}
-                  disabled={sending}
-                >
-                  {t('chatbot.clear')}
-                </button>
-              )}
-              <button type="button" className="bm-icon-btn" aria-label={t('chatbot.closeLabel')} onClick={closePanel}>
+              <button
+                type="button"
+                className="bm-icon-btn"
+                aria-label={t('chatbot.clear')}
+                title={t('chatbot.clear')}
+                onClick={handleClear}
+                disabled={sending || messages.length === 0}
+              >
+                <RefreshIcon />
+              </button>
+              <button
+                type="button"
+                className="bm-icon-btn"
+                aria-label={expanded ? t('chatbot.collapseLabel') : t('chatbot.expandLabel')}
+                title={expanded ? t('chatbot.collapseLabel') : t('chatbot.expandLabel')}
+                aria-pressed={expanded}
+                onClick={() => setExpanded((current) => !current)}
+              >
+                {expanded ? <CollapseIcon /> : <ExpandIcon />}
+              </button>
+              <button type="button" className="bm-icon-btn" aria-label={t('chatbot.closeLabel')} title={t('chatbot.closeLabel')} onClick={closePanel}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
                   <path d="M6 6l12 12M18 6L6 18" />
                 </svg>
@@ -175,7 +188,6 @@ export function ChatWidget() {
           <div className="bm-chat__messages" role="log" aria-live="polite">
             <div className="bm-chat__welcome">
               <p>{t('chatbot.welcome')}</p>
-              <p className="bm-hint">{t('chatbot.disclaimer')}</p>
             </div>
 
             {messages.length === 0 && (
@@ -245,15 +257,11 @@ export function ChatWidget() {
               </div>
             )}
             <div className="bm-chat__footer">
-              <span className="bm-hint bm-tabular">
-                {t('chatbot.enterHint')} · {draft.trim().length}/{CHAT_MAX_MESSAGE_LENGTH}
-              </span>
+              <span className="bm-hint bm-chat__disclaimer">{t('chatbot.aiAccuracyNotice')}</span>
               <button type="submit" className="bm-btn bm-btn--primary bm-btn--small" disabled={sending || !draft.trim()}>
                 {sending ? t('chatbot.sending') : t('chatbot.send')}
               </button>
             </div>
-            <p className="bm-hint bm-chat__disclaimer">{t('chatbot.aiAccuracyNotice')}</p>
-            <p className="bm-hint bm-chat__privacy">{t('chatbot.privacyNotice')}</p>
           </form>
         </section>
       )}

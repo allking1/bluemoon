@@ -18,10 +18,18 @@ class ChatbotRulesLoaderTest {
         assertTrue(instruction.contains("BlueMoon"));
         assertTrue(instruction.contains("BUILDING_TENANT"));
         assertTrue(instruction.contains("[validFrom, validTo)"));
+        assertTrue(instruction.contains("AREA_RATE"));
+        assertTrue(instruction.contains("Idempotency-Key"));
+        assertTrue(instruction.contains("DRAFT → OPEN → CLOSED"));
+        assertTrue(instruction.contains("In-App"));
+        assertTrue(instruction.contains("under 100 Vietnamese space-separated words"));
+        assertTrue(instruction.contains("OUTPUT REMINDER (STRICT)"));
+        assertTrue(instruction.contains("300-400"));
         assertTrue(instruction.contains("Luật Nhà ở"));
         assertTrue(instruction.contains("Luật Đất đai"));
-        assertTrue(instruction.contains("Phân biệt rõ"));
+        assertTrue(instruction.contains("BM-xxx"));
         assertTrue(instruction.contains("tham khảo"));
+        assertTrue(instruction.contains("for reference only"));
     }
 
     @Test

@@ -7,6 +7,7 @@ import com.project.bluemoon.chatbot.dto.request.ChatHistoryItem;
 import com.project.bluemoon.chatbot.dto.request.ChatRole;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -56,9 +57,10 @@ public class GeminiClient {
 
     public String generateAnswer(String systemInstruction, List<ChatHistoryItem> history, String userMessage) {
         String payload = serializePayload(systemInstruction, history, userMessage);
-        String responseBody;
+        byte[] responseBytes;
         try {
-            responseBody = restClient.post()
+            // Đọc dạng byte[] để không lỗi UnknownContentTypeException khi upstream trả thiếu Content-Type hoặc application/octet-stream.
+            responseBytes = restClient.post()
                     .uri(properties.getBaseUrl() + "/v1beta/models/{model}:generateContent",
                             properties.getModel())
                     .contentType(MediaType.APPLICATION_JSON)
@@ -66,7 +68,7 @@ public class GeminiClient {
                     .header("x-goog-api-key", properties.getApiKey())
                     .body(payload)
                     .retrieve()
-                    .body(String.class);
+                    .body(byte[].class);
         } catch (RestClientResponseException ex) {
             int status = ex.getStatusCode().value();
             log.warn("Gemini API returned HTTP {} for model {}", status, properties.getModel());
@@ -85,6 +87,9 @@ public class GeminiClient {
                     "Chatbot provider is temporarily unavailable");
         }
 
+        String responseBody = responseBytes == null
+                ? ""
+                : new String(responseBytes, StandardCharsets.UTF_8);
         return extractAnswerText(responseBody);
     }
 
