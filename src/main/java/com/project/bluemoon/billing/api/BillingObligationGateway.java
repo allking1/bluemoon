@@ -32,4 +32,22 @@ public interface BillingObligationGateway {
      * @throws ConflictException (409) nếu trạng thái hóa đơn hoặc số dư {@code paid_amount} không hợp lệ
      */
     void reverseFeeReceipts(List<FeeAllocationCommand> commands);
+
+    /**
+     * Trả về {@code billedPersonId} của hóa đơn (chỉ đọc).
+     *
+     * @throws ResourceNotFoundException (404) nếu không tồn tại hóa đơn
+     */
+    long getInvoiceBilledPersonId(long invoiceId);
+
+    /**
+     * Đọc các dòng hóa đơn {@code ISSUED} còn dư nợ của {@code invoiceId} (chỉ đọc).
+     * Nếu {@code requiredBilledPersonId != null}, kiểm tra quyền sở hữu hóa đơn theo L-07.
+     *
+     * @throws ResourceNotFoundException (404) nếu không tồn tại hóa đơn
+     * @throws org.springframework.security.access.AccessDeniedException (403) nếu không đứng tên {@code requiredBilledPersonId}
+     * @throws ConflictException (409) nếu hóa đơn không phải {@code ISSUED}
+     */
+    List<BillableFeeLineSnapshot> findUnpaidFeeLinesForInvoice(
+            long invoiceId, Long requiredBilledPersonId);
 }

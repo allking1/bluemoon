@@ -30,6 +30,8 @@ const STATUS_TONES: Record<string, { tone: BadgeTone; hollow: boolean }> = {
   DISABLED: { tone: 'neutral', hollow: true },
   REJECTED: { tone: 'neutral', hollow: true },
   PENDING: { tone: 'info', hollow: true },
+  SUBMITTED: { tone: 'info', hollow: false },
+  EXPIRED: { tone: 'neutral', hollow: true },
   PENDING_VERIFICATION: { tone: 'info', hollow: true },
   // Hóa đơn, thu tiền, đợt đóng góp, thông báo. Còn nợ là việc cần làm, không phải lỗi: dùng màu chính.
   ISSUED: { tone: 'success', hollow: false },

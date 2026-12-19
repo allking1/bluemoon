@@ -66,4 +66,14 @@ public interface BillingResponsibilityRepository
     List<BillingResponsibilityEntity> findEffectiveByUnitIdsOnDate(
             @Param("unitIds") Collection<Long> unitIds,
             @Param("date") LocalDate date);
+
+    @Query("""
+            select distinct r.unitId from BillingResponsibilityEntity r
+            where r.responsiblePersonId = :personId
+              and r.validFrom <= :date
+              and (r.validTo is null or r.validTo > :date)
+            """)
+    List<Long> findEffectiveUnitIdsByResponsiblePersonIdOnDate(
+            @Param("personId") Long personId,
+            @Param("date") LocalDate date);
 }

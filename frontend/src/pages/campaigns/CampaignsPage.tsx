@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
-import { CAMPAIGN_STATUSES, RESIDENT_CAMPAIGN_STATUSES, searchCampaigns, type CampaignStatus } from '../../api/contribution'
+import { CAMPAIGN_STATUSES, RESIDENT_CAMPAIGN_STATUSES, searchCampaigns, type Campaign, type CampaignStatus } from '../../api/contribution'
 import { PAGE_SIZE } from '../../api/page'
 import { useIsManager } from '../../auth/useRoles'
 import { StatusBadge } from '../../components/Badge'
@@ -9,9 +9,11 @@ import { DateField, SelectField, TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
+import { todayIso } from '../../lib/dates'
 import { formatPeriod } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
+import { CampaignContributeQrDialog } from './CampaignContributeQrDialog'
 import { CampaignFormDialog } from './CampaignFormDialog'
 
 type Filters = { code: string; name: string; status: CampaignStatus | ''; effectiveOn: string }
@@ -30,6 +32,7 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
   const [filters, setFilters] = useState(draft)
   const [page, setPage] = useState(0)
   const [creating, setCreating] = useState(false)
+  const [contributing, setContributing] = useState<Campaign | null>(null)
   const campaigns = useQuery(
     () =>
       searchCampaigns({
@@ -94,23 +97,44 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
                       <th scope="col">{t('campaigns.name')}</th>
                       <th scope="col">{t('campaigns.period')}</th>
                       <th scope="col">{t('campaigns.status')}</th>
+                      {isResidentView && (
+                        <th scope="col" className="bm-nowrap" style={{ textAlign: 'center' }}>
+                          {t('common.actions')}
+                        </th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
-                    {data.items.map((campaign) => (
-                      <tr key={campaign.campaignId}>
-                        <th scope="row">
-                          <Link to={`${linkBase}/${campaign.campaignId}`} style={{ textDecoration: 'none' }}>
-                            {campaign.campaignCode}
-                          </Link>
-                        </th>
-                        <td>{campaign.campaignName}</td>
-                        <td className="bm-tabular">{formatPeriod(campaign.startsOn, campaign.endsOn ?? null)}</td>
-                        <td>
-                          <StatusBadge status={campaign.status} label={t(`enum.CampaignStatus.${campaign.status}`)} />
-                        </td>
-                      </tr>
-                    ))}
+                    {data.items.map((campaign) => {
+                      const ended = Boolean(campaign.endsOn) && campaign.endsOn! <= todayIso()
+                      return (
+                        <tr key={campaign.campaignId}>
+                          <th scope="row">
+                            <Link to={`${linkBase}/${campaign.campaignId}`} style={{ textDecoration: 'none' }}>
+                              {campaign.campaignCode}
+                            </Link>
+                          </th>
+                          <td>{campaign.campaignName}</td>
+                          <td className="bm-tabular">{formatPeriod(campaign.startsOn, campaign.endsOn ?? null)}</td>
+                          <td>
+                            <StatusBadge status={campaign.status} label={t(`enum.CampaignStatus.${campaign.status}`)} />
+                          </td>
+                          {isResidentView && (
+                            <td className="bm-nowrap" style={{ textAlign: 'center' }}>
+                              {campaign.status === 'OPEN' && !ended && (
+                                <button
+                                  type="button"
+                                  className="bm-btn bm-btn--primary bm-btn--small"
+                                  onClick={() => setContributing(campaign)}
+                                >
+                                  {t('paymentRequests.contributeNow')}
+                                </button>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -125,6 +149,7 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
         )}
       </section>
       {creating && <CampaignFormDialog onClose={() => setCreating(false)} onSaved={(campaign) => navigate(`/campaigns/${campaign.campaignId}`)} />}
+      {contributing && <CampaignContributeQrDialog campaign={contributing} onClose={() => setContributing(null)} />}
     </div>
   )
 }

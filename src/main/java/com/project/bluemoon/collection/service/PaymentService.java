@@ -109,6 +109,21 @@ public class PaymentService {
         long actorId = currentAccount.requireActive("ACCOUNTANT");
         // [NEED-TEAM-AGREEMENT: M10] Idempotency-Key truyền qua HTTP Header
         String idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
+        return recordPaymentInternal(actorId, idempotencyKey, request);
+    }
+
+    /**
+     * Tái sử dụng trọn vẹn luồng ghi nhận + khóa chống deadlock + idempotency khi kế toán duyệt
+     * {@code PaymentRequest} của cư dân. Không mở transaction ngoài cùng.
+     */
+    RecordOutcome recordPaymentForApproval(
+            long actorId, String rawIdempotencyKey, RecordPaymentRequest request) {
+        String idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
+        return recordPaymentInternal(actorId, idempotencyKey, request);
+    }
+
+    private RecordOutcome recordPaymentInternal(
+            long actorId, String idempotencyKey, RecordPaymentRequest request) {
         validateRecordRequest(request);
 
         byte[] requestHash = PaymentRequestHasher.hash(request);

@@ -238,6 +238,13 @@ class BillingCollectionNotificationMySqlIntegrationTest {
             jdbc.update("DELETE FROM payment WHERE payment_id = ?", paymentId);
         }
         if (invoiceId != null) {
+            List<Long> prIds = jdbc.queryForList(
+                    "SELECT DISTINCT request_id FROM payment_request_item WHERE invoice_id = ?",
+                    Long.class,
+                    invoiceId);
+            for (Long prId : prIds) {
+                jdbc.update("DELETE FROM payment_request WHERE request_id = ?", prId);
+            }
             jdbc.update("DELETE FROM invoice_line WHERE invoice_id = ?", invoiceId);
             jdbc.update("DELETE FROM invoice WHERE invoice_id = ?", invoiceId);
         }

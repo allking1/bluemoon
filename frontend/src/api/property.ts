@@ -112,3 +112,30 @@ export const closeBillingResponsibility = (unitId: number, responsibilityId: num
     method: 'POST',
     json: { validTo },
   })
+
+export type MyUnitRelation = 'OWNER' | 'BILLING_RESPONSIBLE' | 'RESIDENT'
+
+export type MyUnitOwner = {
+  ownerPersonId: number
+  ownerFullName: string
+  sharePercentage: number | null
+  validFrom: string
+  validTo: string | null
+}
+
+export type MyUnit = {
+  id: number
+  unitCode: string
+  floorNumber: number
+  unitType: UnitType
+  billableAreaM2: number | null
+  status: UnitStatus
+  activatedAt: string | null
+  relations: MyUnitRelation[]
+  isBillingResponsible: boolean
+  canViewOwners: boolean
+  owners: MyUnitOwner[] | null
+}
+
+export const listMyUnits = () => apiRequest<MyUnit[]>('/units/my')
+export const getMyUnit = (unitId: number) => apiRequest<MyUnit>(`/units/my/${unitId}`)

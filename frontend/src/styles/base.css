@@ -533,3 +533,23 @@ body:has(.bm-chat) .bm-noel-gifts-right {
 .bm-pick-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--bm-border); border-radius: var(--bm-radius-button); max-height: 260px; overflow-y: auto; }
 .bm-pick-list__item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; }
 .bm-pick-list__item + .bm-pick-list__item { border-top: 1px solid var(--bm-divider); }
+
+/* VietQR payment dialog & resident unit cards (CSS tokens only) */
+.bm-qr-box {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 16px; border: 1px solid var(--bm-border); border-radius: var(--bm-radius-card);
+  background: var(--bm-surface);
+}
+.bm-qr-img {
+  display: block; border: 1px solid var(--bm-divider); border-radius: var(--bm-radius-input);
+  background: var(--bm-surface);
+}
+.bm-qr-placeholder {
+  border-radius: var(--bm-radius-input); background: var(--bm-divider);
+}
+.bm-qr-layout {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: start;
+}
+@media (max-width: 720px) {
+  .bm-qr-layout { grid-template-columns: 1fr; }
+}

@@ -45,3 +45,9 @@ bluemoon:
     thinking-level: ${GEMINI_THINKING_LEVEL:low}
     rate-limit-per-minute: ${GEMINI_RATE_LIMIT_PER_MINUTE:6}
     global-rate-limit-per-minute: ${GEMINI_GLOBAL_RATE_LIMIT_PER_MINUTE:15}
+  payment:
+    bank-bin: ${PAYMENT_BANK_BIN:970422}
+    bank-name: ${PAYMENT_BANK_NAME:MB Bank (Demo - Không chuyển tiền thật)}
+    account-no: ${PAYMENT_BANK_ACCOUNT_NO:0123456789}
+    account-name: ${PAYMENT_BANK_ACCOUNT_NAME:BQL CHUNG CU BLUEMOON}
+    expiration-hours: ${PAYMENT_REQUEST_EXPIRATION_HOURS:72}
