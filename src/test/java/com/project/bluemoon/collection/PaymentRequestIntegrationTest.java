@@ -16,10 +16,18 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -34,7 +42,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@Transactional
 class PaymentRequestIntegrationTest {
 
     @Autowired MockMvc mvc;
@@ -42,7 +49,170 @@ class PaymentRequestIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder passwordEncoder;
 
+    private final List<Long> cleanupAccounts = new ArrayList<>();
+    private final List<Long> cleanupPersons = new ArrayList<>();
+    private final List<Long> cleanupHouseholds = new ArrayList<>();
+    private final List<Long> cleanupCampaigns = new ArrayList<>();
+    private final List<Long> cleanupUnits = new ArrayList<>();
+    private final List<Long> cleanupFeeTypes = new ArrayList<>();
+    private final List<Long> cleanupInvoices = new ArrayList<>();
+    private final List<Long> cleanupRequests = new ArrayList<>();
+    private final List<Long> cleanupPayments = new ArrayList<>();
+
+    @AfterEach
+    void cleanupCommittedFixtures() {
+        try {
+            if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+                return;
+            }
+            if (!cleanupRequests.isEmpty()) {
+                String inReqs = placeholders(cleanupRequests.size());
+                jdbc.update("DELETE FROM notification_recipient WHERE message_id IN (SELECT message_id FROM notification_message WHERE reference_type = 'PAYMENT_REQUEST' AND reference_id IN (" + inReqs + "))",
+                        cleanupRequests.toArray());
+                jdbc.update("DELETE FROM notification_message_target WHERE message_id IN (SELECT message_id FROM notification_message WHERE reference_type = 'PAYMENT_REQUEST' AND reference_id IN (" + inReqs + "))",
+                        cleanupRequests.toArray());
+                jdbc.update("DELETE FROM notification_message WHERE reference_type = 'PAYMENT_REQUEST' AND reference_id IN (" + inReqs + ")",
+                        cleanupRequests.toArray());
+                jdbc.update("DELETE FROM payment_request_item WHERE request_id IN (" + inReqs + ")",
+                        cleanupRequests.toArray());
+                jdbc.update("DELETE FROM payment_request WHERE request_id IN (" + inReqs + ")",
+                        cleanupRequests.toArray());
+            }
+            if (!cleanupInvoices.isEmpty()) {
+                String inInvoices = placeholders(cleanupInvoices.size());
+                jdbc.update("DELETE FROM notification_recipient WHERE message_id IN (SELECT message_id FROM notification_message WHERE reference_type = 'INVOICE' AND reference_id IN (" + inInvoices + "))",
+                        cleanupInvoices.toArray());
+                jdbc.update("DELETE FROM notification_message_target WHERE message_id IN (SELECT message_id FROM notification_message WHERE reference_type = 'INVOICE' AND reference_id IN (" + inInvoices + "))",
+                        cleanupInvoices.toArray());
+                jdbc.update("DELETE FROM notification_message WHERE reference_type = 'INVOICE' AND reference_id IN (" + inInvoices + ")",
+                        cleanupInvoices.toArray());
+                jdbc.update("DELETE FROM payment_request_item WHERE invoice_id IN (" + inInvoices + ")",
+                        cleanupInvoices.toArray());
+            }
+            if (!cleanupPayments.isEmpty()) {
+                String inPayments = placeholders(cleanupPayments.size());
+                jdbc.update("DELETE FROM notification_recipient WHERE message_id IN (SELECT message_id FROM notification_message WHERE reference_type = 'PAYMENT' AND reference_id IN (" + inPayments + "))",
+                        cleanupPayments.toArray());
+                jdbc.update("DELETE FROM notification_message_target WHERE message_id IN (SELECT message_id FROM notification_message WHERE reference_type = 'PAYMENT' AND reference_id IN (" + inPayments + "))",
+                        cleanupPayments.toArray());
+                jdbc.update("DELETE FROM notification_message WHERE reference_type = 'PAYMENT' AND reference_id IN (" + inPayments + ")",
+                        cleanupPayments.toArray());
+            }
+            if (!cleanupCampaigns.isEmpty()) {
+                String inCampaigns = placeholders(cleanupCampaigns.size());
+                jdbc.update("DELETE FROM payment_request_item WHERE campaign_id IN (" + inCampaigns + ")",
+                        cleanupCampaigns.toArray());
+            }
+            if (!cleanupAccounts.isEmpty()) {
+                String inAccounts = placeholders(cleanupAccounts.size());
+                jdbc.update("DELETE FROM payment_request_item WHERE request_id IN (SELECT request_id FROM payment_request WHERE requester_account_id IN (" + inAccounts + "))",
+                        cleanupAccounts.toArray());
+                jdbc.update("DELETE FROM payment_request WHERE requester_account_id IN (" + inAccounts + ")",
+                        cleanupAccounts.toArray());
+            }
+            if (!cleanupPayments.isEmpty()) {
+                String inPayments = placeholders(cleanupPayments.size());
+                jdbc.update("DELETE FROM receipt WHERE payment_id IN (" + inPayments + ")",
+                        cleanupPayments.toArray());
+                jdbc.update("DELETE FROM payment WHERE payment_id IN (" + inPayments + ")",
+                        cleanupPayments.toArray());
+            }
+            if (!cleanupCampaigns.isEmpty()) {
+                String inCampaigns = placeholders(cleanupCampaigns.size());
+                jdbc.update("DELETE FROM receipt WHERE campaign_id IN (" + inCampaigns + ")",
+                        cleanupCampaigns.toArray());
+            }
+            if (!cleanupInvoices.isEmpty()) {
+                String inInvoices = placeholders(cleanupInvoices.size());
+                jdbc.update("DELETE FROM receipt WHERE invoice_line_id IN (SELECT invoice_line_id FROM invoice_line WHERE invoice_id IN (" + inInvoices + "))",
+                        cleanupInvoices.toArray());
+                jdbc.update("DELETE FROM invoice_line WHERE invoice_id IN (" + inInvoices + ")",
+                        cleanupInvoices.toArray());
+                jdbc.update("DELETE FROM invoice WHERE invoice_id IN (" + inInvoices + ")",
+                        cleanupInvoices.toArray());
+            }
+            if (!cleanupAccounts.isEmpty()) {
+                String inAccounts = placeholders(cleanupAccounts.size());
+                jdbc.update("DELETE FROM receipt WHERE payment_id IN (SELECT payment_id FROM payment WHERE recorded_by_account_id IN (" + inAccounts + "))",
+                        cleanupAccounts.toArray());
+                jdbc.update("DELETE FROM payment WHERE recorded_by_account_id IN (" + inAccounts + ")",
+                        cleanupAccounts.toArray());
+            }
+            if (!cleanupFeeTypes.isEmpty()) {
+                String inFeeTypes = placeholders(cleanupFeeTypes.size());
+                jdbc.update("DELETE FROM fee_type WHERE fee_type_id IN (" + inFeeTypes + ")",
+                        cleanupFeeTypes.toArray());
+            }
+            if (!cleanupUnits.isEmpty()) {
+                String inUnits = placeholders(cleanupUnits.size());
+                jdbc.update("DELETE FROM billing_responsibility WHERE unit_id IN (" + inUnits + ")",
+                        cleanupUnits.toArray());
+                jdbc.update("DELETE FROM unit_ownership WHERE unit_id IN (" + inUnits + ")",
+                        cleanupUnits.toArray());
+                jdbc.update("DELETE FROM unit WHERE unit_id IN (" + inUnits + ")",
+                        cleanupUnits.toArray());
+            }
+            if (!cleanupCampaigns.isEmpty()) {
+                String inCampaigns = placeholders(cleanupCampaigns.size());
+                jdbc.update("DELETE FROM notification_recipient WHERE message_id IN (SELECT message_id FROM notification_message WHERE reference_type = 'CONTRIBUTION_CAMPAIGN' AND reference_id IN (" + inCampaigns + "))",
+                        cleanupCampaigns.toArray());
+                jdbc.update("DELETE FROM notification_message_target WHERE message_id IN (SELECT message_id FROM notification_message WHERE reference_type = 'CONTRIBUTION_CAMPAIGN' AND reference_id IN (" + inCampaigns + "))",
+                        cleanupCampaigns.toArray());
+                jdbc.update("DELETE FROM notification_message WHERE reference_type = 'CONTRIBUTION_CAMPAIGN' AND reference_id IN (" + inCampaigns + ")",
+                        cleanupCampaigns.toArray());
+                jdbc.update("DELETE FROM contribution_campaign WHERE campaign_id IN (" + inCampaigns + ")",
+                        cleanupCampaigns.toArray());
+            }
+            if (!cleanupHouseholds.isEmpty()) {
+                String inHouseholds = placeholders(cleanupHouseholds.size());
+                jdbc.update("DELETE FROM household_membership WHERE household_id IN (" + inHouseholds + ")",
+                        cleanupHouseholds.toArray());
+                jdbc.update("DELETE FROM household WHERE household_id IN (" + inHouseholds + ")",
+                        cleanupHouseholds.toArray());
+            }
+            if (!cleanupAccounts.isEmpty()) {
+                String inAccounts = placeholders(cleanupAccounts.size());
+                jdbc.update("DELETE FROM notification_recipient WHERE recipient_account_id IN (" + inAccounts + ")",
+                        cleanupAccounts.toArray());
+                jdbc.update("DELETE FROM notification_message_target WHERE message_id IN (SELECT message_id FROM notification_message WHERE created_by_account_id IN (" + inAccounts + "))",
+                        cleanupAccounts.toArray());
+                jdbc.update("DELETE FROM notification_recipient WHERE message_id IN (SELECT message_id FROM notification_message WHERE created_by_account_id IN (" + inAccounts + "))",
+                        cleanupAccounts.toArray());
+                jdbc.update("DELETE FROM notification_message WHERE created_by_account_id IN (" + inAccounts + ")",
+                        cleanupAccounts.toArray());
+                jdbc.update("DELETE FROM refresh_token WHERE account_id IN (" + inAccounts + ")",
+                        cleanupAccounts.toArray());
+                jdbc.update("DELETE FROM audit_log WHERE actor_account_id IN (" + inAccounts + ")",
+                        cleanupAccounts.toArray());
+                jdbc.update("DELETE FROM user_role WHERE account_id IN (" + inAccounts + ")",
+                        cleanupAccounts.toArray());
+                jdbc.update("DELETE FROM user_account WHERE account_id IN (" + inAccounts + ")",
+                        cleanupAccounts.toArray());
+            }
+            if (!cleanupPersons.isEmpty()) {
+                String inPersons = placeholders(cleanupPersons.size());
+                jdbc.update("DELETE FROM person WHERE person_id IN (" + inPersons + ")",
+                        cleanupPersons.toArray());
+            }
+        } finally {
+            cleanupAccounts.clear();
+            cleanupPersons.clear();
+            cleanupHouseholds.clear();
+            cleanupCampaigns.clear();
+            cleanupUnits.clear();
+            cleanupFeeTypes.clear();
+            cleanupInvoices.clear();
+            cleanupRequests.clear();
+            cleanupPayments.clear();
+        }
+    }
+
+    private static String placeholders(int count) {
+        return String.join(",", java.util.Collections.nCopies(count, "?"));
+    }
+
     @Test
+    @Transactional
     void issuingInvoiceAutoGeneratesQrResidentSubmitsAndAccountantApproves() throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
         String managerToken = createAccountAndLogin("MANAGER", null, suffix);
@@ -235,6 +405,7 @@ class PaymentRequestIntegrationTest {
     }
 
     @Test
+    @Transactional
     void settlesPreviouslyCreatedQrAtClosureAndRejectsLateReceiptAndNewCollections() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
@@ -315,6 +486,175 @@ class PaymentRequestIntegrationTest {
                 .andExpect(jsonPath("$.errorCode").value("CAMPAIGN_STATUS_NOT_OPEN"));
     }
 
+    @Test
+    @Transactional
+    void rejectsReceiptBeforeQrCreationMinuteAndExposesVoidedPaymentStatus() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+        String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
+        String accountant = createAccountAndLogin("ACCOUNTANT", null, suffix + "A");
+        LocalDate today = LocalDate.now(TimeConstants.BUSINESS_ZONE);
+        long personId = createPerson(manager, "QR time " + suffix);
+        String resident = createAccountAndLogin("USER", personId, suffix + "R");
+
+        long householdId = createHousehold(manager, "H-QRT-" + suffix, personId, today.minusDays(5).toString());
+        long campaign = createOpenCampaign(manager, "QRT-" + suffix, today.minusDays(2), today.plusDays(5));
+        MvcResult campRes = mvc.perform(post("/api/v1/payment-requests/by-campaign/{id}", campaign)
+                        .header("Authorization", "Bearer " + resident)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":100000}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        JsonNode campQr = mapper.readTree(campRes.getResponse().getContentAsString());
+        long campReqId = campQr.path("id").asLong();
+        String campRef = campQr.path("referenceCode").asText();
+        Instant campCreatedAt = Instant.parse(campQr.path("createdAt").asText());
+
+        // 6 hours before QR creation -> 422 INVALID_RECEIVED_AT
+        mvc.perform(post("/api/v1/payment-requests/{id}/approve", campReqId)
+                        .header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "receivedAt", campCreatedAt.minus(6, ChronoUnit.HOURS).toString()))))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_RECEIVED_AT"));
+
+        // Same minute (00 seconds, matching HTML datetime-local) -> 200 APPROVED + POSTED
+        MvcResult approvedRes = mvc.perform(post("/api/v1/payment-requests/{id}/approve", campReqId)
+                        .header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "receivedAt", campCreatedAt.truncatedTo(ChronoUnit.MINUTES).toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.approvedPaymentStatus").value("POSTED"))
+                .andReturn();
+        long paymentId = mapper.readTree(approvedRes.getResponse().getContentAsString())
+                .path("approvedPaymentId").asLong();
+
+        // VOID payment -> QR stays APPROVED with approvedPaymentStatus == VOIDED in detail & search
+        mvc.perform(post("/api/v1/payments/{id}/void", paymentId)
+                        .header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("reason", "Nhap nham"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("VOIDED"));
+
+        mvc.perform(get("/api/v1/payment-requests/{id}", campReqId)
+                        .header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.approvedPaymentId").value(paymentId))
+                .andExpect(jsonPath("$.approvedPaymentStatus").value("VOIDED"));
+
+        mvc.perform(get("/api/v1/payment-requests")
+                        .param("referenceCode", campRef)
+                        .header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].id").value(campReqId))
+                .andExpect(jsonPath("$.items[0].status").value("APPROVED"))
+                .andExpect(jsonPath("$.items[0].approvedPaymentStatus").value("VOIDED"));
+
+        // Invoice QR also rejects receivedAt before creation minute
+        long unitId = createActiveUnit(manager, "QRTU-" + suffix, "APARTMENT", "60.00");
+        setupOwnershipAndResponsibility(manager, unitId, personId, today);
+        long feeTypeId = createExternalFeeType(manager, "FTQRT-" + suffix);
+        long[] inv = createIssuedInvoice(accountant, unitId, feeTypeId, today, 250000);
+        MvcResult invQrRes = mvc.perform(get("/api/v1/payment-requests/by-invoice/{id}", inv[0])
+                        .header("Authorization", "Bearer " + resident))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode invQr = mapper.readTree(invQrRes.getResponse().getContentAsString());
+        long invReqId = invQr.path("id").asLong();
+        Instant invCreatedAt = Instant.parse(invQr.path("createdAt").asText());
+
+        mvc.perform(post("/api/v1/payment-requests/{id}/approve", invReqId)
+                        .header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "receivedAt", invCreatedAt.minus(2, ChronoUnit.HOURS).toString()))))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_RECEIVED_AT"));
+        assertTrue(householdId > 0);
+    }
+
+    @Test
+    void twoAccountantsApprovingSameContributionQrConcurrentlyCreateOnlyOnePayment() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+        String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
+        String accountant1 = createAccountAndLogin("ACCOUNTANT", null, suffix + "A1");
+        String accountant2 = createAccountAndLogin("ACCOUNTANT", null, suffix + "A2");
+        LocalDate today = LocalDate.now(TimeConstants.BUSINESS_ZONE);
+        long personId = createPerson(manager, "QR race " + suffix);
+        String resident = createAccountAndLogin("USER", personId, suffix + "R");
+
+        long householdId = createHousehold(manager, "H-QRC-" + suffix, personId, today.minusDays(5).toString());
+        long campaign = createOpenCampaign(manager, "QRC2-" + suffix, today.minusDays(2), today.plusDays(5));
+        MvcResult qrRes = mvc.perform(post("/api/v1/payment-requests/by-campaign/{id}", campaign)
+                        .header("Authorization", "Bearer " + resident)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":75000}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        JsonNode qrNode = mapper.readTree(qrRes.getResponse().getContentAsString());
+        long reqId = qrNode.path("id").asLong();
+        cleanupRequests.add(reqId);
+        String idempotencyKey = "PR-" + qrNode.path("referenceCode").asText();
+
+        mvc.perform(post("/api/v1/payment-requests/{id}/submit", reqId)
+                        .header("Authorization", "Bearer " + resident))
+                .andExpect(status().isOk());
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<MvcResult> f1 = pool.submit(() -> {
+                ready.countDown();
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                return mvc.perform(post("/api/v1/payment-requests/{id}/approve", reqId)
+                                .header("Authorization", "Bearer " + accountant1)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"bankReference\":\"FT-A1\"}"))
+                        .andReturn();
+            });
+            Future<MvcResult> f2 = pool.submit(() -> {
+                ready.countDown();
+                assertTrue(start.await(5, TimeUnit.SECONDS));
+                return mvc.perform(post("/api/v1/payment-requests/{id}/approve", reqId)
+                                .header("Authorization", "Bearer " + accountant2)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"bankReference\":\"FT-A2\"}"))
+                        .andReturn();
+            });
+
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+
+            MvcResult r1 = f1.get(15, TimeUnit.SECONDS);
+            MvcResult r2 = f2.get(15, TimeUnit.SECONDS);
+            assertEquals(200, r1.getResponse().getStatus(), r1.getResponse().getContentAsString());
+            assertEquals(200, r2.getResponse().getStatus(), r2.getResponse().getContentAsString());
+
+            JsonNode n1 = mapper.readTree(r1.getResponse().getContentAsString());
+            JsonNode n2 = mapper.readTree(r2.getResponse().getContentAsString());
+            assertEquals("APPROVED", n1.path("status").asText());
+            assertEquals("APPROVED", n2.path("status").asText());
+            long paymentId = n1.path("approvedPaymentId").asLong();
+            assertEquals(paymentId, n2.path("approvedPaymentId").asLong());
+            cleanupPayments.add(paymentId);
+
+            Integer paymentCount = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM payment WHERE idempotency_key = ?", Integer.class, idempotencyKey);
+            Integer receiptCount = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM receipt WHERE campaign_id = ? AND household_id = ?",
+                    Integer.class, campaign, householdId);
+            assertEquals(1, paymentCount);
+            assertEquals(1, receiptCount);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private long createContributionQr(String resident, long campaign) throws Exception {
         var result = mvc.perform(post("/api/v1/payment-requests/by-campaign/{id}", campaign)
                         .header("Authorization", "Bearer " + resident)
@@ -353,7 +693,9 @@ class PaymentRequestIntegrationTest {
                         .content(mapper.writeValueAsString(Map.of("fullName", fullName))))
                 .andExpect(status().isCreated())
                 .andReturn();
-        return mapper.readTree(res.getResponse().getContentAsString()).path("id").asLong();
+        long id = mapper.readTree(res.getResponse().getContentAsString()).path("id").asLong();
+        cleanupPersons.add(id);
+        return id;
     }
 
     private long createActiveUnit(String token, String code, String type, String area) throws Exception {
@@ -368,6 +710,7 @@ class PaymentRequestIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn();
         long id = mapper.readTree(createRes.getResponse().getContentAsString()).path("id").asLong();
+        cleanupUnits.add(id);
         mvc.perform(post("/api/v1/units/{id}/activate", id)
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
@@ -387,7 +730,9 @@ class PaymentRequestIntegrationTest {
                                 "active", true))))
                 .andExpect(status().isCreated())
                 .andReturn();
-        return mapper.readTree(res.getResponse().getContentAsString()).path("id").asLong();
+        long id = mapper.readTree(res.getResponse().getContentAsString()).path("id").asLong();
+        cleanupFeeTypes.add(id);
+        return id;
     }
 
     private long[] createIssuedInvoice(
@@ -408,6 +753,7 @@ class PaymentRequestIntegrationTest {
                 .andReturn();
         JsonNode inv = mapper.readTree(res.getResponse().getContentAsString());
         long invoiceId = inv.path("id").asLong();
+        cleanupInvoices.add(invoiceId);
         long lineId = inv.path("lines").get(0).path("id").asLong();
         mvc.perform(post("/api/v1/invoices/{id}/issue", invoiceId)
                         .header("Authorization", "Bearer " + accountantToken))
@@ -425,7 +771,9 @@ class PaymentRequestIntegrationTest {
                                 "validFrom", validFrom))))
                 .andExpect(status().isCreated())
                 .andReturn();
-        return mapper.readTree(res.getResponse().getContentAsString()).path("householdId").asLong();
+        long id = mapper.readTree(res.getResponse().getContentAsString()).path("householdId").asLong();
+        cleanupHouseholds.add(id);
+        return id;
     }
 
     private long createOpenCampaign(String token, String code, LocalDate startsOn, LocalDate endsOn) throws Exception {
@@ -440,6 +788,7 @@ class PaymentRequestIntegrationTest {
                 .andExpect(status().isCreated())
                 .andReturn();
         long id = mapper.readTree(res.getResponse().getContentAsString()).path("campaignId").asLong();
+        cleanupCampaigns.add(id);
         mvc.perform(post("/api/v1/contribution-campaigns/{id}/open", id)
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
@@ -462,6 +811,7 @@ class PaymentRequestIntegrationTest {
                 return ps;
             }, pkh);
             resolvedPersonId = Objects.requireNonNull(pkh.getKey()).longValue();
+            cleanupPersons.add(resolvedPersonId);
         } else {
             resolvedPersonId = personId;
         }
@@ -478,6 +828,7 @@ class PaymentRequestIntegrationTest {
             return ps;
         }, kh);
         long accountId = Objects.requireNonNull(kh.getKey()).longValue();
+        cleanupAccounts.add(accountId);
         jdbc.update(
                 "INSERT INTO user_role (account_id, role_id, assigned_by_account_id, assigned_at) "
                         + "SELECT ?, role_id, NULL, UTC_TIMESTAMP(6) FROM app_role WHERE role_code = ?",
