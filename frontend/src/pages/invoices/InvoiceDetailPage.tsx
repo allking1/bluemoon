@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
-import { cancelInvoice, deleteInvoice, exportInvoiceExcel, getInvoice, issueInvoice, searchInvoices, type Invoice } from '../../api/billing'
+import { cancelInvoice, deleteInvoice, exportInvoiceExcel, getInvoice, issueInvoice, searchInvoices, type Invoice, type InvoiceLine } from '../../api/billing'
 import { ensureInvoicePaymentRequest, getInvoicePaymentRequest, type PaymentRequest } from '../../api/collection'
 import { useIsAccountant } from '../../auth/useRoles'
 import { Alert } from '../../components/Alert'
+import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { FormDialog } from '../../components/Dialog'
 import { TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
@@ -12,6 +13,7 @@ import { QueryContent } from '../../components/QueryStates'
 import { errorMessage } from '../../lib/errors'
 import { formatArea, formatDate, formatDateTime, formatDecimal, formatMonth } from '../../lib/format'
 import { formatUnitPrice, formatVnd } from '../../lib/money'
+import { compareNumber, compareText, matchesText, sortItems, type SortState } from '../../lib/tableSort'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useDownload } from '../../lib/useDownload'
 import { useQuery } from '../../lib/useQuery'
@@ -31,6 +33,69 @@ export function InvoiceDetailPage({ view }: { view: View }) {
   const id = Number(invoiceId)
   if (!Number.isInteger(id) || id <= 0) return <NotFoundContent />
   return <InvoiceDetail key={id} id={id} view={view} />
+}
+
+const INVOICE_LINE_COMPARATORS = {
+  lineNumber: (a: InvoiceLine, b: InvoiceLine) => compareNumber(a.lineNumber, b.lineNumber),
+  descriptionSnapshot: (a: InvoiceLine, b: InvoiceLine) => compareText(a.descriptionSnapshot, b.descriptionSnapshot),
+  quantity: (a: InvoiceLine, b: InvoiceLine) => compareNumber(a.quantity, b.quantity),
+  unitPrice: (a: InvoiceLine, b: InvoiceLine) => compareNumber(a.unitPrice, b.unitPrice),
+  amount: (a: InvoiceLine, b: InvoiceLine) => compareNumber(a.amount, b.amount),
+  paidAmount: (a: InvoiceLine, b: InvoiceLine) => compareNumber(a.paidAmount, b.paidAmount),
+  remainingAmount: (a: InvoiceLine, b: InvoiceLine) => compareNumber(a.remainingAmount, b.remainingAmount),
+}
+
+function InvoiceLinesTable({ lines }: { lines: InvoiceLine[] }) {
+  const { t } = useTranslation()
+  const [sort, setSort] = useState<SortState>(null)
+  const [descFilter, setDescFilter] = useState('')
+  const rows = sortItems(
+    lines.filter((line) => matchesText(line.descriptionSnapshot, descFilter)),
+    sort,
+    INVOICE_LINE_COMPARATORS,
+  )
+  return (
+    <div className="bm-table-wrap">
+      <table className="bm-table" style={{ minWidth: 860 }}>
+        <thead>
+          <tr>
+            <ColumnHeader label="#" columnKey="lineNumber" sortMode="number" sort={sort} onSort={setSort} />
+            <ColumnHeader
+              label={t('invoices.lineDescription')}
+              columnKey="descriptionSnapshot"
+              sortMode="text"
+              sort={sort}
+              onSort={setSort}
+              filter={{ kind: 'text', value: descFilter, onChange: setDescFilter }}
+            />
+            <ColumnHeader label={t('invoices.quantityShort')} columnKey="quantity" align="right" sortMode="number" sort={sort} onSort={setSort} />
+            <ColumnHeader label={t('invoices.unitPrice')} columnKey="unitPrice" align="right" sortMode="number" sort={sort} onSort={setSort} />
+            <ColumnHeader label={t('invoices.amount')} columnKey="amount" align="right" sortMode="number" sort={sort} onSort={setSort} />
+            <ColumnHeader label={t('invoices.paid')} columnKey="paidAmount" align="right" sortMode="number" sort={sort} onSort={setSort} />
+            <ColumnHeader label={t('invoices.remaining')} columnKey="remainingAmount" align="right" sortMode="number" sort={sort} onSort={setSort} />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((line) => (
+            <tr key={line.id}>
+              <td className="bm-tabular bm-muted">{line.lineNumber}</td>
+              <th scope="row">
+                {line.descriptionSnapshot}
+                <div className="bm-hint">{t(`enum.CalculationMethod.${line.calculationMethodSnapshot}`)}</div>
+              </th>
+              <td className="bm-num">
+                {formatDecimal(line.quantity, line.calculationMethodSnapshot === 'QUANTITY_RATE' ? 0 : 2)} {line.unitOfMeasureSnapshot}
+              </td>
+              <td className="bm-num">{formatUnitPrice(line.unitPrice)}</td>
+              <td className="bm-num">{formatVnd(line.amount)}</td>
+              <td className="bm-num">{formatVnd(line.paidAmount)}</td>
+              <td className="bm-num">{formatVnd(line.remainingAmount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }
 
 function InvoiceDetail({ id, view }: { id: number; view: View }) {
@@ -230,49 +295,7 @@ function InvoiceDetail({ id, view }: { id: number; view: View }) {
                   {t('invoices.lines')}
                 </h2>
               </div>
-              <div className="bm-table-wrap">
-                <table className="bm-table" style={{ minWidth: 860 }}>
-                  <thead>
-                    <tr>
-                      <th scope="col">#</th>
-                      <th scope="col">{t('invoices.lineDescription')}</th>
-                      <th scope="col" className="bm-num">
-                        {t('invoices.quantityShort')}
-                      </th>
-                      <th scope="col" className="bm-num">
-                        {t('invoices.unitPrice')}
-                      </th>
-                      <th scope="col" className="bm-num">
-                        {t('invoices.amount')}
-                      </th>
-                      <th scope="col" className="bm-num">
-                        {t('invoices.paid')}
-                      </th>
-                      <th scope="col" className="bm-num">
-                        {t('invoices.remaining')}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.lines.map((line) => (
-                      <tr key={line.id}>
-                        <td className="bm-tabular bm-muted">{line.lineNumber}</td>
-                        <th scope="row">
-                          {line.descriptionSnapshot}
-                          <div className="bm-hint">{t(`enum.CalculationMethod.${line.calculationMethodSnapshot}`)}</div>
-                        </th>
-                        <td className="bm-num">
-                          {formatDecimal(line.quantity, line.calculationMethodSnapshot === 'QUANTITY_RATE' ? 0 : 2)} {line.unitOfMeasureSnapshot}
-                        </td>
-                        <td className="bm-num">{formatUnitPrice(line.unitPrice)}</td>
-                        <td className="bm-num">{formatVnd(line.amount)}</td>
-                        <td className="bm-num">{formatVnd(line.paidAmount)}</td>
-                        <td className="bm-num">{formatVnd(line.remainingAmount)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <InvoiceLinesTable lines={data.lines} />
             </section>
 
             {view === 'staff' && <RevisionsSection invoice={data} />}

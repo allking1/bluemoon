@@ -1,10 +1,12 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import type { Person } from '../../api/identity'
-import { createHousehold, searchHouseholds, type HouseholdStatus } from '../../api/residency'
+import { createHousehold, searchHouseholds, type Household, type HouseholdStatus } from '../../api/residency'
 import { useIsManager } from '../../auth/useRoles'
+import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
 import { StatusBadge } from '../../components/Badge'
+import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { FormDialog } from '../../components/Dialog'
 import { DateField, SelectField, TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
@@ -14,16 +16,30 @@ import { QueryContent } from '../../components/QueryStates'
 import { PersonName } from '../../components/refs'
 import { todayIso } from '../../lib/dates'
 import { formatDate } from '../../lib/format'
+import {
+  compareDate,
+  compareRank,
+  compareText,
+  matchesDateRange,
+  matchesOptions,
+  type DateRange,
+  type SortState,
+} from '../../lib/tableSort'
 import { usePageTitle } from '../../lib/usePageTitle'
-import { usePageSize } from '../../lib/pageSize'
-import { useQuery } from '../../lib/useQuery'
+import { useHybridPagedTable } from '../../lib/useTableData'
 import { first, hasErrors, maxLength, required, requiredDate } from '../../lib/validation'
 
 const STATUSES: readonly HouseholdStatus[] = ['ACTIVE', 'CLOSED']
 
+const HOUSEHOLD_COMPARATORS = {
+  householdCode: (a: Household, b: Household) => compareText(a.householdCode, b.householdCode),
+  validFrom: (a: Household, b: Household) => compareDate(a.validFrom, b.validFrom),
+  status: (a: Household, b: Household) => compareRank(STATUSES)(a.status, b.status),
+  closedOn: (a: Household, b: Household) => compareDate(a.closedOn, b.closedOn),
+}
+
 export function HouseholdsPage() {
   const { t } = useTranslation()
-  const pageSize = usePageSize()
   usePageTitle('nav.households')
   const canWrite = useIsManager()
   const navigate = useNavigate()
@@ -31,16 +47,78 @@ export function HouseholdsPage() {
   const [filters, setFilters] = useState(draft)
   const [page, setPage] = useState(0)
   const [creating, setCreating] = useState(false)
-  const households = useQuery(
-    () => searchHouseholds({ householdCode: filters.householdCode.trim(), status: filters.status, page, size: pageSize }),
-    [filters.householdCode, filters.status, page, pageSize],
-  )
+  const [sort, setSort] = useState<SortState>(null)
+  const [statusMulti, setStatusMulti] = useState<string[]>([])
+  const [headRange, setHeadRange] = useState<DateRange>({ from: '', to: '' })
+  const [closedRange, setClosedRange] = useState<DateRange>({ from: '', to: '' })
+
+  const hasClientFilter = Boolean(statusMulti.length > 1 || headRange.from || headRange.to || closedRange.from || closedRange.to)
+  const serverStatus = statusMulti.length === 1 ? (statusMulti[0] as HouseholdStatus) : statusMulti.length > 1 ? '' : filters.status
+
+  const households = useHybridPagedTable<Household>({
+    fetchPage: (p, size) => searchHouseholds({ householdCode: filters.householdCode.trim(), status: serverStatus, page: p, size }),
+    deps: [filters.householdCode, serverStatus, hasClientFilter],
+    page,
+    sort,
+    hasClientFilter,
+    clientFilterKey: JSON.stringify([statusMulti, headRange, closedRange]),
+    clientFilter: (h) =>
+      matchesOptions(h.status, statusMulti) &&
+      matchesDateRange(h.validFrom, headRange) &&
+      matchesDateRange(h.closedOn, closedRange),
+    comparators: HOUSEHOLD_COMPARATORS,
+  })
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setPage(0)
     setFilters(draft)
+    setStatusMulti(draft.status ? [draft.status] : [])
   }
+
+  function updateCode(householdCode: string) {
+    setPage(0)
+    setDraft((d) => ({ ...d, householdCode }))
+    setFilters((f) => ({ ...f, householdCode }))
+  }
+
+  function updateStatusMulti(next: string[]) {
+    setPage(0)
+    setStatusMulti(next)
+    const single = next.length === 1 ? (next[0] as HouseholdStatus) : ''
+    setDraft((d) => ({ ...d, status: single }))
+    setFilters((f) => ({ ...f, status: single }))
+  }
+
+  function clearAll() {
+    setPage(0)
+    setSort(null)
+    setDraft({ householdCode: '', status: '' })
+    setFilters({ householdCode: '', status: '' })
+    setStatusMulti([])
+    setHeadRange({ from: '', to: '' })
+    setClosedRange({ from: '', to: '' })
+  }
+
+  const statusOptions = STATUSES.map((value) => ({ value, label: t(`enum.HouseholdStatus.${value}`) }))
+
+  const chips = useMemo<FilterChip[]>(() => {
+    const list: FilterChip[] = []
+    if (filters.householdCode.trim()) list.push({ id: 'code', label: `${t('households.householdCode')}: ${filters.householdCode.trim()}`, onRemove: () => updateCode('') })
+    if (headRange.from || headRange.to) list.push({ id: 'headSince', label: `${t('households.headSince')}: ${headRange.from || '…'} – ${headRange.to || '…'}`, onRemove: () => { setPage(0); setHeadRange({ from: '', to: '' }) } })
+    if (statusMulti.length > 0) list.push({ id: 'status', label: `${t('households.status')}: ${statusMulti.map((v) => t(`enum.HouseholdStatus.${v as HouseholdStatus}`)).join(', ')}`, onRemove: () => updateStatusMulti([]) })
+    if (closedRange.from || closedRange.to) list.push({ id: 'closed', label: `${t('households.closedOn')}: ${closedRange.from || '…'} – ${closedRange.to || '…'}`, onRemove: () => { setPage(0); setClosedRange({ from: '', to: '' }) } })
+    if (sort) {
+      const colLabel: Record<string, string> = {
+        householdCode: t('households.householdCode'),
+        validFrom: t('households.headSince'),
+        status: t('households.status'),
+        closedOn: t('households.closedOn'),
+      }
+      list.push({ id: 'sort', label: `${colLabel[sort.key] ?? sort.key} ${sort.dir === 'asc' ? '↑' : '↓'}`, onRemove: () => setSort(null) })
+    }
+    return list
+  }, [filters, headRange, statusMulti, closedRange, sort, t])
 
   return (
     <div>
@@ -62,13 +140,14 @@ export function HouseholdsPage() {
             label={t('households.status')}
             value={draft.status}
             onChange={(status) => setDraft({ ...draft, status })}
-            options={STATUSES.map((value) => ({ value, label: t(`enum.HouseholdStatus.${value}`) }))}
+            options={statusOptions}
             placeholder={t('form.all')}
           />
           <button type="submit" className="bm-btn bm-btn--secondary">
             {t('common.apply')}
           </button>
         </form>
+        <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent query={households} isEmpty={(data) => data.items.length === 0} empty={t('households.empty')}>
           {(data) => (
             <>
@@ -77,11 +156,39 @@ export function HouseholdsPage() {
                   <caption>{t('households.caption', { total: data.totalElements })}</caption>
                   <thead>
                     <tr>
-                      <th scope="col">{t('households.householdCode')}</th>
+                      <ColumnHeader
+                        label={t('households.householdCode')}
+                        columnKey="householdCode"
+                        sortMode="text"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                        filter={{ kind: 'text', value: filters.householdCode, onChange: updateCode }}
+                      />
                       <th scope="col">{t('households.head')}</th>
-                      <th scope="col">{t('households.headSince')}</th>
-                      <th scope="col">{t('households.status')}</th>
-                      <th scope="col">{t('households.closedOn')}</th>
+                      <ColumnHeader
+                        label={t('households.headSince')}
+                        columnKey="validFrom"
+                        sortMode="date"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                        filter={{ kind: 'dateRange', from: headRange.from, to: headRange.to, onChange: (from, to) => { setPage(0); setHeadRange({ from, to }) } }}
+                      />
+                      <ColumnHeader
+                        label={t('households.status')}
+                        columnKey="status"
+                        sortMode="status"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                        filter={{ kind: 'options', options: statusOptions, selected: statusMulti, onChange: updateStatusMulti }}
+                      />
+                      <ColumnHeader
+                        label={t('households.closedOn')}
+                        columnKey="closedOn"
+                        sortMode="date"
+                        sort={sort}
+                        onSort={(next) => { setPage(0); setSort(next) }}
+                        filter={{ kind: 'dateRange', from: closedRange.from, to: closedRange.to, onChange: (from, to) => { setPage(0); setClosedRange({ from, to }) } }}
+                      />
                       <th scope="col" className="bm-actions">
                         {t('common.actions')}
                       </th>

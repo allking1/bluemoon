@@ -54,7 +54,7 @@ export function MyInvoicesPage() {
             {(data) =>
               data && (
                 <>
-                  <InvoiceTable items={data.items} caption={t('invoices.caption', { total: data.totalElements })} linkBase="/my-invoices" />
+                  <InvoiceTable items={data.items} caption={t('invoices.caption', { total: data.totalElements })} linkBase="/my-invoices" allowedStatuses={RESIDENT_STATUSES} />
                   <Pagination data={data} onPage={setPage} />
                 </>
               )

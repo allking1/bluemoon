@@ -1,20 +1,41 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { listUnitOccupancies } from '../../api/residency'
+import { listUnitOccupancies, type Occupancy } from '../../api/residency'
 import { PeriodBadge } from '../../components/Badge'
+import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
 import { HouseholdRef } from '../../components/refs'
+import { periodState } from '../../lib/dates'
 import { formatDateTime, formatPeriod } from '../../lib/format'
-import { usePageSize } from '../../lib/pageSize'
-import { useQuery } from '../../lib/useQuery'
+import { compareDate, matchesOptions, type SortState } from '../../lib/tableSort'
+import { useHybridPagedTable } from '../../lib/useTableData'
+
+const PERIOD_STATES = ['current', 'scheduled', 'ended'] as const
+
+const OCCUPANCY_COMPARATORS = {
+  validFrom: (a: Occupancy, b: Occupancy) => compareDate(a.validFrom, b.validFrom),
+  recordedAt: (a: Occupancy, b: Occupancy) => compareDate(a.recordedAt, b.recordedAt),
+}
 
 /** Lịch sử hộ ở căn (BM-009). Chỉ xem; thay đổi cư trú làm từ trang của hộ. */
 export function UnitResidentsTab({ unitId }: { unitId: number }) {
   const { t } = useTranslation()
-  const pageSize = usePageSize()
   const [page, setPage] = useState(0)
-  const occupancies = useQuery(() => listUnitOccupancies(unitId, { page, size: pageSize }), [unitId, page, pageSize])
+  const [sort, setSort] = useState<SortState>(null)
+  const [statusFilter, setStatusFilter] = useState<string[]>([])
+  const statusOptions = PERIOD_STATES.map((value) => ({ value, label: t(`period.${value}`) }))
+
+  const occupancies = useHybridPagedTable<Occupancy>({
+    fetchPage: (p, size) => listUnitOccupancies(unitId, { page: p, size }),
+    deps: [unitId],
+    page,
+    sort,
+    hasClientFilter: statusFilter.length > 0,
+    clientFilterKey: JSON.stringify(statusFilter),
+    clientFilter: (o) => matchesOptions(periodState(o.validFrom, o.validTo), statusFilter),
+    comparators: OCCUPANCY_COMPARATORS,
+  })
   return (
     <section className="bm-card" aria-labelledby="residents-title">
       <div className="bm-card__header">
@@ -33,9 +54,13 @@ export function UnitResidentsTab({ unitId }: { unitId: number }) {
                 <thead>
                   <tr>
                     <th scope="col">{t('households.householdCode')}</th>
-                    <th scope="col">{t('period.effective')}</th>
-                    <th scope="col">{t('period.status')}</th>
-                    <th scope="col">{t('common.recordedAt')}</th>
+                    <ColumnHeader label={t('period.effective')} columnKey="validFrom" sortMode="date" sort={sort} onSort={(next) => { setPage(0); setSort(next) }} />
+                    <ColumnHeader
+                      label={t('period.status')}
+                      columnKey="status"
+                      filter={{ kind: 'options', options: statusOptions, selected: statusFilter, onChange: (next) => { setPage(0); setStatusFilter(next) } }}
+                    />
+                    <ColumnHeader label={t('common.recordedAt')} columnKey="recordedAt" sortMode="date" sort={sort} onSort={(next) => { setPage(0); setSort(next) }} />
                   </tr>
                 </thead>
                 <tbody>

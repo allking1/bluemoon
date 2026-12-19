@@ -3,20 +3,28 @@ import { useTranslation } from 'react-i18next'
 import type { Unit } from '../../api/property'
 import { leaveOccupancy, listHouseholdOccupancies, moveIn, transferOccupancy, type Household, type Occupancy } from '../../api/residency'
 import { PeriodBadge } from '../../components/Badge'
+import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { FormDialog } from '../../components/Dialog'
 import { DateField } from '../../components/form'
 import { Pagination } from '../../components/Pagination'
 import { UnitPicker } from '../../components/pickers'
 import { QueryContent } from '../../components/QueryStates'
 import { UnitRef } from '../../components/refs'
-import { todayIso } from '../../lib/dates'
+import { periodState, todayIso } from '../../lib/dates'
 import { formatDate, formatDateTime, formatPeriod } from '../../lib/format'
 import { usePageSize } from '../../lib/pageSize'
+import { compareDate, matchesOptions, sortItems, type SortState } from '../../lib/tableSort'
 import { useQuery } from '../../lib/useQuery'
 import { after, first, hasErrors, requiredDate } from '../../lib/validation'
 
 type Props = { household: Household; writable: boolean; onChanged: () => void }
 type Dialog = { kind: 'moveIn' } | { kind: 'transfer'; open: Occupancy } | { kind: 'leave'; occupancy: Occupancy }
+const PERIOD_STATES = ['current', 'scheduled', 'ended'] as const
+
+const RESIDENCE_COMPARATORS = {
+  validFrom: (a: Occupancy, b: Occupancy) => compareDate(a.validFrom, b.validFrom),
+  recordedAt: (a: Occupancy, b: Occupancy) => compareDate(a.recordedAt, b.recordedAt),
+}
 
 /** Căn ở chính của hộ: tối đa một căn mỗi ngày; độc lập với sở hữu (BM-009, L-05). */
 export function ResidenceTab({ household, writable, onChanged }: Props) {
@@ -24,6 +32,9 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
   const pageSize = usePageSize()
   const [page, setPage] = useState(0)
   const [dialog, setDialog] = useState<Dialog | null>(null)
+  const [sort, setSort] = useState<SortState>(null)
+  const [statusFilter, setStatusFilter] = useState<string[]>([])
+  const statusOptions = PERIOD_STATES.map((value) => ({ value, label: t(`period.${value}`) }))
   const occupancies = useQuery(
     () => listHouseholdOccupancies(household.householdId, { page, size: pageSize }),
     [household.householdId, page, pageSize],
@@ -54,16 +65,23 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
         {t('residence.independentOfOwnership')}
       </p>
       <QueryContent query={occupancies} isEmpty={(data) => data.items.length === 0} empty={t('residence.empty')}>
-        {(data) => (
+        {(data) => {
+          const filtered = data.items.filter((o) => matchesOptions(periodState(o.validFrom, o.validTo), statusFilter))
+          const rows = sortItems(filtered, sort, RESIDENCE_COMPARATORS)
+          return (
           <>
             <div className="bm-table-wrap">
               <table className="bm-table" style={{ minWidth: 680 }}>
                 <thead>
                   <tr>
                     <th scope="col">{t('residence.unit')}</th>
-                    <th scope="col">{t('period.effective')}</th>
-                    <th scope="col">{t('period.status')}</th>
-                    <th scope="col">{t('common.recordedAt')}</th>
+                    <ColumnHeader label={t('period.effective')} columnKey="validFrom" sortMode="date" sort={sort} onSort={setSort} />
+                    <ColumnHeader
+                      label={t('period.status')}
+                      columnKey="status"
+                      filter={{ kind: 'options', options: statusOptions, selected: statusFilter, onChange: setStatusFilter }}
+                    />
+                    <ColumnHeader label={t('common.recordedAt')} columnKey="recordedAt" sortMode="date" sort={sort} onSort={setSort} />
                     {writable && (
                       <th scope="col" className="bm-actions">
                         {t('common.actions')}
@@ -72,7 +90,7 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.items.map((occupancy) => (
+                  {rows.map((occupancy) => (
                     <tr key={occupancy.occupancyId}>
                       <th scope="row">
                         <UnitRef id={occupancy.unitId} />
@@ -98,7 +116,8 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
             </div>
             <Pagination data={data} onPage={setPage} />
           </>
-        )}
+          )
+        }}
       </QueryContent>
 
       {dialog?.kind === 'moveIn' && <UnitChangeDialog household={household} onClose={() => setDialog(null)} onDone={onChanged} />}

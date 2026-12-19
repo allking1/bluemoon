@@ -1,12 +1,24 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { getMyHousehold } from '../../api/residency'
+import { getMyHousehold, type MemberRole, type MyHouseholdMember } from '../../api/residency'
 import { Alert } from '../../components/Alert'
 import { PeriodBadge, StatusBadge } from '../../components/Badge'
+import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { PageHeader } from '../../components/PageHeader'
 import { QueryContent } from '../../components/QueryStates'
 import { formatCount, formatDate, formatPeriod } from '../../lib/format'
+import { compareDate, compareText, compareVietnameseName, matchesOptions, matchesText, sortItems, type SortState } from '../../lib/tableSort'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
+
+const ROLES: readonly MemberRole[] = ['HEAD', 'MEMBER']
+
+const MY_MEMBER_COMPARATORS = {
+  fullName: (a: MyHouseholdMember, b: MyHouseholdMember) => compareVietnameseName(a.fullName, b.fullName),
+  role: (a: MyHouseholdMember, b: MyHouseholdMember) => compareText(a.role, b.role),
+  relationshipToHead: (a: MyHouseholdMember, b: MyHouseholdMember) => compareText(a.relationshipToHead, b.relationshipToHead),
+  validFrom: (a: MyHouseholdMember, b: MyHouseholdMember) => compareDate(a.validFrom, b.validFrom),
+}
 
 /**
  * Hộ gia đình hiện tại của cư dân (BM-008b): mọi thành viên đang hiệu lực (HEAD hoặc MEMBER)
@@ -17,6 +29,10 @@ export function MyHouseholdPage() {
   const { t } = useTranslation()
   usePageTitle('nav.myHousehold')
   const query = useQuery(() => getMyHousehold(), [])
+  const [sort, setSort] = useState<SortState>(null)
+  const [nameFilter, setNameFilter] = useState('')
+  const [roleFilter, setRoleFilter] = useState<string[]>([])
+  const roleOptions = ROLES.map((value) => ({ value, label: t(`enum.MemberRole.${value}`) }))
 
   return (
     <div className="bm-stack" style={{ gap: 20 }}>
@@ -113,14 +129,34 @@ export function MyHouseholdPage() {
                     <caption>{t('myHousehold.membersCaption', { total: data.members.length })}</caption>
                     <thead>
                       <tr>
-                        <th scope="col">{t('person.fullName')}</th>
-                        <th scope="col">{t('members.role')}</th>
+                        <ColumnHeader
+                          label={t('person.fullName')}
+                          columnKey="fullName"
+                          sortMode="name"
+                          sort={sort}
+                          onSort={setSort}
+                          filter={{ kind: 'text', value: nameFilter, onChange: setNameFilter }}
+                        />
+                        <ColumnHeader
+                          label={t('members.role')}
+                          columnKey="role"
+                          sortMode="text"
+                          sort={sort}
+                          onSort={setSort}
+                          filter={{ kind: 'options', options: roleOptions, selected: roleFilter, onChange: setRoleFilter }}
+                        />
                         <th scope="col">{t('members.relationship')}</th>
-                        <th scope="col">{t('period.effective')}</th>
+                        <ColumnHeader label={t('period.effective')} columnKey="validFrom" sortMode="date" sort={sort} onSort={setSort} />
                       </tr>
                     </thead>
                     <tbody>
-                      {data.members.map((member) => {
+                      {sortItems(
+                        data.members.filter(
+                          (member) => matchesText(member.fullName, nameFilter) && matchesOptions(member.role, roleFilter),
+                        ),
+                        sort,
+                        MY_MEMBER_COMPARATORS,
+                      ).map((member) => {
                         const isSelf = data.myMembershipId != null && member.membershipId === data.myMembershipId
                         return (
                           <tr key={member.membershipId}>
