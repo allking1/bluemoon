@@ -4,6 +4,7 @@ import type { Person } from '../../api/identity'
 import { closeOwnership, listOwnerships, recordOwnership, transferOwnership, type Ownership, type Unit } from '../../api/property'
 import { Alert } from '../../components/Alert'
 import { PeriodBadge } from '../../components/Badge'
+import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { FormDialog } from '../../components/Dialog'
 import { EffectiveDateControl } from '../../components/EffectiveDateControl'
 import { DateField, SelectField, TextField } from '../../components/form'
@@ -13,18 +14,29 @@ import { PersonName } from '../../components/refs'
 import { periodState, todayIso } from '../../lib/dates'
 import { fromApiDecimal, normalizeDecimal, sumPercentHundredths } from '../../lib/decimal'
 import { formatDate, formatDateTime, formatDecimal, formatPeriod, formatShare } from '../../lib/format'
+import { compareDate, compareNumber, matchesOptions, sortItems, type SortState } from '../../lib/tableSort'
 import { useQuery } from '../../lib/useQuery'
 import { after, blankToNull, first, hasErrors, maxLength, notFuture, percentage, requiredDate } from '../../lib/validation'
 
 type Props = { unit: Unit; canWrite: boolean; onChanged: () => void }
+const PERIOD_STATES = ['current', 'scheduled', 'ended'] as const
+
+const OWNERSHIP_COMPARATORS = {
+  sharePercentage: (a: Ownership, b: Ownership) => compareNumber(a.sharePercentage, b.sharePercentage),
+  validFrom: (a: Ownership, b: Ownership) => compareDate(a.validFrom, b.validFrom),
+  closedAt: (a: Ownership, b: Ownership) => compareDate(a.closedAt, b.closedAt),
+}
 
 /** Sở hữu căn theo khoảng [validFrom, validTo), hỗ trợ đồng sở hữu (property mục 3, L-02, O-06). */
 export function OwnershipTab({ unit, canWrite, onChanged }: Props) {
   const { t } = useTranslation()
   const [viewAt, setViewAt] = useState('')
+  const [sort, setSort] = useState<SortState>(null)
+  const [statusFilter, setStatusFilter] = useState<string[]>([])
   const [dialog, setDialog] = useState<{ kind: 'record' } | { kind: 'transfer' } | { kind: 'close'; ownership: Ownership } | null>(null)
   const ownerships = useQuery(() => listOwnerships(unit.id, viewAt || undefined), [unit.id, viewAt])
   const writable = canWrite && unit.status === 'ACTIVE'
+  const statusOptions = PERIOD_STATES.map((value) => ({ value, label: t(`period.${value}`) }))
   const done = () => {
     ownerships.reload()
     onChanged()
@@ -54,7 +66,10 @@ export function OwnershipTab({ unit, canWrite, onChanged }: Props) {
       )}
       <EffectiveDateControl value={viewAt} onChange={setViewAt} />
       <QueryContent query={ownerships} isEmpty={(list) => list.length === 0} empty={viewAt ? t('ownership.emptyAt', { date: formatDate(viewAt) }) : t('ownership.empty')}>
-        {(list) => (
+        {(list) => {
+          const filtered = list.filter((item) => matchesOptions(periodState(item.validFrom, item.validTo, viewAt || undefined), statusFilter))
+          const rows = sortItems(filtered, sort, OWNERSHIP_COMPARATORS)
+          return (
           <>
             <CurrentShareSummary ownerships={list} onDate={viewAt || todayIso()} />
             <div className="bm-table-wrap">
@@ -63,12 +78,14 @@ export function OwnershipTab({ unit, canWrite, onChanged }: Props) {
                 <thead>
                   <tr>
                     <th scope="col">{t('ownership.owner')}</th>
-                    <th scope="col" className="bm-num">
-                      {t('ownership.share')}
-                    </th>
-                    <th scope="col">{t('period.effective')}</th>
-                    <th scope="col">{t('period.status')}</th>
-                    <th scope="col">{t('ownership.closedAt')}</th>
+                    <ColumnHeader label={t('ownership.share')} columnKey="sharePercentage" align="right" sortMode="number" sort={sort} onSort={setSort} />
+                    <ColumnHeader label={t('period.effective')} columnKey="validFrom" sortMode="date" sort={sort} onSort={setSort} />
+                    <ColumnHeader
+                      label={t('period.status')}
+                      columnKey="status"
+                      filter={{ kind: 'options', options: statusOptions, selected: statusFilter, onChange: setStatusFilter }}
+                    />
+                    <ColumnHeader label={t('ownership.closedAt')} columnKey="closedAt" sortMode="date" sort={sort} onSort={setSort} />
                     {writable && (
                       <th scope="col" className="bm-actions">
                         {t('common.actions')}
@@ -77,7 +94,7 @@ export function OwnershipTab({ unit, canWrite, onChanged }: Props) {
                   </tr>
                 </thead>
                 <tbody>
-                  {list.map((ownership) => (
+                  {rows.map((ownership) => (
                     <tr key={ownership.id}>
                       <th scope="row">
                         <PersonName id={ownership.ownerPersonId} />
@@ -103,7 +120,8 @@ export function OwnershipTab({ unit, canWrite, onChanged }: Props) {
               </table>
             </div>
           </>
-        )}
+          )
+        }}
       </QueryContent>
       {dialog?.kind === 'record' && <RecordOwnershipDialog unit={unit} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === 'transfer' && <TransferOwnershipDialog unit={unit} onClose={() => setDialog(null)} onDone={done} />}

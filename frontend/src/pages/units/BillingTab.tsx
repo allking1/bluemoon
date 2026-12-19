@@ -12,28 +12,44 @@ import {
 } from '../../api/property'
 import { Alert } from '../../components/Alert'
 import { PeriodBadge } from '../../components/Badge'
+import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { FormDialog } from '../../components/Dialog'
 import { EffectiveDateControl } from '../../components/EffectiveDateControl'
 import { DateField, SelectField, TextField } from '../../components/form'
 import { PersonPicker } from '../../components/pickers'
 import { QueryContent } from '../../components/QueryStates'
 import { PersonName } from '../../components/refs'
-import { todayIso } from '../../lib/dates'
+import { periodState, todayIso } from '../../lib/dates'
 import { formatDate, formatPeriod, formatShare } from '../../lib/format'
 import { personLookup } from '../../lib/lookups'
+import { compareDate, compareText, matchesOptions, matchesText, sortItems, type SortState } from '../../lib/tableSort'
 import { useQuery } from '../../lib/useQuery'
 import { after, blankToNull, first, hasErrors, maxLength, notFuture, required, requiredDate } from '../../lib/validation'
 import { ClosePeriodDialog } from './OwnershipTab'
 
 type Props = { unit: Unit; canWrite: boolean; onChanged: () => void }
+const PERIOD_STATES = ['current', 'scheduled', 'ended'] as const
+const RESPONSIBILITY_TYPES: readonly ResponsibilityType[] = ['OWNER', 'BUILDING_TENANT']
+
+const BILLING_COMPARATORS = {
+  responsibilityType: (a: BillingResponsibility, b: BillingResponsibility) => compareText(a.responsibilityType, b.responsibilityType),
+  validFrom: (a: BillingResponsibility, b: BillingResponsibility) => compareDate(a.validFrom, b.validFrom),
+  evidenceRef: (a: BillingResponsibility, b: BillingResponsibility) => compareText(a.evidenceRef, b.evidenceRef),
+}
 
 /** Người chịu phí: tối đa một người mỗi ngày, OWNER gắn kỳ sở hữu, BUILDING_TENANT cần chứng từ (L-03). */
 export function BillingTab({ unit, canWrite, onChanged }: Props) {
   const { t } = useTranslation()
   const [viewAt, setViewAt] = useState('')
+  const [sort, setSort] = useState<SortState>(null)
+  const [typeFilter, setTypeFilter] = useState<string[]>([])
+  const [statusFilter, setStatusFilter] = useState<string[]>([])
+  const [evidenceFilter, setEvidenceFilter] = useState('')
   const [dialog, setDialog] = useState<{ kind: 'assign' } | { kind: 'close'; item: BillingResponsibility } | null>(null)
   const responsibilities = useQuery(() => listBillingResponsibilities(unit.id, viewAt || undefined), [unit.id, viewAt])
   const writable = canWrite && unit.status === 'ACTIVE'
+  const typeOptions = RESPONSIBILITY_TYPES.map((value) => ({ value, label: t(`enum.ResponsibilityType.${value}`) }))
+  const statusOptions = PERIOD_STATES.map((value) => ({ value, label: t(`period.${value}`) }))
   const done = () => {
     responsibilities.reload()
     onChanged()
@@ -57,17 +73,43 @@ export function BillingTab({ unit, canWrite, onChanged }: Props) {
         isEmpty={(list) => list.length === 0}
         empty={viewAt ? t('billing.emptyAt', { date: formatDate(viewAt) }) : t('billing.empty')}
       >
-        {(list) => (
+        {(list) => {
+          const filtered = list.filter(
+            (item) =>
+              matchesOptions(item.responsibilityType, typeFilter) &&
+              matchesOptions(periodState(item.validFrom, item.validTo, viewAt || undefined), statusFilter) &&
+              matchesText(item.evidenceRef, evidenceFilter),
+          )
+          const rows = sortItems(filtered, sort, BILLING_COMPARATORS)
+          return (
           <div className="bm-table-wrap">
             <table className="bm-table" style={{ minWidth: 820 }}>
               <caption>{viewAt ? t('billing.captionAt', { date: formatDate(viewAt) }) : t('billing.captionAll')}</caption>
               <thead>
                 <tr>
                   <th scope="col">{t('billing.person')}</th>
-                  <th scope="col">{t('billing.type')}</th>
-                  <th scope="col">{t('period.effective')}</th>
-                  <th scope="col">{t('period.status')}</th>
-                  <th scope="col">{t('billing.evidenceRef')}</th>
+                  <ColumnHeader
+                    label={t('billing.type')}
+                    columnKey="responsibilityType"
+                    sortMode="text"
+                    sort={sort}
+                    onSort={setSort}
+                    filter={{ kind: 'options', options: typeOptions, selected: typeFilter, onChange: setTypeFilter }}
+                  />
+                  <ColumnHeader label={t('period.effective')} columnKey="validFrom" sortMode="date" sort={sort} onSort={setSort} />
+                  <ColumnHeader
+                    label={t('period.status')}
+                    columnKey="status"
+                    filter={{ kind: 'options', options: statusOptions, selected: statusFilter, onChange: setStatusFilter }}
+                  />
+                  <ColumnHeader
+                    label={t('billing.evidenceRef')}
+                    columnKey="evidenceRef"
+                    sortMode="text"
+                    sort={sort}
+                    onSort={setSort}
+                    filter={{ kind: 'text', value: evidenceFilter, onChange: setEvidenceFilter }}
+                  />
                   {writable && (
                     <th scope="col" className="bm-actions">
                       {t('common.actions')}
@@ -76,7 +118,7 @@ export function BillingTab({ unit, canWrite, onChanged }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {list.map((item) => (
+                {rows.map((item) => (
                   <tr key={item.id}>
                     <th scope="row">
                       <PersonName id={item.responsiblePersonId} />
@@ -101,7 +143,8 @@ export function BillingTab({ unit, canWrite, onChanged }: Props) {
               </tbody>
             </table>
           </div>
-        )}
+          )
+        }}
       </QueryContent>
       {dialog?.kind === 'assign' && <AssignBillingDialog unit={unit} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.kind === 'close' && (
