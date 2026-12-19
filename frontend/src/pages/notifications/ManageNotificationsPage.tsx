@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { RoleCode } from '../../api/auth'
 import {
   deleteNotification,
   NOTIFICATION_CATEGORIES,
@@ -25,10 +24,9 @@ import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
 import { NotificationFormDialog } from './NotificationFormDialog'
 import { PriorityBadge } from './PriorityBadge'
+import { TargetSummary } from './targets'
 
 const STATUSES: readonly NotificationStatus[] = ['DRAFT', 'PUBLISHED']
-const ROLE_CODES: readonly string[] = ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'USER']
-const isRoleCode = (value: string): value is RoleCode => ROLE_CODES.includes(value)
 type Filters = { status: NotificationStatus | ''; category: NotificationCategory | ''; targetType: NotificationTargetType | '' }
 type DialogState = { kind: 'create' } | { kind: 'view'; item: ManagedNotification } | { kind: 'edit'; item: ManagedNotification } | { kind: 'publish'; item: ManagedNotification } | { kind: 'delete'; item: ManagedNotification }
 
@@ -117,7 +115,7 @@ export function ManageNotificationsPage() {
                           <div className="bm-hint">{t(`enum.NotificationCategory.${item.category}`)}</div>
                         </th>
                         <td>
-                          <TargetSummary item={item} />
+                          <TargetSummary item={item} compact />
                         </td>
                         <td>
                           <StatusBadge status={item.status} label={t(`enum.NotificationStatus.${item.status}`)} />
@@ -186,20 +184,6 @@ export function ManageNotificationsPage() {
   )
 }
 
-function TargetSummary({ item }: { item: ManagedNotification }) {
-  const { t } = useTranslation()
-  const values =
-    item.targetType === 'BY_ROLE'
-      ? item.targetValues.map((role) => (isRoleCode(role) ? t(`enum.RoleCode.${role}`) : role)).join(', ')
-      : item.targetValues.join(', ')
-  return (
-    <span>
-      {t(`enum.NotificationTargetType.${item.targetType}`)}
-      {values && <div className="bm-hint">{values}</div>}
-    </span>
-  )
-}
-
 function ViewDialog({
   item,
   onClose,
@@ -228,7 +212,6 @@ function ViewDialog({
             <dt>{t('notifications.targetType')}</dt>
             <dd>
               <TargetSummary item={item} />
-              {item.unitAudience && <div className="bm-hint">{t(`enum.UnitAudience.${item.unitAudience}`)}</div>}
             </dd>
           </div>
           <div>

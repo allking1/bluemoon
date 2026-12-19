@@ -26,3 +26,11 @@ export function useCanWritePersons(): boolean {
 export function useIsAccountant(): boolean {
   return useRoles().includes('ACCOUNTANT')
 }
+
+/**
+ * Xem căn hộ và hộ (GET /units, /households) chỉ dành cho MANAGER và ACCOUNTANT (docs/api/property.md,
+ * residency.md). ADMIN không mặc nhiên có quyền nghiệp vụ, nên không dùng được ô chọn căn/hộ.
+ */
+export function useCanReadPropertyAndResidency(): boolean {
+  return useRoles().some((role) => role === 'MANAGER' || role === 'ACCOUNTANT')
+}
