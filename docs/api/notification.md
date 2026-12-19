@@ -160,3 +160,7 @@ Xóa cứng thông báo còn ở trạng thái `DRAFT` (`204 No Content`). Trả
   - `int publishSystemNotification(SystemNotificationCommand command)`
 - DTO & enum thuộc `com.project.bluemoon.notification.api`: `SystemNotificationCommand`, `NotificationApiCategory`, `NotificationApiPriority`.
 - Bỏ qua an toàn các tài khoản không `ACTIVE` và chặn gửi trùng theo `dedupKey` (`uq_notif_recipient_dedup`).
+
+### Sự kiện thẻ gửi xe (BM-024)
+
+Sau commit, gửi thông báo hệ thống khi có đơn mới cho MANAGER đang ACTIVE và khi có quyết định APPROVED, REJECTED hoặc REVOKED cho tài khoản đứng đơn nếu còn ACTIVE. Dùng `referenceType = PARKING_CARD` và khóa chống trùng `PARKING_CARD_REQUESTED:<id>` hoặc `PARKING_CARD_<decision>:<id>`.

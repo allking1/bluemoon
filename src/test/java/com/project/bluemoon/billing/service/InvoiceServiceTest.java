@@ -78,7 +78,7 @@ class InvoiceServiceTest {
             billingPersonLookup,
             billingActorAccess,
             clock,
-            eventPublisher);
+            eventPublisher, mock(com.project.bluemoon.residency.api.ParkingCardLookup.class));
 
     @Test
     void createDraftRoundsHalfUpUsesDayOneSnapshotAndForbidsRateFallback() {

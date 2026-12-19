@@ -7,6 +7,9 @@ import type { DecimalString, UnitType } from './property'
 export type CalculationMethod = 'AREA_RATE' | 'QUANTITY_RATE' | 'FIXED' | 'EXTERNAL_AMOUNT'
 export const CALCULATION_METHODS: readonly CalculationMethod[] = ['AREA_RATE', 'QUANTITY_RATE', 'FIXED', 'EXTERNAL_AMOUNT']
 
+export const QUANTITY_SOURCES = ['MANUAL', 'HOUSEHOLD_MOTORBIKE', 'HOUSEHOLD_CAR'] as const
+export type QuantitySource = typeof QUANTITY_SOURCES[number]
+
 export type InvoiceStatus = 'DRAFT' | 'ISSUED' | 'CANCELLED'
 export const INVOICE_STATUSES: readonly InvoiceStatus[] = ['DRAFT', 'ISSUED', 'CANCELLED']
 export type InvoicePaymentStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID'
@@ -16,6 +19,7 @@ export type FeeType = {
   feeCode: string
   feeName: string
   calculationMethod: CalculationMethod
+  quantitySource?: QuantitySource
   unitOfMeasure: string
   mandatory: boolean
   active: boolean
@@ -23,7 +27,7 @@ export type FeeType = {
   version: number
 }
 
-export type FeeTypeInput = Pick<FeeType, 'feeName' | 'calculationMethod' | 'unitOfMeasure' | 'mandatory' | 'active'>
+export type FeeTypeInput = Pick<FeeType, 'feeName' | 'calculationMethod' | 'unitOfMeasure' | 'mandatory' | 'active' | 'quantitySource'>
 
 export type FeeRate = {
   id: number

@@ -1,4 +1,4 @@
--- Migration: V14__create_payment_request.sql
+-- Migration: V16__create_payment_request.sql
 -- Module: collection (resident self-payment requests with VietQR & accountant approval)
 -- Nội dung: tạo bảng payment_request và payment_request_item
 -- Phụ thuộc: V1 (person, user_account), V6 (household), V10 (contribution_campaign), V12 (invoice, invoice_line), V13 (payment)

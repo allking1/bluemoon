@@ -31,6 +31,10 @@ public class FeeTypeEntity {
     @Column(name = "calculation_method", nullable = false, length = 24)
     private CalculationMethod calculationMethod;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "quantity_source", nullable = false, length = 32)
+    private QuantitySource quantitySource = QuantitySource.MANUAL;
+
     @Column(name = "unit_of_measure", nullable = false, length = 24)
     private String unitOfMeasure;
 
@@ -84,6 +88,12 @@ public class FeeTypeEntity {
         this.unitOfMeasure = unitOfMeasure;
         this.mandatory = mandatory;
         this.active = active;
+    }
+
+    public QuantitySource getQuantitySource() { return quantitySource; }
+
+    public void changeQuantitySource(QuantitySource quantitySource) {
+        this.quantitySource = quantitySource;
     }
 
     public Long getId() { return id; }

@@ -1,0 +1,209 @@
+package com.project.bluemoon.residency.api;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.project.bluemoon.property.api.UnitType;
+import com.project.bluemoon.residency.repository.HouseholdChangeRepository;
+import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
+import com.project.bluemoon.residency.repository.HouseholdOccupancyChangeRepository;
+import com.project.bluemoon.residency.repository.HouseholdOccupancyRepository;
+import com.project.bluemoon.residency.repository.HouseholdRepository;
+import com.project.bluemoon.residency.repository.ResidencyLockRepository;
+import com.project.bluemoon.residency.support.ResidencyTestFixtures;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class ParkingCardMySqlIntegrationTest {
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper mapper;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired PasswordEncoder passwordEncoder;
+    @Autowired TransactionTemplate transactions;
+    @Autowired Clock clock;
+    @Autowired HouseholdRepository households;
+    @Autowired HouseholdMembershipRepository memberships;
+    @Autowired HouseholdChangeRepository changes;
+    @Autowired HouseholdOccupancyRepository occupancies;
+    @Autowired HouseholdOccupancyChangeRepository occupancyChanges;
+    @Autowired ResidencyLockRepository locks;
+    @Autowired ParkingCardLookup lookup;
+
+    private ResidencyTestFixtures fixtures;
+    private String manager;
+    private String suffix;
+
+    @BeforeEach
+    void setup() throws Exception {
+        fixtures = new ResidencyTestFixtures(mvc, mapper, jdbc, passwordEncoder, transactions, clock,
+                households, memberships, changes, occupancies, occupancyChanges, locks);
+        manager = fixtures.createActiveAccount("MANAGER", "parking").token();
+        suffix = fixtures.suffix().substring(0, 8);
+    }
+
+    @AfterEach
+    void cleanup() {
+        fixtures.cleanup();
+    }
+
+    @Test
+    void residentLifecycleAuthorizationDuplicatesClosureAndNotifications() throws Exception {
+        var user = fixtures.createActiveAccount("USER", "parking");
+        var stranger = fixtures.createActiveAccount("USER", "parking-stranger");
+        LocalDate start = fixtures.today().minusDays(14);
+        String path = "/api/v1/parking-cards";
+        var input = Map.of("vehicleType", "MOTORBIKE", "licensePlate", "  pc-" + suffix + " ");
+        mvc.perform(post(path + "/requests").contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(input))).andExpect(status().isUnauthorized());
+        send(path + "/requests", manager, input, 403);
+        send(path + "/requests", user.token(), input, 404);
+        long household = createHousehold(user.personId(), "A", start);
+        send(path + "/requests", user.token(), input, 409);
+        long unit = newUnit("A");
+        moveIn(household, unit, start);
+        long id = send(path + "/requests", user.token(), input, 201).path("cardId").asLong();
+        send(path + "/requests", user.token(), input, 409);
+        assertEquals("HOUSEHOLD_HAS_OPEN_PARKING_CARDS",
+                send("/api/v1/households/" + household + "/close", manager,
+                        Map.of("closedOn", fixtures.today()), 409).path("errorCode").asText());
+        mvc.perform(get(path + "/" + id).header("Authorization", "Bearer " + stranger.token()))
+                .andExpect(status().isNotFound());
+        send(path + "/" + id + "/cancel", stranger.token(), Map.of(), 404);
+        assertEquals(Set.of("Có yêu cầu thẻ gửi xe mới"), parkingNotifications(manager, id));
+        assertEquals("CANCELLED", send(path + "/" + id + "/cancel", user.token(), Map.of(), 200).path("status").asText());
+
+        long rejected = send(path + "/requests", user.token(), input, 201).path("cardId").asLong();
+        send(path + "/" + rejected + "/reject", manager, Map.of("reason", " "), 400);
+        send(path + "/" + rejected + "/reject", manager, Map.of("reason", "Missing document"), 200);
+        assertEquals(Set.of("Đã từ chối yêu cầu thẻ gửi xe"), parkingNotifications(user.token(), rejected));
+
+        long approved = send(path + "/requests", user.token(), input, 201).path("cardId").asLong();
+        send(path + "/" + approved + "/approve", user.token(), Map.of("cardNumber", "C-" + suffix), 403);
+        send(path + "/" + approved + "/approve", manager, Map.of("cardNumber", "C-" + suffix), 200);
+        send(path + "/requests", user.token(), input, 409);
+        assertEquals("HOUSEHOLD_HAS_OPEN_PARKING_CARDS",
+                send("/api/v1/households/" + household + "/close", manager,
+                        Map.of("closedOn", fixtures.today()), 409).path("errorCode").asText());
+        assertEquals("PARKING_CARD_NUMBER_EXISTS",
+                send("/api/v1/households/" + household + "/parking-cards", manager,
+                        Map.of("vehicleType", "CAR", "licensePlate", "C2-" + suffix, "cardNumber", "C-" + suffix),
+                        409).path("errorCode").asText());
+        assertEquals(Set.of("Đã duyệt thẻ gửi xe"), parkingNotifications(user.token(), approved));
+        send(path + "/" + approved + "/revoke", manager, Map.of("reason", "Replaced"), 200);
+        assertEquals(Set.of("Đã duyệt thẻ gửi xe", "Đã vô hiệu hóa thẻ gửi xe"),
+                parkingNotifications(user.token(), approved));
+        send(path + "/" + approved + "/approve", manager, Map.of("cardNumber", "C-" + suffix), 409);
+        mvc.perform(get(path + "/my").header("Authorization", "Bearer " + user.token()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void approvalAndCounterIssueCheckTheStartDateAndNormalizeCardNumbers() throws Exception {
+        var resident = fixtures.createActiveAccount("USER", "parking-residence");
+        LocalDate today = fixtures.today();
+        LocalDate moveInDate = today.minusDays(7);
+        long household = createHousehold(resident.personId(), "D", moveInDate.minusDays(1));
+        long occupancy = moveIn(household, newUnit("D"), moveInDate);
+        String issuePath = "/api/v1/households/" + household + "/parking-cards";
+        String cardNumber = "d-" + "a".repeat(38);
+        var issueInput = Map.of("vehicleType", "CAR", "licensePlate", "D-" + suffix,
+                "cardNumber", "  " + cardNumber + "  ", "validFrom", moveInDate.minusDays(1));
+        assertEquals("PARKING_CARD_RESIDENCE_REQUIRED",
+                send(issuePath, manager, issueInput, 409).path("errorCode").asText());
+
+        long pending = send("/api/v1/parking-cards/requests", resident.token(),
+                Map.of("vehicleType", "MOTORBIKE", "licensePlate", "R-" + suffix), 201).path("cardId").asLong();
+        send("/api/v1/households/" + household + "/occupancies/" + occupancy + "/leave", manager,
+                Map.of("validTo", today), 200);
+        String approval = "/api/v1/parking-cards/" + pending + "/approve";
+        assertEquals("PARKING_CARD_RESIDENCE_REQUIRED", send(approval, manager,
+                Map.of("cardNumber", "unused", "validFrom", today), 409).path("errorCode").asText());
+        assertEquals("R-" + "B".repeat(38), send(approval, manager,
+                Map.of("cardNumber", "  r-" + "b".repeat(38) + "  ", "validFrom", moveInDate),
+                200).path("cardNumber").asText());
+        assertEquals("D-" + "A".repeat(38), send(issuePath, manager,
+                Map.of("vehicleType", "CAR", "licensePlate", "D-" + suffix,
+                        "cardNumber", "  " + cardNumber + "  ", "validFrom", moveInDate),
+                201).path("cardNumber").asText());
+    }
+
+    @Test
+    void dayOneCountsUseRevokedCardAndHistoricalUnitAfterTransfer() throws Exception {
+        var user = fixtures.createActiveAccount("USER", "parking-historical");
+        LocalDate monthStart = fixtures.today().minusMonths(2).withDayOfMonth(1);
+        assertEquals(Map.of(), lookup.countEffectiveCardsByUnitOn(null, monthStart));
+        long household = createHousehold(user.personId(), "B", monthStart.minusDays(1));
+        long first = newUnit("B");
+        long next = newUnit("C");
+        moveIn(household, first, monthStart.minusDays(1));
+        long cardId = send("/api/v1/households/" + household + "/parking-cards", manager,
+                Map.of("vehicleType", "MOTORBIKE", "licensePlate", "H-" + suffix,
+                        "cardNumber", "H-" + suffix, "validFrom", monthStart.minusDays(1)), 201).path("cardId").asLong();
+        send("/api/v1/households/" + household + "/occupancies/transfer", manager,
+                Map.of("unitId", next, "transferDate", monthStart.plusDays(5)), 200);
+        send("/api/v1/parking-cards/" + cardId + "/revoke", manager,
+                Map.of("validTo", monthStart.plusDays(14), "reason", "Replaced"), 200);
+        assertEquals(Map.of(first, new UnitVehicleCounts(1, 0)), lookup.countEffectiveCardsByUnitOn(List.of(first, next), monthStart));
+        assertEquals(Map.of(next, new UnitVehicleCounts(1, 0)),
+                lookup.countEffectiveCardsByUnitOn(List.of(first, next), monthStart.plusDays(5)));
+        assertEquals(Map.of(), lookup.countEffectiveCardsByUnitOn(List.of(first, next), monthStart.plusMonths(1)));
+    }
+
+    private long createHousehold(long personId, String key, LocalDate from) throws Exception {
+        long id = send("/api/v1/households", manager,
+                Map.of("headPersonId", personId, "householdCode", "PK-" + key + "-" + suffix, "validFrom", from),
+                201).path("householdId").asLong();
+        fixtures.trackHousehold(id);
+        return id;
+    }
+
+    private long newUnit(String key) throws Exception {
+        return fixtures.createUnit(manager, "PK-" + key + "-" + suffix, UnitType.APARTMENT, true);
+    }
+
+    private long moveIn(long household, long unit, LocalDate from) throws Exception {
+        return send("/api/v1/households/" + household + "/occupancies", manager,
+                Map.of("unitId", unit, "validFrom", from), 201).path("occupancyId").asLong();
+    }
+
+    private Set<String> parkingNotifications(String token, long id) throws Exception {
+        var result = mvc.perform(get("/api/v1/notifications/my").param("size", "100")
+                        .header("Authorization", "Bearer " + token)).andExpect(status().isOk()).andReturn();
+        Set<String> references = new HashSet<>();
+        for (JsonNode item : mapper.readTree(result.getResponse().getContentAsString()).path("items")) {
+            if (item.path("referenceId").asLong() == id
+                    && "PARKING_CARD".equals(item.path("referenceType").asText())) {
+                references.add(item.path("title").asText());
+            }
+        }
+        return references;
+    }
+
+    private JsonNode send(String path, String token, Map<String, ?> input, int expected) throws Exception {
+        var result = mvc.perform(post(path).header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(input))).andReturn();
+        assertEquals(expected, result.getResponse().getStatus(), result.getResponse().getContentAsString());
+        return mapper.readTree(result.getResponse().getContentAsString());
+    }
+}

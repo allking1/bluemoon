@@ -23,3 +23,5 @@ export const ReportsPage = lazy(() => import('../pages/reports/ReportsPage').the
 export const UnitDetailPage = lazy(() => import('../pages/units/UnitDetailPage').then((module) => ({ default: module.UnitDetailPage })))
 export const UnitsPage = lazy(() => import('../pages/units/UnitsPage').then((module) => ({ default: module.UnitsPage })))
 export const VerificationsPage = lazy(() => import('../pages/verifications/VerificationsPage').then((module) => ({ default: module.VerificationsPage })))
+
+export const ParkingCardsPage = lazy(() => import('../pages/parking/ParkingCardsPage').then((module) => ({ default: module.ParkingCardsPage })))

@@ -2,6 +2,7 @@ package com.project.bluemoon.residency.repository;
 
 import com.project.bluemoon.residency.entity.Household;
 import com.project.bluemoon.residency.entity.HouseholdStatus;
+import com.project.bluemoon.residency.entity.ParkingCardStatus;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
@@ -46,4 +47,10 @@ public interface HouseholdRepository extends JpaRepository<Household, Long> {
     List<Long> findIdsByIdInAndStatus(
             @Param("householdIds") Collection<Long> householdIds,
             @Param("status") HouseholdStatus status);
+    @Query("""
+            select (count(p) > 0) from ParkingCard p
+            where p.householdId = :householdId and p.status in :statuses
+            """)
+    boolean hasOpenParkingCards(@Param("householdId") long householdId,
+                                @Param("statuses") Collection<ParkingCardStatus> statuses);
 }

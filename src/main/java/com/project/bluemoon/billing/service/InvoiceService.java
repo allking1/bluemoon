@@ -19,6 +19,9 @@ import com.project.bluemoon.billing.dto.response.SkippedUnitGeneration;
 import com.project.bluemoon.billing.entity.CalculationMethod;
 import com.project.bluemoon.billing.entity.FeeRateEntity;
 import com.project.bluemoon.billing.entity.FeeTypeEntity;
+import com.project.bluemoon.billing.entity.QuantitySource;
+import com.project.bluemoon.residency.api.ParkingCardLookup;
+import com.project.bluemoon.residency.api.UnitVehicleCounts;
 import com.project.bluemoon.billing.entity.InvoiceEntity;
 import com.project.bluemoon.billing.entity.InvoiceLineEntity;
 import com.project.bluemoon.billing.entity.InvoiceStatus;
@@ -74,6 +77,7 @@ import org.springframework.context.ApplicationEventPublisher;
 @Service
 public class InvoiceService {
     private static final Logger log = LoggerFactory.getLogger(InvoiceService.class);
+    private static final UnitVehicleCounts NO_VEHICLES = new UnitVehicleCounts(0, 0);
     private static final DateTimeFormatter MONTH_NUMBER_FORMAT = DateTimeFormatter.ofPattern("yyyyMM");
 
     private final InvoiceRepository invoices;
@@ -85,6 +89,7 @@ public class InvoiceService {
     private final BillingActorAccess billingActorAccess;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+    private final ParkingCardLookup parkingCards;
 
 
     public InvoiceService(
@@ -96,7 +101,7 @@ public class InvoiceService {
             BillingPersonLookup billingPersonLookup,
             BillingActorAccess billingActorAccess,
             Clock clock, 
-            ApplicationEventPublisher eventPublisher) {
+            ApplicationEventPublisher eventPublisher, ParkingCardLookup parkingCards) {
         this.invoices = invoices;
         this.invoiceLines = invoiceLines;
         this.feeTypes = feeTypes;
@@ -106,6 +111,7 @@ public class InvoiceService {
         this.billingActorAccess = billingActorAccess;
         this.clock = clock;
         this.eventPublisher = eventPublisher;
+        this.parkingCards = parkingCards;
     }
 
     @Transactional
@@ -181,12 +187,14 @@ public class InvoiceService {
         List<FeeTypeEntity> mandatoryActiveTypes =
                 feeTypes.findAllByMandatoryTrueAndActiveTrueOrderByIdAsc().stream()
                         .filter(ft -> ft.getCalculationMethod() == CalculationMethod.AREA_RATE
-                                || ft.getCalculationMethod() == CalculationMethod.FIXED)
+                                || ft.getCalculationMethod() == CalculationMethod.FIXED
+                                || (ft.getCalculationMethod() == CalculationMethod.QUANTITY_RATE
+                                    && ft.getQuantitySource() != QuantitySource.MANUAL))
                         .toList();
         if (mandatoryActiveTypes.isEmpty()) {
             throw new BusinessException(
                     BillingErrors.INVOICE_EMPTY_LINES,
-                    "No mandatory active AREA_RATE or FIXED fee types configured");
+                    "No mandatory active fee types support automatic invoicing");
         }
 
         List<Long> feeTypeIds = mandatoryActiveTypes.stream().map(FeeTypeEntity::getId).toList();
@@ -214,6 +222,10 @@ public class InvoiceService {
                 .filter(id -> !unitsWithActiveInvoice.contains(id)
                         && !unitsWithCancelledInvoice.contains(id))
                 .toList();
+
+        Map<Long, UnitVehicleCounts> vehicleCounts = mandatoryActiveTypes.stream()
+                .anyMatch(type -> type.getQuantitySource() != QuantitySource.MANUAL)
+                ? parkingCards.countEffectiveCardsByUnitOn(candidateUnitIds, monthStart) : Map.of();
 
         Map<Long, BillingRecipient> preloadedRecipients =
                 propertyBillingLookup.findBillingRecipientsForMonth(candidateUnitIds, billingMonth);
@@ -269,16 +281,27 @@ public class InvoiceService {
             BillingRecipient recipient = lockedRecipientOpt.get();
 
             // Kiểm tra đủ đơn giá cho TẤT CẢ loại phí bắt buộc (L-09: thiếu đơn giá thì không lập)
-            List<FeeRateEntity> matchedRates = new ArrayList<>(mandatoryActiveTypes.size());
+            List<InvoiceLineEntity> matchedLines = new ArrayList<>(mandatoryActiveTypes.size());
+            UnitVehicleCounts counts = vehicleCounts.getOrDefault(unit.id(), NO_VEHICLES);
             String missingRateFeeCode = null;
             for (FeeTypeEntity ft : mandatoryActiveTypes) {
+                BigDecimal quantity = switch (ft.getQuantitySource()) {
+                    case HOUSEHOLD_MOTORBIKE -> BigDecimal.valueOf(counts.motorbikeCount());
+                    case HOUSEHOLD_CAR -> BigDecimal.valueOf(counts.carCount());
+                    case MANUAL -> ft.getCalculationMethod() == CalculationMethod.AREA_RATE
+                            ? recipient.billableAreaM2() : BigDecimal.ONE;
+                };
+                if (ft.getQuantitySource() != QuantitySource.MANUAL && quantity.signum() == 0) {
+                    continue;
+                }
                 FeeRateEntity rate = effectiveRatesByTypeAndUnitType.get(
                         new FeeRateKey(ft.getId(), recipient.unitType()));
                 if (rate == null) {
                     missingRateFeeCode = ft.getFeeCode();
                     break;
                 }
-                matchedRates.add(rate);
+                matchedLines.add(new InvoiceLineEntity(matchedLines.size() + 1, ft.getId(), rate.getId(),
+                        ft.getFeeName(), ft.getCalculationMethod(), ft.getUnitOfMeasure(), quantity, rate.getUnitPrice()));
             }
             if (missingRateFeeCode != null) {
                 skipped.add(new SkippedUnitGeneration(
@@ -287,6 +310,15 @@ public class InvoiceService {
                         "SKIPPED_MISSING_FEE_RATE",
                         "Missing fee rate for feeCode " + missingRateFeeCode
                                 + " and unitType " + recipient.unitType()));
+                continue;
+            }
+
+            if (matchedLines.isEmpty()) {
+                skipped.add(new SkippedUnitGeneration(
+                        unit.id(),
+                        recipient.unitCode(),
+                        "SKIPPED_NO_APPLICABLE_FEE_LINES",
+                        "No mandatory fee applies to this unit for the billing month"));
                 continue;
             }
 
@@ -312,22 +344,7 @@ public class InvoiceService {
                     actorId,
                     now);
 
-            for (int i = 0; i < mandatoryActiveTypes.size(); i++) {
-                FeeTypeEntity ft = mandatoryActiveTypes.get(i);
-                FeeRateEntity rate = matchedRates.get(i);
-                BigDecimal quantity = ft.getCalculationMethod() == CalculationMethod.AREA_RATE
-                        ? recipient.billableAreaM2()
-                        : BigDecimal.ONE;
-                invoice.addLine(new InvoiceLineEntity(
-                        i + 1,
-                        ft.getId(),
-                        rate.getId(),
-                        ft.getFeeName(),
-                        ft.getCalculationMethod(),
-                        ft.getUnitOfMeasure(),
-                        quantity,
-                        rate.getUnitPrice()));
-            }
+            matchedLines.forEach(invoice::addLine);
 
             if (request.issueImmediately()) {
                 invoice.issue(actorId, now);
