@@ -18,6 +18,7 @@ import com.project.bluemoon.shared.time.TimeConstants;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -213,6 +214,10 @@ public class ContributionCampaignService {
         if (requestCreatedAt == null || receivedAt == null) {
             throw new BusinessException(
                     ContributionErrors.INVALID_RECEIVED_DATE, "QR creation and receipt times are required");
+        }
+        if (receivedAt.isBefore(requestCreatedAt.truncatedTo(ChronoUnit.MINUTES))) {
+            throw new BusinessException(ContributionErrors.INVALID_RECEIVED_DATE,
+                    "Received time cannot precede the payment request creation time");
         }
         ContributionCampaign campaign = campaigns.findByIdForShare(campaignId)
                 .orElseThrow(() -> notFound(campaignId));
