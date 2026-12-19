@@ -51,6 +51,48 @@ class ChatbotRateLimiterTest {
         assertEquals(ChatbotErrors.CHAT_RATE_LIMIT_EXCEEDED, ex.getCode());
     }
 
+    @Test
+    void evictsInactiveAccountKeysAfterWindowElapses() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-30T10:00:00Z"));
+        ChatbotProperties properties = new ChatbotProperties();
+        properties.setRateLimitPerMinute(6);
+        properties.setGlobalRateLimitPerMinute(15);
+
+        ChatbotRateLimiter limiter = new ChatbotRateLimiter(clock, properties);
+
+        assertDoesNotThrow(() -> limiter.checkAndRecord(1L));
+        clock.advanceSeconds(30);
+        assertDoesNotThrow(() -> limiter.checkAndRecord(2L));
+        assertEquals(2, limiter.trackedAccountCount());
+
+        // At t=61s, window elapsed since first recorded call (t=0): account 1L is expired and evicted
+        clock.advanceSeconds(31);
+        assertDoesNotThrow(() -> limiter.checkAndRecord(3L));
+        assertEquals(2, limiter.trackedAccountCount());
+
+        // At t=122s, accounts 2L and 3L are both expired and evicted; only 4L remains
+        clock.advanceSeconds(61);
+        assertDoesNotThrow(() -> limiter.checkAndRecord(4L));
+        assertEquals(1, limiter.trackedAccountCount());
+    }
+
+    @Test
+    void doesNotTrackNewAccountWhenGlobalLimitRejectsRequest() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-30T10:00:00Z"));
+        ChatbotProperties properties = new ChatbotProperties();
+        properties.setRateLimitPerMinute(6);
+        properties.setGlobalRateLimitPerMinute(2);
+
+        ChatbotRateLimiter limiter = new ChatbotRateLimiter(clock, properties);
+
+        assertDoesNotThrow(() -> limiter.checkAndRecord(1L));
+        assertDoesNotThrow(() -> limiter.checkAndRecord(2L));
+
+        ConflictException ex = assertThrows(ConflictException.class, () -> limiter.checkAndRecord(3L));
+        assertEquals(ChatbotErrors.CHAT_RATE_LIMIT_EXCEEDED, ex.getCode());
+        assertEquals(2, limiter.trackedAccountCount());
+    }
+
     private static final class MutableClock extends Clock {
         private Instant current;
 
