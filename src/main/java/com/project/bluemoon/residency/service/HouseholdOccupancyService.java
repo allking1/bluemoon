@@ -150,9 +150,13 @@ public class HouseholdOccupancyService {
         }
     }
 
-    @Transactional
     public OccupancyResponse leave(long householdId, long occupancyId,
                                    LeaveOccupancyRequest request) {
+        return writeExecutor.executeReadCommitted(() -> leaveInTx(householdId, occupancyId, request));
+    }
+
+    private OccupancyResponse leaveInTx(long householdId, long occupancyId,
+                                        LeaveOccupancyRequest request) {
         long actorId = currentAccount.requireActiveManager();
         Household household = activeHouseholdForUpdate(householdId);
         HouseholdOccupancy occupancy = findOccupancy(householdId, occupancyId);

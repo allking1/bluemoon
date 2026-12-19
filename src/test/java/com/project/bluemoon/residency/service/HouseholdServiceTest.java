@@ -9,14 +9,18 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.project.bluemoon.identity.api.PersonDirectory;
+import com.project.bluemoon.residency.dto.request.CloseHouseholdRequest;
+import com.project.bluemoon.residency.dto.request.LeaveHouseholdMemberRequest;
 import com.project.bluemoon.residency.entity.Household;
 import com.project.bluemoon.residency.entity.HouseholdChange;
 import com.project.bluemoon.residency.entity.HouseholdChangeType;
 import com.project.bluemoon.residency.entity.HouseholdMembership;
+import com.project.bluemoon.residency.entity.HouseholdStatus;
 import com.project.bluemoon.residency.entity.MemberRole;
 import com.project.bluemoon.residency.repository.HouseholdChangeRepository;
 import com.project.bluemoon.residency.repository.HouseholdMembershipRepository;
@@ -25,6 +29,7 @@ import com.project.bluemoon.residency.repository.HouseholdRepository;
 import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.shared.exception.ConflictException;
 import java.sql.SQLIntegrityConstraintViolationException;
+import java.sql.SQLTransactionRollbackException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -34,6 +39,7 @@ import java.util.Optional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -240,6 +246,69 @@ class HouseholdServiceTest {
         assertNull(page.items().get(2).headMembershipId());
         verify(memberships).findByHouseholdIdsAndRoleOrdered(List.of(1L, 2L), MemberRole.HEAD);
         verify(memberships, never()).findByHousehold_IdAndRoleOrderByValidFromAscIdAsc(any(), any());
+    }
+
+    @Test
+    void leaveMemberRetriesOnMysqlDeadlockViaWriteExecutor() {
+        long householdId = 10L;
+        long membershipId = 20L;
+        LocalDate validFrom = LocalDate.of(2025, 1, 1);
+        LocalDate validTo = LocalDate.of(2026, 12, 1);
+
+        Household household = Household.create("H-LEAVE", 9L, NOW);
+        ReflectionTestUtils.setField(household, "id", householdId);
+        HouseholdMembership member = HouseholdMembership.createMember(household, 15L, validFrom, 9L, NOW);
+        ReflectionTestUtils.setField(member, "id", membershipId);
+
+        when(households.findByIdForUpdate(householdId))
+                .thenThrow(deadlock1213())
+                .thenReturn(Optional.of(household));
+        when(memberships.findByIdAndHouseholdIdForUpdate(membershipId, householdId))
+                .thenReturn(Optional.of(member));
+
+        var response = service.leaveMember(householdId, membershipId, new LeaveHouseholdMemberRequest(validTo));
+
+        assertEquals(validTo, response.validTo());
+        verify(households, times(2)).findByIdForUpdate(householdId);
+        verify(changes).save(any(HouseholdChange.class));
+        verify(memberships).flush();
+    }
+
+    @Test
+    void closeRetriesOnMysqlDeadlockViaWriteExecutor() {
+        long householdId = 10L;
+        LocalDate validFrom = LocalDate.of(2025, 1, 1);
+        LocalDate closedOn = LocalDate.of(2026, 11, 22);
+
+        Household household = Household.create("H-CLOSE", 9L, NOW);
+        ReflectionTestUtils.setField(household, "id", householdId);
+        HouseholdMembership head = HouseholdMembership.createHead(household, 15L, validFrom, 9L, NOW);
+        ReflectionTestUtils.setField(head, "id", 21L);
+
+        when(households.findByIdForUpdate(householdId))
+                .thenThrow(deadlock1213())
+                .thenReturn(Optional.of(household));
+        when(memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId))
+                .thenReturn(List.of(head));
+        when(occupancies.hasOccupancyAfter(householdId, closedOn)).thenReturn(false);
+
+        var response = service.close(householdId, new CloseHouseholdRequest(closedOn));
+
+        assertEquals(HouseholdStatus.CLOSED, response.status());
+        assertEquals(closedOn, response.closedOn());
+        assertEquals(closedOn, head.getValidTo());
+        verify(households, times(2)).findByIdForUpdate(householdId);
+        verify(memberships).flush();
+        verify(households).flush();
+    }
+
+    private static CannotAcquireLockException deadlock1213() {
+        return new CannotAcquireLockException(
+                "Deadlock found when trying to get lock",
+                new SQLTransactionRollbackException(
+                        "Deadlock found when trying to get lock; try restarting transaction",
+                        "40001",
+                        1213));
     }
 
     private Fixture scheduledLeaveFixture() {

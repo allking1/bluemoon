@@ -3,12 +3,16 @@ package com.project.bluemoon.residency.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.project.bluemoon.property.api.UnitLookup;
+import com.project.bluemoon.residency.dto.request.LeaveOccupancyRequest;
 import com.project.bluemoon.residency.entity.Household;
 import com.project.bluemoon.residency.entity.HouseholdOccupancy;
 import com.project.bluemoon.residency.entity.HouseholdOccupancyChange;
@@ -20,6 +24,7 @@ import com.project.bluemoon.residency.repository.HouseholdRepository;
 import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.shared.exception.ConflictException;
 import java.sql.SQLIntegrityConstraintViolationException;
+import java.sql.SQLTransactionRollbackException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -29,6 +34,7 @@ import java.util.Optional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -191,6 +197,44 @@ class HouseholdOccupancyServiceTest {
                 DataIntegrityViolationException.class,
                 () -> service.cancel(10L, changeId));
         assertSame(ambiguousError, thrownAmbiguous);
+    }
+
+    @Test
+    void leaveRetriesOnMysqlDeadlockViaWriteExecutor() {
+        long householdId = 10L;
+        long occupancyId = 20L;
+        long changeId = 40L;
+        LocalDate validFrom = LocalDate.of(2025, 1, 1);
+        LocalDate validTo = LocalDate.of(2026, 12, 1);
+
+        Household household = Household.create("H-OCC-LEAVE", 9L, NOW);
+        ReflectionTestUtils.setField(household, "id", householdId);
+        HouseholdOccupancy occupancy = new HouseholdOccupancy(household, 5L, validFrom, 9L, NOW);
+        ReflectionTestUtils.setField(occupancy, "id", occupancyId);
+
+        when(households.findByIdForUpdate(householdId))
+                .thenThrow(new CannotAcquireLockException(
+                        "Deadlock found when trying to get lock",
+                        new SQLTransactionRollbackException(
+                                "Deadlock found when trying to get lock; try restarting transaction",
+                                "40001",
+                                1213)))
+                .thenReturn(Optional.of(household));
+        when(occupancies.findByIdAndHousehold_Id(occupancyId, householdId))
+                .thenReturn(Optional.of(occupancy));
+        when(changes.saveAndFlush(any(HouseholdOccupancyChange.class))).thenAnswer(invocation -> {
+            HouseholdOccupancyChange saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", changeId);
+            return saved;
+        });
+
+        var response = service.leave(householdId, occupancyId, new LeaveOccupancyRequest(validTo));
+
+        assertEquals(validTo, response.validTo());
+        assertEquals(changeId, occupancy.getEndedByChangeId());
+        verify(households, times(2)).findByIdForUpdate(householdId);
+        verify(changes).saveAndFlush(any(HouseholdOccupancyChange.class));
+        verify(occupancies, times(2)).flush();
     }
 
     private long scheduledLeaveFixture() {

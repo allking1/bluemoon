@@ -257,8 +257,13 @@ public class HouseholdService {
         }
     }
 
-    @Transactional
     public HouseholdMembershipResponse leaveMember(
+            long householdId, long membershipId, LeaveHouseholdMemberRequest request) {
+        return writeExecutor.executeReadCommitted(
+                () -> leaveMemberInTx(householdId, membershipId, request));
+    }
+
+    private HouseholdMembershipResponse leaveMemberInTx(
             long householdId, long membershipId, LeaveHouseholdMemberRequest request) {
         long actorAccountId = currentAccount.requireActiveManager();
         Household household = findActiveHouseholdForUpdate(householdId);
@@ -426,8 +431,11 @@ public class HouseholdService {
         }
     }
 
-    @Transactional
     public HouseholdResponse close(long householdId, CloseHouseholdRequest request) {
+        return writeExecutor.executeReadCommitted(() -> closeInTx(householdId, request));
+    }
+
+    private HouseholdResponse closeInTx(long householdId, CloseHouseholdRequest request) {
         long actorAccountId = currentAccount.requireActiveManager();
         Household household = findActiveHouseholdForUpdate(householdId);
         LocalDate on = request.closedOn();
