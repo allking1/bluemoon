@@ -6,7 +6,7 @@ Module Residency quản lý hộ gia đình, thành viên hộ (BM-008) và căn
 - **Base path:** `/api/v1`
 - **Ngày hiệu lực:** `LocalDate` (`YYYY-MM-DD`), khoảng nửa mở `[validFrom, validTo)` (`validTo = null` là đang mở). "Hôm nay" tính theo múi giờ `Asia/Ho_Chi_Minh`.
 - **Thời điểm ghi nhận:** UTC ISO-8601 (`Instant`, ví dụ `2026-11-11T08:00:00Z`).
-- **Quyền truy cập:** Toàn bộ API yêu cầu `Authorization: Bearer <access-token>` của tài khoản ở trạng thái `ACTIVE`. API ghi (`POST`) yêu cầu role `MANAGER`; API đọc (`GET`) cho phép `MANAGER` hoặc `ACCOUNTANT`. Tài khoản chưa đăng nhập trả `401`; thiếu quyền hoặc chưa `ACTIVE` trả `403`.
+- **Quyền truy cập:** Toàn bộ API yêu cầu `Authorization: Bearer <access-token>` của tài khoản ở trạng thái `ACTIVE`. API ghi (`POST`) yêu cầu role `MANAGER`; API đọc quản trị (`GET`) cho phép `MANAGER` hoặc `ACCOUNTANT`; API tự phục vụ `GET /api/v1/households/my` dành cho tài khoản `ACTIVE` có role `USER` (tự xác định `personId` từ token). Tài khoản chưa đăng nhập trả `401`; thiếu quyền (`ADMIN`, hoặc sai role) hoặc chưa `ACTIVE` trả `403`.
 
 ## Cấu trúc lỗi `ProblemDetail`
 
@@ -193,7 +193,78 @@ Mọi response lỗi được `GlobalExceptionHandler` dùng chung trả về v�
 }
 ```
 
-Danh sách chỉ trả ID Person, không nhân bản hồ sơ Identity. Hộ không tồn tại trả `404 NOT_FOUND`; `householdId`/`page`/`size` sai kiểu trả `400 TYPE_MISMATCH`; `page`/`size` ngoài giới hạn trả `422 INVALID_PAGE`. Tất cả các API đọc trả `401` khi chưa xác thực và `403` khi account không `ACTIVE` hoặc không có role `MANAGER`/`ACCOUNTANT`.
+Danh sách chỉ trả ID Person, không nhân bản hồ sơ Identity. Hộ không tồn tại trả `404 NOT_FOUND`; `householdId`/`page`/`size` sai kiểu trả `400 TYPE_MISMATCH`; `page`/`size` ngoài giới hạn trả `422 INVALID_PAGE`. Tất cả các API đọc quản trị trên trả `401` khi chưa xác thực và `403` khi account không `ACTIVE` hoặc không có role `MANAGER`/`ACCOUNTANT`.
+
+### Cư dân xem hộ gia đình hiện tại của mình (`GET /api/v1/households/my`)
+
+- **Method/path:** `GET /api/v1/households/my`
+- **Quyền:** account `ACTIVE` có role `USER` (bao gồm nhân viên kiêm role `USER` theo L-15). Hệ thống tự lấy `personId` từ access token, không nhận `householdId` hay `personId` từ client. `ADMIN`, `MANAGER`, `ACCOUNTANT` không có role `USER` hoặc account chưa `ACTIVE` trả `403`; chưa đăng nhập trả `401`.
+- **Quy tắc nghiệp vụ:**
+  - Mọi thành viên hiện tại (`HEAD` hoặc `MEMBER`) có membership hiệu lực **hôm nay** theo `Asia/Ho_Chi_Minh` (`validFrom <= today` và `validTo == null || validTo > today`) thuộc một hộ đang `ACTIVE` đều xem được thông tin hộ của mình, danh sách thành viên hiện tại của hộ (`HEAD` xếp đầu, kèm `fullName` tra cứu theo lô từ `identity.api.PersonDirectory`) và căn hộ đang cư trú hiệu lực hôm nay (nếu có, kèm `unitCode`, `unitType` từ `property.api.UnitLookup`).
+  - Không trả về thành viên đã rời (`validTo <= today`), thành viên chưa tới ngày bắt đầu (`validFrom > today`), hay lịch sử cư trú đã kết thúc/chưa hiệu lực.
+  - Nếu tài khoản chưa liên kết `Person`, chưa có membership hiệu lực hôm nay, đã rời hộ, hoặc hộ đã `CLOSED`, trả `200 OK` với `inHousehold = false` và các trường dữ liệu bằng `null` / danh sách rỗng `[]`.
+- **Response `200 OK` (`MyHouseholdResponse` — khi thuộc hộ `ACTIVE`):**
+
+```json
+{
+  "inHousehold": true,
+  "household": {
+    "householdId": 7,
+    "householdCode": "H-001",
+    "status": "ACTIVE",
+    "headMembershipId": 12,
+    "headPersonId": 15,
+    "validFrom": "2026-11-11",
+    "closedOn": null,
+    "createdAt": "2026-11-11T08:00:00Z"
+  },
+  "myMembershipId": 18,
+  "myRole": "MEMBER",
+  "members": [
+    {
+      "membershipId": 12,
+      "personId": 15,
+      "fullName": "Nguyễn Văn A",
+      "role": "HEAD",
+      "relationshipToHead": null,
+      "validFrom": "2026-11-11",
+      "validTo": null
+    },
+    {
+      "membershipId": 18,
+      "personId": 22,
+      "fullName": "Trần Thị B",
+      "role": "MEMBER",
+      "relationshipToHead": "Vợ",
+      "validFrom": "2026-12-01",
+      "validTo": null
+    }
+  ],
+  "currentOccupancy": {
+    "occupancyId": 9,
+    "unitId": 4,
+    "unitCode": "A-101",
+    "unitType": "APARTMENT",
+    "validFrom": "2026-11-11",
+    "validTo": null
+  }
+}
+```
+
+- **Response `200 OK` (`MyHouseholdResponse` — khi chưa thuộc hộ hoặc hộ đã `CLOSED`):**
+
+```json
+{
+  "inHousehold": false,
+  "household": null,
+  "myMembershipId": null,
+  "myRole": null,
+  "members": [],
+  "currentOccupancy": null
+}
+```
+
+- **Lỗi:** `401` khi chưa xác thực; `403` khi account không `ACTIVE` hoặc không có role `USER`.
 
 ### Thêm thành viên vào hộ
 
@@ -452,4 +523,9 @@ Contract Java nội bộ cho phép các module tầng cao hơn (như `notificati
    - Trả về tập `personId` (`DISTINCT`) của cả `HEAD` và `MEMBER` thuộc các hộ `ACTIVE` đang cư trú chính tại các `unitIds` được chọn, trong đó **cả** khoảng cư trú (`household_occupancy`) **và** khoảng thành viên (`household_membership`) cùng có hiệu lực tại `effectiveOn` theo `[validFrom, validTo)`.
    - Vào đúng ngày chuyển căn (`transferDate`), khoảng cư trú cũ kết thúc với `validTo = transferDate` (bị loại) và khoảng cư trú mới bắt đầu với `validFrom = transferDate` (được tính), nên thành viên chỉ xuất hiện trong kết quả của căn mới.
    - Hộ chưa gắn căn hoặc hộ `CLOSED` không xuất hiện trong kết quả.
+   - Ném `IllegalArgumentException` nếu `effectiveOn == null`.
+
+4. **`Optional<Long> findActiveHouseholdIdByPersonId(long personId, LocalDate effectiveOn)`**
+   - Trả về `householdId` của hộ `ACTIVE` duy nhất mà `personId` đang là thành viên (`HEAD` hoặc `MEMBER`) có hiệu lực tại `effectiveOn` theo `[validFrom, validTo)`.
+   - Nếu `personId <= 0`, người chưa có membership hiệu lực tại `effectiveOn`, đã rời hộ hoặc hộ đã `CLOSED` thì trả `Optional.empty()`.
    - Ném `IllegalArgumentException` nếu `effectiveOn == null`.

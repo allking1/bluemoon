@@ -32,6 +32,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -65,7 +66,8 @@ class ContributionCampaignServiceTest {
         eventPublisher = mock(ApplicationEventPublisher.class);
         service = serviceAt(VN_MIDNIGHT_DEC_10);
         when(currentAccount.requireActiveManager()).thenReturn(2L);
-        when(currentAccount.requireActiveManagerOrAccountant()).thenReturn(2L);
+        when(currentAccount.requireActiveAccount("MANAGER", "ACCOUNTANT", "USER"))
+                .thenReturn(new CurrentAccount.ActiveAccount(2L, 20L, Set.of("MANAGER")));
     }
 
     @Test
@@ -437,6 +439,7 @@ class ContributionCampaignServiceTest {
                 eq("%tet\\_2027\\%\\\\%"),
                 eq("%quỹ\\_a%"),
                 eq(ContributionCampaignStatus.OPEN),
+                eq(true),
                 eq(LocalDate.of(2026, 12, 10)),
                 eq(expectedPage)))
                 .thenReturn(new PageImpl<>(List.of(item), expectedPage, 1));
@@ -451,16 +454,62 @@ class ContributionCampaignServiceTest {
         assertEquals(1, page.totalElements());
         assertEquals(21L, page.items().getFirst().campaignId());
 
-        when(campaigns.search(null, null, null, null, expectedPage))
+        when(campaigns.search(null, null, null, true, null, expectedPage))
                 .thenReturn(new PageImpl<>(List.of(), expectedPage, 0));
         PageResponse<ContributionCampaignResponse> blankFiltered = service.search("   ", "", null, null, 0, 20);
         assertEquals(0, blankFiltered.totalElements());
     }
 
     @Test
+    void residentReaderSeesOpenAndClosedCampaignsButDraftsAreHidden() {
+        when(currentAccount.requireActiveAccount("MANAGER", "ACCOUNTANT", "USER"))
+                .thenReturn(new CurrentAccount.ActiveAccount(9L, 90L, Set.of("USER")));
+
+        ContributionCampaign draft = campaign(31L, "DRAFT-1", ContributionCampaignStatus.DRAFT,
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), 0L);
+        ContributionCampaign open = campaign(32L, "OPEN-1", ContributionCampaignStatus.OPEN,
+                LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31), 1L);
+        ContributionCampaign closed = campaign(33L, "CLOSED-1", ContributionCampaignStatus.CLOSED,
+                LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), 2L);
+        when(campaigns.findById(31L)).thenReturn(Optional.of(draft));
+        when(campaigns.findById(32L)).thenReturn(Optional.of(open));
+        when(campaigns.findById(33L)).thenReturn(Optional.of(closed));
+
+        assertThrows(ResourceNotFoundException.class, () -> service.get(31L));
+        assertEquals("OPEN-1", service.get(32L).campaignCode());
+        assertEquals("CLOSED-1", service.get(33L).campaignCode());
+
+        // Filtering status=DRAFT for USER returns empty page without querying repository
+        PageResponse<ContributionCampaignResponse> draftPage = service.search(
+                null, null, ContributionCampaignStatus.DRAFT, null, 0, 20);
+        assertEquals(0, draftPage.totalElements());
+        assertEquals(List.of(), draftPage.items());
+        verify(campaigns, never()).search(any(), any(), eq(ContributionCampaignStatus.DRAFT), any(Boolean.class), any(), any());
+
+        // Invalid page bounds still fail with INVALID_PAGE even when status=DRAFT
+        assertEquals(ContributionErrors.INVALID_PAGE,
+                assertThrows(BusinessException.class,
+                        () -> service.search(null, null, ContributionCampaignStatus.DRAFT, null, -1, 20))
+                        .getCode());
+
+        // Search without status passes includeDraft=false
+        PageRequest expectedPage = PageRequest.of(0, 20, Sort.by(Sort.Direction.ASC, "id"));
+        when(campaigns.search(null, null, null, false, null, expectedPage))
+                .thenReturn(new PageImpl<>(List.of(open, closed), expectedPage, 2));
+        PageResponse<ContributionCampaignResponse> visiblePage = service.search(null, null, null, null, 0, 20);
+        assertEquals(2, visiblePage.totalElements());
+
+        // Multi-role MANAGER + USER still sees DRAFT
+        when(currentAccount.requireActiveAccount("MANAGER", "ACCOUNTANT", "USER"))
+                .thenReturn(new CurrentAccount.ActiveAccount(2L, 20L, Set.of("MANAGER", "USER")));
+        assertEquals("DRAFT-1", service.get(31L).campaignCode());
+    }
+
+    @Test
     void roleDenialPreventsRepositoryAccess() {
         when(currentAccount.requireActiveManager()).thenThrow(new AccessDeniedException("Forbidden"));
-        when(currentAccount.requireActiveManagerOrAccountant()).thenThrow(new AccessDeniedException("Forbidden"));
+        when(currentAccount.requireActiveAccount("MANAGER", "ACCOUNTANT", "USER"))
+                .thenThrow(new AccessDeniedException("Forbidden"));
 
         assertThrows(AccessDeniedException.class, () -> service.create(
                 new CreateContributionCampaignRequest("A", "B", null, LocalDate.of(2026, 12, 1), null)));

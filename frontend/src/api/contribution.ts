@@ -4,6 +4,7 @@ import { queryString, type Paged } from './page'
 
 export type CampaignStatus = 'DRAFT' | 'OPEN' | 'CLOSED'
 export const CAMPAIGN_STATUSES: readonly CampaignStatus[] = ['DRAFT', 'OPEN', 'CLOSED']
+export const RESIDENT_CAMPAIGN_STATUSES: readonly CampaignStatus[] = ['OPEN', 'CLOSED']
 
 export type Campaign = {
   campaignId: number

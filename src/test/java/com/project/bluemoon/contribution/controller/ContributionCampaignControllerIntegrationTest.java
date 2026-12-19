@@ -419,6 +419,33 @@ class ContributionCampaignControllerIntegrationTest {
                 .andExpect(jsonPath("$.page", is(1)))
                 .andExpect(jsonPath("$.items[0].campaignId", is((int) c3)))
                 .andExpect(jsonPath("$.items[1].campaignId", is((int) c4)));
+
+        // Resident USER sees OPEN and CLOSED campaigns (c1, c3, c4) and never DRAFT (c2)
+        mvc.perform(get("/api/v1/contribution-campaigns")
+                        .param("campaignCode", codePrefix)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(3)))
+                .andExpect(jsonPath("$.items[0].campaignId", is((int) c1)))
+                .andExpect(jsonPath("$.items[1].campaignId", is((int) c3)))
+                .andExpect(jsonPath("$.items[2].campaignId", is((int) c4)));
+
+        mvc.perform(get("/api/v1/contribution-campaigns")
+                        .param("campaignCode", codePrefix)
+                        .param("status", "CLOSED")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.items[0].campaignId", is((int) c3)));
+
+        mvc.perform(get("/api/v1/contribution-campaigns")
+                        .param("campaignCode", codePrefix)
+                        .param("effectiveOn", today.toString())
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(2)))
+                .andExpect(jsonPath("$.items[0].campaignId", is((int) c1)))
+                .andExpect(jsonPath("$.items[1].campaignId", is((int) c3)));
     }
 
     @Test
@@ -464,16 +491,17 @@ class ContributionCampaignControllerIntegrationTest {
             mvc.perform(closeReq).andExpect(status().isUnauthorized());
         }
 
-        // 403 for ADMIN, USER, PENDING_VERIFICATION (registered), and PENDING_VERIFICATION with MANAGER role
+        // 403 for ADMIN, PENDING_VERIFICATION (registered), and PENDING_VERIFICATION with MANAGER/USER role
         String pendingRegisteredToken = fixtures.createPendingAccountToken();
         String pendingManagerToken = fixtures.createPendingAccountWithRoleToken("MANAGER", "pendmgr");
-        for (String deniedToken : List.of(adminToken, userToken, pendingRegisteredToken, pendingManagerToken)) {
+        String pendingUserToken = fixtures.createPendingAccountWithRoleToken("USER", "pendusr");
+        for (String deniedToken : List.of(adminToken, pendingRegisteredToken, pendingManagerToken, pendingUserToken)) {
             mvc.perform(get("/api/v1/contribution-campaigns")
                             .header("Authorization", "Bearer " + deniedToken))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.code", is("FORBIDDEN")))
                     .andExpect(jsonPath("$.errorCode", is("FORBIDDEN")));
-            mvc.perform(get("/api/v1/contribution-campaigns/{id}", draftId)
+            mvc.perform(get("/api/v1/contribution-campaigns/{id}", openId)
                             .header("Authorization", "Bearer " + deniedToken))
                     .andExpect(status().isForbidden());
             mvc.perform(post("/api/v1/contribution-campaigns")
@@ -493,6 +521,73 @@ class ContributionCampaignControllerIntegrationTest {
                             .header("Authorization", "Bearer " + deniedToken))
                     .andExpect(status().isForbidden());
         }
+
+        // Active USER can read OPEN/CLOSED campaigns (DRAFT hidden -> 404 / empty page), 403 on all writes
+        long closedId = fixtures.createCampaign(
+                managerToken, codePrefix + "-SEC3", "Sec Closed", null,
+                today, today.plusDays(10));
+        fixtures.openCampaign(managerToken, closedId);
+        fixtures.closeCampaign(managerToken, closedId);
+
+        mvc.perform(get("/api/v1/contribution-campaigns")
+                        .param("campaignCode", codePrefix + "-SEC")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(2)))
+                .andExpect(jsonPath("$.items[0].campaignId", is((int) openId)))
+                .andExpect(jsonPath("$.items[1].campaignId", is((int) closedId)));
+        mvc.perform(get("/api/v1/contribution-campaigns")
+                        .param("campaignCode", codePrefix + "-SEC")
+                        .param("status", "DRAFT")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(0)))
+                .andExpect(jsonPath("$.items.length()", is(0)));
+        mvc.perform(get("/api/v1/contribution-campaigns/{id}", openId)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.campaignId", is((int) openId)))
+                .andExpect(jsonPath("$.status", is("OPEN")));
+        mvc.perform(get("/api/v1/contribution-campaigns/{id}", closedId)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.campaignId", is((int) closedId)))
+                .andExpect(jsonPath("$.status", is("CLOSED")));
+        mvc.perform(get("/api/v1/contribution-campaigns/{id}", draftId)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code", is("NOT_FOUND")));
+        mvc.perform(post("/api/v1/contribution-campaigns")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createJson))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/v1/contribution-campaigns/{id}", draftId)
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updateJson))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/contribution-campaigns/{id}/open", draftId)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/contribution-campaigns/{id}/close", openId)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+
+        // Dual-role MANAGER + USER retains full staff read visibility (including DRAFT)
+        String dualRoleToken = fixtures.createActiveAccountWithRoles(
+                List.of("MANAGER", "USER"), "mgrusr").token();
+        mvc.perform(get("/api/v1/contribution-campaigns/{id}", draftId)
+                        .header("Authorization", "Bearer " + dualRoleToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("DRAFT")));
+        mvc.perform(get("/api/v1/contribution-campaigns")
+                        .param("campaignCode", codePrefix + "-SEC")
+                        .param("status", "DRAFT")
+                        .header("Authorization", "Bearer " + dualRoleToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.items[0].campaignId", is((int) draftId)));
 
         // ACCOUNTANT can read, but gets 403 on all write endpoints
         mvc.perform(get("/api/v1/contribution-campaigns")

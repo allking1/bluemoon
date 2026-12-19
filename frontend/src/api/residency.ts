@@ -1,6 +1,7 @@
 // Contract: docs/api/residency.md. Ngày hiệu lực của hộ/cư trú được phép ở quá khứ hoặc tương lai.
 import { apiRequest } from './client'
 import { queryString, type Paged } from './page'
+import type { UnitType } from './property'
 
 export type HouseholdStatus = 'ACTIVE' | 'CLOSED'
 export type MemberRole = 'HEAD' | 'MEMBER'
@@ -67,6 +68,34 @@ export type OccupancyChange = {
   cancelledAt: string | null
 }
 
+export type MyHouseholdMember = {
+  membershipId: number
+  personId: number
+  fullName?: string | null
+  role: MemberRole
+  relationshipToHead?: string | null
+  validFrom: string
+  validTo?: string | null
+}
+
+export type MyHouseholdOccupancy = {
+  occupancyId: number
+  unitId: number
+  unitCode: string
+  unitType: UnitType
+  validFrom: string
+  validTo?: string | null
+}
+
+export type MyHousehold = {
+  inHousehold: boolean
+  household?: Household | null
+  myMembershipId?: number | null
+  myRole?: MemberRole | null
+  members: MyHouseholdMember[]
+  currentOccupancy?: MyHouseholdOccupancy | null
+}
+
 const base = (householdId: number) => `/households/${householdId}`
 
 export async function searchHouseholds(params: {
@@ -79,6 +108,8 @@ export async function searchHouseholds(params: {
 }
 
 export const getHousehold = (id: number) => apiRequest<Household>(base(id))
+
+export const getMyHousehold = () => apiRequest<MyHousehold>('/households/my')
 
 export const createHousehold = (body: { householdCode: string; headPersonId: number; validFrom: string }) =>
   apiRequest<Household>('/households', { method: 'POST', json: body })

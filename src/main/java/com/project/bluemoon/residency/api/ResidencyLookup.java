@@ -2,6 +2,7 @@ package com.project.bluemoon.residency.api;
 
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -55,4 +56,20 @@ public interface ResidencyLookup {
      * @throws IllegalArgumentException if {@code effectiveOn} is {@code null}
      */
     Set<Long> findActiveResidentPersonIdsByUnitIds(Collection<Long> unitIds, LocalDate effectiveOn);
+
+    /**
+     * Returns the {@code ACTIVE} household ID in which {@code personId} holds an effective
+     * membership ({@code HEAD} or {@code MEMBER}) on {@code effectiveOn} under
+     * {@code [validFrom, validTo)}.
+     *
+     * <p>Read-only, acquires no row locks, and performs no HTTP role checks. Callers should pass
+     * the effective date in {@code Asia/Ho_Chi_Minh}. Returns {@link Optional#empty()} when
+     * {@code personId <= 0}, no effective membership exists, or the household is {@code CLOSED}.
+     *
+     * @param personId resident person ID
+     * @param effectiveOn target effective date (must not be {@code null})
+     * @return the effective {@code ACTIVE} household ID, or empty if none
+     * @throws IllegalArgumentException if {@code effectiveOn} is {@code null}
+     */
+    Optional<Long> findActiveHouseholdIdByPersonId(long personId, LocalDate effectiveOn);
 }

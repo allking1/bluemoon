@@ -26,6 +26,7 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -395,6 +396,62 @@ class ResidencyLookupMySqlIntegrationTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> residencyLookup.findActiveResidentPersonIdsByUnitIds(List.of(), null));
+    }
+
+    @Test
+    void findActiveHouseholdIdByPersonIdCoversHeadMemberBoundariesTransferClosedAndInvalidInputs()
+            throws Exception {
+        LocalDate base = fixtures.today().minusDays(40);
+
+        // Household 1: ACTIVE, HEAD + MEMBER who joins at base+5 and leaves at base+20
+        long head1 = newPerson("ah-head1");
+        long member1 = newPerson("ah-mem1");
+        long household1 = createHousehold("AH1", head1, base);
+        long member1Id = addMember(household1, member1, base.plusDays(5));
+        leaveMember(household1, member1Id, base.plusDays(20));
+
+        // Household 2: ACTIVE with HEAD_TRANSFER on base+10
+        long head2 = newPerson("ah-head2");
+        long member2 = newPerson("ah-mem2");
+        long household2 = createHousehold("AH2", head2, base);
+        long member2Id = addMember(household2, member2, base.plusDays(2));
+        transferHead(household2, member2Id, base.plusDays(10));
+
+        // Household 3: CLOSED on base+10
+        long headClosed = newPerson("ah-closed-h");
+        long householdClosed = createHousehold("AH3", headClosed, base);
+        closeHousehold(householdClosed, base.plusDays(10));
+
+        // Unassigned person with no membership
+        long lonePerson = newPerson("ah-lone");
+
+        // HEAD boundaries
+        assertEquals(Optional.empty(), residencyLookup.findActiveHouseholdIdByPersonId(head1, base.minusDays(1)));
+        assertEquals(Optional.of(household1), residencyLookup.findActiveHouseholdIdByPersonId(head1, base));
+
+        // MEMBER half-open [validFrom, validTo) boundaries
+        assertEquals(Optional.empty(), residencyLookup.findActiveHouseholdIdByPersonId(member1, base.plusDays(4)));
+        assertEquals(Optional.of(household1), residencyLookup.findActiveHouseholdIdByPersonId(member1, base.plusDays(5)));
+        assertEquals(Optional.of(household1), residencyLookup.findActiveHouseholdIdByPersonId(member1, base.plusDays(19)));
+        assertEquals(Optional.empty(), residencyLookup.findActiveHouseholdIdByPersonId(member1, base.plusDays(20)));
+
+        // Both members still resolve to household2 across HEAD_TRANSFER date
+        assertEquals(Optional.of(household2), residencyLookup.findActiveHouseholdIdByPersonId(head2, base.plusDays(10)));
+        assertEquals(Optional.of(household2), residencyLookup.findActiveHouseholdIdByPersonId(member2, base.plusDays(10)));
+
+        // CLOSED household returns empty even on historical date before closedOn
+        assertEquals(Optional.empty(), residencyLookup.findActiveHouseholdIdByPersonId(headClosed, base.plusDays(5)));
+
+        // Lone, unknown, and non-positive personId
+        assertEquals(Optional.empty(), residencyLookup.findActiveHouseholdIdByPersonId(lonePerson, base));
+        assertEquals(Optional.empty(), residencyLookup.findActiveHouseholdIdByPersonId(999_999_999L, base));
+        assertEquals(Optional.empty(), residencyLookup.findActiveHouseholdIdByPersonId(0L, base));
+        assertEquals(Optional.empty(), residencyLookup.findActiveHouseholdIdByPersonId(-1L, base));
+
+        // Null effectiveOn fails fast
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> residencyLookup.findActiveHouseholdIdByPersonId(head1, null));
     }
 
     private long newPerson(String label) throws Exception {

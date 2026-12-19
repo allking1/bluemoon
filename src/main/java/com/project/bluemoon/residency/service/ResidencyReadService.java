@@ -7,6 +7,7 @@ import com.project.bluemoon.residency.repository.HouseholdRepository;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.LinkedHashSet;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,6 +60,17 @@ public class ResidencyReadService {
         }
         return Set.copyOf(occupancies.findDistinctActiveResidentPersonIdsByUnitIds(
                 normalizedIds, HouseholdStatus.ACTIVE, effectiveOn));
+    }
+
+    public Optional<Long> findActiveHouseholdIdByPersonId(long personId, LocalDate effectiveOn) {
+        requireEffectiveOn(effectiveOn);
+        if (personId <= 0) {
+            return Optional.empty();
+        }
+        return memberships.findActiveHouseholdIdsByPersonId(
+                        personId, HouseholdStatus.ACTIVE, effectiveOn)
+                .stream()
+                .findFirst();
     }
 
     private static void requireEffectiveOn(LocalDate effectiveOn) {
