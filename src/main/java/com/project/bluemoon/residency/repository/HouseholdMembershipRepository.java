@@ -93,4 +93,47 @@ public interface HouseholdMembershipRepository extends JpaRepository<HouseholdMe
             @Param("householdIds") Collection<Long> householdIds,
             @Param("householdStatus") HouseholdStatus householdStatus,
             @Param("effectiveOn") LocalDate effectiveOn);
+
+    @Query("""
+            select m
+            from HouseholdMembership m
+            join fetch m.household h
+            where m.personId = :personId
+              and h.status = :householdStatus
+              and m.validFrom <= :effectiveOn
+              and (m.validTo is null or m.validTo > :effectiveOn)
+            order by m.validFrom asc, m.id asc
+            """)
+    List<HouseholdMembership> findEffectiveMembershipsByPersonId(
+            @Param("personId") Long personId,
+            @Param("householdStatus") HouseholdStatus householdStatus,
+            @Param("effectiveOn") LocalDate effectiveOn);
+
+    @Query("""
+            select m
+            from HouseholdMembership m
+            where m.household.id = :householdId
+              and m.validFrom <= :effectiveOn
+              and (m.validTo is null or m.validTo > :effectiveOn)
+            order by case when m.role = com.project.bluemoon.residency.entity.MemberRole.HEAD then 0 else 1 end,
+                     m.validFrom asc,
+                     m.id asc
+            """)
+    List<HouseholdMembership> findEffectiveByHouseholdId(
+            @Param("householdId") Long householdId,
+            @Param("effectiveOn") LocalDate effectiveOn);
+
+    @Query("""
+            select m.household.id
+            from HouseholdMembership m
+            where m.personId = :personId
+              and m.household.status = :householdStatus
+              and m.validFrom <= :effectiveOn
+              and (m.validTo is null or m.validTo > :effectiveOn)
+            order by m.validFrom asc, m.id asc
+            """)
+    List<Long> findActiveHouseholdIdsByPersonId(
+            @Param("personId") Long personId,
+            @Param("householdStatus") HouseholdStatus householdStatus,
+            @Param("effectiveOn") LocalDate effectiveOn);
 }

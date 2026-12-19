@@ -9,8 +9,10 @@ import com.project.bluemoon.residency.dto.request.TransferHouseholdHeadRequest;
 import com.project.bluemoon.residency.dto.response.HouseholdMembershipResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdResponse;
 import com.project.bluemoon.residency.dto.response.HouseholdChangeResponse;
+import com.project.bluemoon.residency.dto.response.MyHouseholdResponse;
 import com.project.bluemoon.residency.entity.HouseholdStatus;
 import com.project.bluemoon.residency.service.HouseholdService;
+import com.project.bluemoon.residency.service.MyHouseholdService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -27,9 +29,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class HouseholdController {
 
     private final HouseholdService householdService;
+    private final MyHouseholdService myHouseholdService;
 
-    public HouseholdController(HouseholdService householdService) {
+    public HouseholdController(
+            HouseholdService householdService, MyHouseholdService myHouseholdService) {
         this.householdService = householdService;
+        this.myHouseholdService = myHouseholdService;
     }
 
     @PostMapping
@@ -44,6 +49,11 @@ public class HouseholdController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ResponseEntity.ok(householdService.search(householdCode, status, page, size));
+    }
+
+    @GetMapping("/my")
+    public ResponseEntity<MyHouseholdResponse> getMyHousehold() {
+        return ResponseEntity.ok(myHouseholdService.getMyHousehold());
     }
 
     @GetMapping("/{householdId}")

@@ -17,19 +17,24 @@ import { NotFoundContent } from '../NotFoundPage'
 import { RecordPaymentDialog } from '../payments/RecordPaymentDialog'
 import { CampaignFormDialog } from './CampaignFormDialog'
 
-export function CampaignDetailPage() {
+export function CampaignDetailPage({ view = 'staff' }: { view?: 'staff' | 'resident' }) {
   const { campaignId } = useParams()
   const id = Number(campaignId)
   if (!Number.isInteger(id) || id <= 0) return <NotFoundContent />
-  return <CampaignDetail key={id} id={id} />
+  return <CampaignDetail key={`${view}-${id}`} id={id} view={view} />
 }
 
 /** Vòng đời một chiều DRAFT → OPEN → CLOSED (BM-015). Ghi nhận tiền chỉ khi đợt OPEN và ngày nhận trong [startsOn, endsOn). */
-function CampaignDetail({ id }: { id: number }) {
+function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }) {
   const { t } = useTranslation()
+  const isResidentView = view === 'resident'
   usePageTitle('campaigns.detailTitle')
-  const isManager = useIsManager()
-  const isAccountant = useIsAccountant()
+  const manager = useIsManager()
+  const accountant = useIsAccountant()
+  const isManager = !isResidentView && manager
+  const isAccountant = !isResidentView && accountant
+  const backPath = isResidentView ? '/my-campaigns' : '/campaigns'
+  const backLabelKey = isResidentView ? 'nav.myCampaigns' : 'nav.campaigns'
   const navigate = useNavigate()
   const [dialog, setDialog] = useState<'edit' | 'open' | 'close' | 'record' | null>(null)
   const campaign = useQuery(() => getCampaign(id), [id])
@@ -41,13 +46,13 @@ function CampaignDetail({ id }: { id: number }) {
   return (
     <QueryContent query={campaign}>
       {(data) => {
-        const ended = data.endsOn !== null && data.endsOn <= todayIso()
+        const ended = Boolean(data.endsOn) && data.endsOn! <= todayIso()
         return (
           <div className="bm-stack" style={{ gap: 20 }}>
             <PageHeader
               breadcrumb={
                 <>
-                  <Link to="/campaigns">{t('nav.campaigns')}</Link> › {data.campaignCode}
+                  <Link to={backPath}>{t(backLabelKey)}</Link> › {data.campaignCode}
                 </>
               }
               title={
@@ -57,28 +62,30 @@ function CampaignDetail({ id }: { id: number }) {
                 </span>
               }
               actions={
-                <>
-                  {isManager && data.status === 'DRAFT' && (
-                    <>
-                      <button type="button" className="bm-btn bm-btn--secondary" onClick={() => setDialog('edit')}>
-                        {t('common.edit')}
+                !isResidentView && (
+                  <>
+                    {isManager && data.status === 'DRAFT' && (
+                      <>
+                        <button type="button" className="bm-btn bm-btn--secondary" onClick={() => setDialog('edit')}>
+                          {t('common.edit')}
+                        </button>
+                        <button type="button" className="bm-btn bm-btn--primary" onClick={() => setDialog('open')} disabled={ended}>
+                          {t('campaigns.open')}
+                        </button>
+                      </>
+                    )}
+                    {isManager && data.status === 'OPEN' && (
+                      <button type="button" className="bm-btn bm-btn--secondary" onClick={() => setDialog('close')}>
+                        {t('campaigns.close')}
                       </button>
-                      <button type="button" className="bm-btn bm-btn--primary" onClick={() => setDialog('open')} disabled={ended}>
-                        {t('campaigns.open')}
+                    )}
+                    {isAccountant && data.status === 'OPEN' && (
+                      <button type="button" className="bm-btn bm-btn--primary" onClick={() => setDialog('record')}>
+                        {t('campaigns.recordContribution')}
                       </button>
-                    </>
-                  )}
-                  {isManager && data.status === 'OPEN' && (
-                    <button type="button" className="bm-btn bm-btn--secondary" onClick={() => setDialog('close')}>
-                      {t('campaigns.close')}
-                    </button>
-                  )}
-                  {isAccountant && data.status === 'OPEN' && (
-                    <button type="button" className="bm-btn bm-btn--primary" onClick={() => setDialog('record')}>
-                      {t('campaigns.recordContribution')}
-                    </button>
-                  )}
-                </>
+                    )}
+                  </>
+                )
               }
             />
             {isManager && data.status === 'DRAFT' && ended && <Alert tone="warning">{t('campaigns.endedCannotOpen')}</Alert>}
@@ -95,12 +102,14 @@ function CampaignDetail({ id }: { id: number }) {
                 </div>
                 <div>
                   <dt>{t('campaigns.period')}</dt>
-                  <dd className="bm-tabular">{formatPeriod(data.startsOn, data.endsOn)}</dd>
+                  <dd className="bm-tabular">{formatPeriod(data.startsOn, data.endsOn ?? null)}</dd>
                 </div>
-                <div>
-                  <dt>{t('common.createdAt')}</dt>
-                  <dd className="bm-tabular">{formatDateTime(data.createdAt)}</dd>
-                </div>
+                {!isResidentView && (
+                  <div>
+                    <dt>{t('common.createdAt')}</dt>
+                    <dd className="bm-tabular">{formatDateTime(data.createdAt)}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>{t('campaigns.openedAt')}</dt>
                   <dd className="bm-tabular">{formatDateTime(data.openedAt)}</dd>
@@ -115,7 +124,13 @@ function CampaignDetail({ id }: { id: number }) {
                 <p className="bm-hint">{t('campaigns.voluntaryNote')}</p>
               </div>
             </section>
-            <Alert tone="info">{t('campaigns.totalsPending')}</Alert>
+            {isResidentView ? (
+              <Alert tone="info">
+                {data.status === 'OPEN' ? t('myCampaigns.openContributeHint') : t('myCampaigns.closedNotice')}
+              </Alert>
+            ) : (
+              <Alert tone="info">{t('campaigns.totalsPending')}</Alert>
+            )}
 
             {dialog === 'edit' && <CampaignFormDialog campaign={data} onClose={() => setDialog(null)} onSaved={reload} />}
             {dialog === 'open' && <TransitionDialog campaign={data} kind="open" onClose={() => setDialog(null)} onDone={reload} />}

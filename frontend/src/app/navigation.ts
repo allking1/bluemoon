@@ -21,7 +21,9 @@ const STAFF: readonly RoleCode[] = ['MANAGER', 'ACCOUNTANT']
 export const NAV_ITEMS: readonly NavItem[] = [
   { path: '/', labelKey: 'nav.home', group: 'main', roles: ALL_ROLES, end: true },
   { path: '/notifications', labelKey: 'nav.notifications', group: 'main', roles: ALL_ROLES, end: true },
+  { path: '/my-household', labelKey: 'nav.myHousehold', group: 'main', roles: ['USER'] },
   { path: '/my-invoices', labelKey: 'nav.myInvoices', group: 'main', roles: ['USER'] },
+  { path: '/my-campaigns', labelKey: 'nav.myCampaigns', group: 'main', roles: ['USER'] },
   { path: '/profile', labelKey: 'nav.profile', group: 'main', roles: ALL_ROLES },
   { path: '/units', labelKey: 'nav.units', group: 'operations', roles: STAFF },
   { path: '/households', labelKey: 'nav.households', group: 'operations', roles: STAFF },

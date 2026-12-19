@@ -123,12 +123,18 @@ public final class ContributionTestFixtures {
     }
 
     public AccountHandle createActiveAccount(String roleCode, String label) throws Exception {
+        return createActiveAccountWithRoles(List.of(roleCode), label);
+    }
+
+    public AccountHandle createActiveAccountWithRoles(List<String> roleCodes, String label) throws Exception {
         String shortId = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         String username = ("con_" + label + "_" + shortId).toLowerCase();
         String password = UUID.randomUUID().toString().substring(0, 16);
         long personId = insertPerson("Contribution " + label + " " + shortId);
         long accountId = insertActiveAccount(personId, username, passwordEncoder.encode(password));
-        jdbc.update(SQL_INSERT_USER_ROLE, accountId, roleCode);
+        for (String roleCode : roleCodes) {
+            jdbc.update(SQL_INSERT_USER_ROLE, accountId, roleCode);
+        }
         String token = login(username, password);
         return new AccountHandle(accountId, personId, username, password, token);
     }

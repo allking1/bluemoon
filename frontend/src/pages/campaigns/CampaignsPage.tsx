@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
-import { CAMPAIGN_STATUSES, searchCampaigns, type CampaignStatus } from '../../api/contribution'
+import { CAMPAIGN_STATUSES, RESIDENT_CAMPAIGN_STATUSES, searchCampaigns, type CampaignStatus } from '../../api/contribution'
 import { PAGE_SIZE } from '../../api/page'
 import { useIsManager } from '../../auth/useRoles'
 import { StatusBadge } from '../../components/Badge'
@@ -17,10 +17,14 @@ import { CampaignFormDialog } from './CampaignFormDialog'
 type Filters = { code: string; name: string; status: CampaignStatus | ''; effectiveOn: string }
 
 /** Đợt đóng góp tự nguyện (BM-015): hộ chưa đóng không phát sinh công nợ (L-12). */
-export function CampaignsPage() {
+export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' }) {
   const { t } = useTranslation()
-  usePageTitle('nav.campaigns')
-  const canWrite = useIsManager()
+  const isResidentView = view === 'resident'
+  usePageTitle(isResidentView ? 'nav.myCampaigns' : 'nav.campaigns')
+  const manager = useIsManager()
+  const canWrite = !isResidentView && manager
+  const statusOptions = isResidentView ? RESIDENT_CAMPAIGN_STATUSES : CAMPAIGN_STATUSES
+  const linkBase = isResidentView ? '/my-campaigns' : '/campaigns'
   const navigate = useNavigate()
   const [draft, setDraft] = useState<Filters>({ code: '', name: '', status: '', effectiveOn: '' })
   const [filters, setFilters] = useState(draft)
@@ -48,8 +52,8 @@ export function CampaignsPage() {
   return (
     <div>
       <PageHeader
-        title={t('nav.campaigns')}
-        description={t('campaigns.description')}
+        title={t(isResidentView ? 'myCampaigns.title' : 'nav.campaigns')}
+        description={t(isResidentView ? 'myCampaigns.description' : 'campaigns.description')}
         actions={
           canWrite && (
             <button type="button" className="bm-btn bm-btn--primary" onClick={() => setCreating(true)}>
@@ -66,7 +70,7 @@ export function CampaignsPage() {
             label={t('campaigns.status')}
             value={draft.status}
             onChange={(status) => setDraft({ ...draft, status })}
-            options={CAMPAIGN_STATUSES.map((value) => ({ value, label: t(`enum.CampaignStatus.${value}`) }))}
+            options={statusOptions.map((value) => ({ value, label: t(`enum.CampaignStatus.${value}`) }))}
             placeholder={t('form.all')}
           />
           <DateField label={t('campaigns.effectiveOn')} value={draft.effectiveOn} onChange={(effectiveOn) => setDraft({ ...draft, effectiveOn })} />
@@ -74,7 +78,11 @@ export function CampaignsPage() {
             {t('common.apply')}
           </button>
         </form>
-        <QueryContent query={campaigns} isEmpty={(data) => data.items.length === 0} empty={t('campaigns.empty')}>
+        <QueryContent
+          query={campaigns}
+          isEmpty={(data) => data.items.length === 0}
+          empty={t(isResidentView ? 'myCampaigns.empty' : 'campaigns.empty')}
+        >
           {(data) => (
             <>
               <div className="bm-table-wrap">
@@ -92,12 +100,12 @@ export function CampaignsPage() {
                     {data.items.map((campaign) => (
                       <tr key={campaign.campaignId}>
                         <th scope="row">
-                          <Link to={`/campaigns/${campaign.campaignId}`} style={{ textDecoration: 'none' }}>
+                          <Link to={`${linkBase}/${campaign.campaignId}`} style={{ textDecoration: 'none' }}>
                             {campaign.campaignCode}
                           </Link>
                         </th>
                         <td>{campaign.campaignName}</td>
-                        <td className="bm-tabular">{formatPeriod(campaign.startsOn, campaign.endsOn)}</td>
+                        <td className="bm-tabular">{formatPeriod(campaign.startsOn, campaign.endsOn ?? null)}</td>
                         <td>
                           <StatusBadge status={campaign.status} label={t(`enum.CampaignStatus.${campaign.status}`)} />
                         </td>
@@ -110,6 +118,11 @@ export function CampaignsPage() {
             </>
           )}
         </QueryContent>
+        {isResidentView && (
+          <div className="bm-card__body">
+            <p className="bm-hint">{t('myCampaigns.voluntaryHint')}</p>
+          </div>
+        )}
       </section>
       {creating && <CampaignFormDialog onClose={() => setCreating(false)} onSaved={(campaign) => navigate(`/campaigns/${campaign.campaignId}`)} />}
     </div>
