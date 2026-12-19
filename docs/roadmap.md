@@ -1,43 +1,27 @@
 # Roadmap theo sprint
 
-**Bản dự báo v0.2, chưa bắt đầu sprint nào.** Backend được viết mới từ khung hiện tại. Nhịp đề xuất: hai tuần/sprint; ngày bắt đầu, capacity và deadline đang OPEN. Không suy ra đây là cam kết giao trong 14 tuần.
+**Cập nhật 2026-12-19 theo tiến độ thực tế trên `main` (`c77d648`).** Bản v0.2 ban đầu dự báo 7 sprint tuần tự (14 tuần) cho giả định làm nối tiếp từng module. Trong thực tế, nhờ có 5 Developers làm việc song song theo ranh giới `<module>.api` (từ Sprint 2), nhóm đã rút gọn và hoàn thành toàn bộ lõi Backend + Web Frontend + Hardening + đóng gói Deploy trong **4 Sprint (`2026-10-24` – `2026-12-19`)**, còn **Sprint 5 (`Proposed`)** cho Backend Reporting và hoàn tất vận hành.
 
 ## 1. Product Goal và cách đọc
 
-Mục tiêu sản phẩm: ban quản trị có thể quản lý dữ liệu chung cư và thực hiện luồng lập phí -> ghi nhận thu -> xem báo cáo qua backend có phân quyền, số liệu truy nguyên được.
+Mục tiêu sản phẩm: ban quản trị quản lý dữ liệu chung cư và thực hiện luồng lập phí → ghi nhận thu → xem báo cáo qua backend có phân quyền và giao diện web, số liệu truy nguyên được.
 
-Các sprint dưới đây dự báo thứ tự theo phụ thuộc và giá trị. Mỗi sprint phải tạo một lát cắt API dùng được, gồm thiết kế vừa đủ, implementation, test và tài liệu liên quan. Chỉ Planning mới chọn phạm vi thực tế; sau Review có thể chia nhỏ, đổi ưu tiên hoặc bổ sung sprint dựa trên bằng chứng.
+Nguyên tắc tổ chức:
+- Các Sprint chạy **nối tiếp nhau trên cùng 1 nhánh `main`**; bên trong mỗi Sprint có **nhiều Track chạy song song** theo ranh giới `<module>.api` và hội tụ về 1 Increment tích hợp cuối Sprint.
+- Trạng thái từng item nằm duy nhất tại [backlog.md](backlog.md); quy trình Agile ở [agile.md](agile.md); tiêu chí chất lượng ở [testing.md](testing.md).
 
-Trạng thái và acceptance của từng item nằm ở [backlog.md](backlog.md); cách làm ở [agile.md](agile.md); chất lượng ở [testing.md](testing.md). Không có giai đoạn test/security chỉ dành riêng cuối dự án.
+## 2. Lộ trình 5 Sprint (Thực tế Sprint 1–4 & Đề xuất Sprint 5)
 
-## 2. Dự báo các sprint
+| Sprint | Mốc thời gian | Trạng thái | Sprint Goal | Các Track song song / Item chính | Tài liệu sprint |
+|---|---|---|---|---|---|
+| **1 - Identity** | `24/10 – 06/11/2026` | **Closed** | Người dùng hợp lệ đăng nhập, duy trì/thu hồi phiên an toàn bằng JWT + refresh rotation; quản trị xác minh và hồ sơ `Person` | `BM-001`..`BM-005` (`Phuc`); khởi động thăm dò `BM-006`/`BM-008` cuối sprint | [sprint-01.md](sprints/sprint-01.md) |
+| **2 - Property, Residency & Kiến trúc `.api`** | `07/11 – 25/11/2026` | **Closed** | Quản lý trọn vẹn căn hộ, sở hữu/chuyển nhượng/người chịu phí, hộ khẩu và lịch sử cư trú trên MySQL thật qua hợp đồng `.api` | **3 Track song song:** Property `BM-006..007` (`thanhnguyen4079`), Residency `BM-008..009` (`hunganh`), `shared`/`security`/`identity.api` + MySQL test (`Phuc`, `allking1`) → PR #6, #7 | [sprint-02.md](sprints/sprint-02.md) |
+| **3 - Tài chính lõi, Thông báo, Chatbot API & Web GĐ1** | `26/11 – 12/12/2026` | **Closed** | Dùng được Web GĐ1 cho Identity/Property/Residency; hoàn thiện song song lõi Billing, Collection, Contribution, Notification và Chatbot Backend | **5 Track song song:** Web GĐ1 `BM-021a` (`NhatMinh0311`), Identity/Notification `BM-022a..c` (`Phuc`), Contribution `BM-015..016a` (`hunganh`), Billing & Collection `BM-010..014`, `016b` (`thanhnguyen4079`), Chatbot API `BM-023a` (`Ha Tien Khiem`) → PR #8, #9, #11 | [sprint-03.md](sprints/sprint-03.md) |
+| **4 - Tích hợp toàn trình, Web GĐ2, Hardening & Deploy** | `13/12 – 19/12/2026` | **Closed** | Toàn hệ thống chạy thật không mock (gồm Excel, thông báo tự động, Chatbot Web), xử lý lỗi bảo mật/concurrency sau review và đóng gói production Docker Compose | **5 Track song song:** Hợp nhất `V10..V13` + Excel + sự kiện thông báo, Web GĐ2 `BM-021b` + gỡ mock + UI/Noel E2E, Chatbot Web + Luật Nhà ở `BM-023b`, Hardening PR #25 (`458/458` test PASS), Production Deploy `BM-020` (PR #23) → PR #12–#27 | [sprint-04.md](sprints/sprint-04.md) |
+| **5 - Reporting Backend, Vận hành & Nợ kỹ thuật** | Chưa chốt lịch | **Proposed** | Báo cáo tài chính và thống kê cư trú trực tiếp từ API nguồn `reporting/`, diễn tập backup/restore và đóng các lỗi nhỏ FE sau review | **3 Track song song đề xuất:** Backend `reporting/` (`BM-017`, `BM-018`), Hardening FE + nối báo cáo (`BM-021`), Diễn tập vận hành & bàn giao (`BM-019`, hoàn tất `BM-020`) | [sprint-05.md](sprints/sprint-05.md) |
 
-| Sprint | Sprint Goal đề xuất | Increment demo được | Item ứng viên / phụ thuộc |
-|---|---|---|---|
-| 1 - Identity | Người dùng hợp lệ đăng nhập và truy cập API được bảo vệ, có vòng đời phiên rõ ràng | Account được cấp an toàn -> login -> gọi API bảo vệ -> refresh -> logout/đổi mật khẩu theo policy | BM-001..BM-004; BM-005 tùy chọn sau refine. O-01/O-02 phải chốt |
-| 2 - Property | Nhân sự có quyền tra cứu và quản lý tài sản cùng quan hệ sở hữu tối thiểu | Tạo/tra cứu tài sản -> ghi nhận sở hữu hợp lệ -> xem kết quả và lỗi ngày/quyền | BM-006/BM-007; O-04/O-05/O-06, Identity |
-| 3 - Residency | Nhân sự có quyền quản lý hộ và ghi nhận thay đổi nơi ở mà vẫn tách biệt sở hữu | Tạo hộ/thành viên -> bố trí nơi ở -> chuyển/rời theo ngày -> tra cứu lịch sử | BM-008/BM-009; O-04/O-07, Property |
-| 4 - Billing | Nhân sự có quyền lập khoản phí theo kỳ có thể giải thích được từ dữ liệu đầu vào | Cấu hình policy hợp lệ -> lập hóa đơn cho phạm vi nhỏ -> xem chi tiết/số phải thu, thử retry | BM-010..BM-012; O-06/O-08/O-11, Property |
-| 5 - Collection | Nhân sự có quyền ghi nhận thu phí và đối chiếu tiền đã thu với nghĩa vụ | Ghi thu thủ công -> biên nhận/phân bổ -> cập nhật còn phải thu -> kiểm tra retry/VOID; không refund/prepayment | BM-013/BM-014; O-09/O-10, Billing |
-| 6 - Contribution | Ban quản trị mở đợt đóng góp tự nguyện và ghi nhận đúng đối tượng, không tạo nợ bắt buộc | Tạo đợt -> ghi đóng góp -> xem tổng theo đợt/hộ, đối chiếu nguồn tiền | BM-015/BM-016; chốt contract ghi nhận tiền, Residency và Collection |
-| 7 - Reporting | Ban quản trị trả lời được câu hỏi về thu phí/đóng góp/cư trú bằng số liệu có nguồn | Báo cáo có filter/quyền -> truy nguyên nguồn -> demo luồng sản phẩm tích hợp và hướng dẫn vận hành | BM-017..BM-020; dữ liệu từ các Increment trước |
+## 3. Quy tắc điều chỉnh dự báo
 
-Tên và Goal là bản đề xuất trước Planning. Các item sở hữu/cư trú/tài chính có thể phải chia thành nhiều story và nhiều sprint nếu quá lớn. Không cắt kiểm tra quyền, transaction hoặc test bắt buộc để giữ nguyên số sprint.
-
-## 3. Điều cần chốt trước Sprint 1
-
-- Vai trò/người đảm nhiệm và capacity; cadence hai tuần có phù hợp không.
-- Ma trận quyền v1, cách cấp account khởi đầu; phạm vi có/không có self-registration.
-- Access JWT + refresh token: dạng refresh, TTL, truyền/lưu credential, rotation/reuse, logout và thay đổi account/role.
-- MySQL version, môi trường test và CI, lựa chọn dependency tối thiểu.
-- Tiêu chí demo tối thiểu và DoD của nhóm.
-
-Chi tiết ở [kế hoạch Sprint 1](sprints/sprint-01.md). Không bắt đầu code phần còn chặn bằng quyết định ngầm.
-
-## 4. Quy tắc điều chỉnh dự báo
-
-Sau mỗi Review, cập nhật roadmap dựa trên Increment thật, phản hồi, phần chưa xong và capacity mới. Giữ backlog ID nếu chỉ đổi sprint; khi tách story thì tạo ID mới và ghi quan hệ với item gốc.
-
-Các phụ thuộc có thể được giảm bằng contract nhỏ, nhưng không tạo dữ liệu giả trong sản phẩm để giả lập module đã xong. Test fixture/demo giả phải được ghi rõ.
-
-V2 chỉ đưa vào roadmap khi có yêu cầu: parking, điện/nước/internet, notification mở rộng, tích hợp thanh toán. Chưa dự báo thời gian hoặc dựng trước hạ tầng cho các phần này.
+- Sau mỗi Sprint Review, cập nhật roadmap theo Increment thực tế và kết quả kiểm chứng; không khai khống hạng mục chưa đạt DoD.
+- Giữ ổn định Backlog ID; khi phát hiện trùng mã (như `BM-022` từng dùng cho cả Notification và Chatbot ở Sprint 3), chuẩn hóa mã mới (`BM-023`) và ghi vết minh bạch trong [backlog.md](backlog.md) và file Sprint liên quan.
+- Phạm vi V2 ngoài kế hoạch hiện tại: parking, điện/nước/internet, gửi email/SSE, thanh toán trực tuyến/đối soát tự động, refund/prepayment (xem [domain.md](domain.md#7-ngoài-v1)).

@@ -1,6 +1,6 @@
 # BlueMoon Backend
 
-Backend quản lý chung cư BlueMoon, viết mới từ khung Spring Boot. Repository chứa backend REST API và web frontend (`frontend/`); bộ tài liệu v0.2 cập nhật ngày 2026-10-24.
+Backend quản lý chung cư BlueMoon, viết mới từ khung Spring Boot. Repository chứa backend REST API (`src/`), web frontend (`frontend/`) và cấu hình triển khai production (`deploy/`); tài liệu cập nhật ngày `2026-12-19`.
 
 ## 1. Bắt đầu tại đây
 
@@ -16,14 +16,14 @@ AI dùng cùng tài liệu với thành viên nhóm; không cần đọc chat ho
 
 | Thành phần | Trạng thái |
 |---|---|
-| Stack | Spring Boot 4.0.0, Java/compiler release 25, Maven Wrapper 3.9.15; theo `pom.xml` và wrapper properties |
-| Dependency có sẵn | Spring MVC, JPA, Security, Validation, MySQL connector, JJWT 0.12.6, Jackson JSR310, H2 (test scope) |
-| Source | Module Identity hoàn chỉnh (Controller, Service, Repository, Entity, DTO, Security Filter, Global Exception Handler); 6 module còn lại giữ cấu trúc khung |
-| Database | Flyway migration `V1__create_identity.sql` và `V2__create_refresh_token_and_audit_log.sql` sẵn sàng |
-| Kiểm chứng Maven | `clean verify` BUILD SUCCESS; 40 test (Unit test + MockMvc/H2 Integration test) PASS 100% |
-| JWT / Bảo mật | HMAC SHA-256 access JWT, Refresh Token rotation (family id, SHA-256 hash, reuse detection, absolute expiry 7 ngày), credentials version invalidation, lockout policy |
-| API Contract | 20 endpoint Identity được định nghĩa chi tiết tại [docs/api/identity.md](docs/api/identity.md) |
-| Git | Thư mục hiện chưa được Git nhận diện là repository; chưa có remote/nhánh/commit |
+| Stack Backend | Spring Boot 4.0.0, Java/compiler release 25, Maven Wrapper 3.9.15; theo `pom.xml` |
+| Dependency chính | Spring MVC, Data JPA, Security, Validation, MySQL Connector/J, Flyway, JJWT 0.12.6, Jackson JSR310, Springdoc OpenAPI 3.2.0, Apache POI 5.4.1 (Excel `.xlsx`) |
+| Modules Backend | Đã triển khai 8 module nghiệp vụ (`identity`, `property`, `residency`, `billing`, `collection`, `contribution`, `notification`, `chatbot`) cùng nền `shared`/`security`; còn `reporting` (`BM-017`/`BM-018`) dự kiến Sprint 5 |
+| Database & Migration | MySQL 8 + Flyway `ddl-auto: validate`, 12 migration (`V1`, `V3`–`V13`) tại `src/main/resources/db/migration/` |
+| Kiểm chứng Backend | `sh ./mvnw verify` trên MySQL 8.4 trống (`bluemoon_test`): **458/458 tests PASS**, `BUILD SUCCESS` |
+| Web Frontend & Deploy | React/Vite/TypeScript tại `frontend/` (đã gỡ dev mock, `oxlint` 0 lỗi, `tsc -b && vite build` PASS, có Playwright E2E) và Docker Compose production + Nginx/TLS tại [deploy/README.md](deploy/README.md) |
+| API Contracts | Đầy đủ tài liệu từng module tại `docs/api/` (`identity`, `property`, `residency`, `billing`, `collection`, `contribution`, `notification`, `chatbot`) |
+| Git & Sprint | Đã hoàn thành Sprint 1–4 (PR #6–#27 đã merge `origin/main`); xem [roadmap.md](docs/roadmap.md) và [backlog.md](docs/backlog.md) |
 
 Mục này mô tả code/config thực tế. Roadmap, sơ đồ và checklist không phải bằng chứng đã triển khai. BM-001 thiết lập nền chạy/test/DB trước các chức năng phụ thuộc.
 
@@ -33,16 +33,18 @@ Mục này mô tả code/config thực tế. Roadmap, sơ đồ và checklist kh
 |---|---|
 | [AGENTS.md](AGENTS.md) | Luật code và làm việc dành cho AI; ngắn, áp dụng toàn repo |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Một người làm một chức năng: nhánh -> code/test/migration -> PR -> merge |
+| [conventions.md](docs/conventions.md) | Quy ước nhóm hằng ngày: test MySQL, mã lỗi, migration, ngày giờ, quyền và phân vùng sở hữu file |
 | [domain.md](docs/domain.md) | Phạm vi, luật kế thừa mới nhất, role và các câu hỏi còn mở |
 | [architecture.md](docs/architecture.md) | Module, DTO, dependency, API và SQL migration |
 | [Sơ đồ package](src/main/java/com/project/bluemoon/README.md) | Nơi đặt code và trách nhiệm từng thư mục |
 | [development.md](docs/development.md) | Điều kiện môi trường, cấu hình và lệnh chạy |
 | [frontend/README.md](frontend/README.md) | Cách chạy web frontend cùng backend dev trong container; [DESIGN.md](frontend/DESIGN.md) cho hệ thiết kế |
+| [deploy/README.md](deploy/README.md) | Triển khai production bằng Docker Compose, Nginx, HTTPS và backup/restore |
 | [testing.md](docs/testing.md) | Test theo rủi ro, bằng chứng và DoD |
 | [agile.md](docs/agile.md) | Vai trò, Planning/Daily/Review/Retro và nguồn trạng thái |
 | [roadmap.md](docs/roadmap.md) | Dự báo sprint, điều chỉnh theo kết quả thực tế |
 | [backlog.md](docs/backlog.md) | Danh sách việc, acceptance và trạng thái duy nhất |
-| [Sprint 1](docs/sprints/sprint-01.md) / [mẫu sprint](docs/sprints/template.md) | Goal, phạm vi ứng viên, kế hoạch và kết quả sprint |
+| [Sprint 1](docs/sprints/sprint-01.md) · [Sprint 2](docs/sprints/sprint-02.md) · [Sprint 3](docs/sprints/sprint-03.md) · [Sprint 4](docs/sprints/sprint-04.md) · [Sprint 5](docs/sprints/sprint-05.md) / [mẫu sprint](docs/sprints/template.md) | Goal, phạm vi, kế hoạch track song song, kiểm chứng và kết quả từng sprint |
 | [Quyết định](docs/decisions/README.md) | Lưu bối cảnh, lý do và nguồn chốt thay đổi đáng kể |
 
 ## 4. Cách đọc quyết định
