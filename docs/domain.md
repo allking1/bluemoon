@@ -112,6 +112,10 @@ Chọn `identity` làm chủ quản Person là BASELINE tổ chức code để t
 
 Chốt và cập nhật đáp án tại đây/ADR khi giao story; chỉ dừng phần phụ thuộc trực tiếp. Chưa có đơn giá thật, danh sách căn/người hoặc schema cuối cùng; không tự tạo dữ liệu production.
 
+**BM-024 (CONFIRMED) — Thẻ và phí gửi xe:** Người dùng đang là thành viên hiệu lực của hộ `ACTIVE` có cư trú chính tại `APARTMENT` hoặc `PENTHOUSE` có thể xin cấp thẻ. Quản lý duyệt, từ chối, cấp tại quầy hoặc vô hiệu hóa. Thẻ được giữ để đối chiếu lịch sử. Đơn chờ và thẻ đang hoạt động giữ chỗ biển số; số thẻ đang hoạt động là duy nhất. Phải xử lý hết đơn chờ và thẻ hoạt động trước khi đóng hộ. Hệ thống thông báo trong ứng dụng khi gửi đơn và khi quản lý ra quyết định.
+
+Phí xe được lập theo số thẻ đã duyệt và nơi cư trú chính của hộ tại ngày 01 của kỳ. Hiệu lực dùng `[validFrom, validTo)` và tính trọn tháng theo L-04. Đơn giá cấu hình trong `fee_type`/`fee_rate` (bảng giá mẫu 70.000 đ/xe máy và 1.200.000 đ/ô tô mỗi tháng tại căn hộ/penthouse). Căn có số lượng 0 không sinh dòng phí cho loại xe đó. Có xe mà chưa có đơn giá hiệu lực thì áp dụng L-09. Giữ người chịu phí, quyền xem và khả năng sửa nháp theo L-03/L-07/L-08.
+
 ## 7. Ngoài V1
 
-JavaFX/Android trong repo này; chủ sở hữu tổ chức; hợp đồng thuê; grants xem phí; payment gateway/đối soát tự động; refund/prepayment/chi tiền; sửa/lịch sử diện tích sau ACTIVE; multi-tenant/microservices. Parking, điện/nước/internet và notification mở rộng để backlog V2 khi được yêu cầu.
+JavaFX/Android trong repo này; chủ sở hữu tổ chức; hợp đồng thuê; grants xem phí; payment gateway/đối soát tự động; refund/prepayment/chi tiền; sửa/lịch sử diện tích sau ACTIVE; multi-tenant/microservices. Điện/nước/internet và notification mở rộng để backlog V2 khi được yêu cầu.

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CALCULATION_METHODS, createFeeType, updateFeeType, type CalculationMethod, type FeeType } from '../../api/billing'
+import { CALCULATION_METHODS, QUANTITY_SOURCES, type QuantitySource, createFeeType, updateFeeType, type CalculationMethod, type FeeType } from '../../api/billing'
 import { FormDialog } from '../../components/Dialog'
 import { CheckboxField, SelectField, TextField } from '../../components/form'
 import { feeTypeLookup } from '../../lib/lookups'
@@ -15,6 +15,7 @@ export function FeeTypeFormDialog({ feeType, onClose, onSaved }: { feeType?: Fee
   const [feeCode, setFeeCode] = useState(feeType?.feeCode ?? '')
   const [feeName, setFeeName] = useState(feeType?.feeName ?? '')
   const [method, setMethod] = useState<CalculationMethod | ''>(feeType?.calculationMethod ?? '')
+  const [quantitySource, setQuantitySource] = useState<QuantitySource>(feeType?.quantitySource ?? 'MANUAL')
   const [unitOfMeasure, setUnitOfMeasure] = useState(feeType?.unitOfMeasure ?? '')
   const [mandatory, setMandatory] = useState(feeType?.mandatory ?? false)
   const [active, setActive] = useState(feeType?.active ?? true)
@@ -39,7 +40,7 @@ export function FeeTypeFormDialog({ feeType, onClose, onSaved }: { feeType?: Fee
       }}
       onSubmit={async () => {
         if (!method) return
-        const input = { feeName: feeName.trim(), calculationMethod: method, unitOfMeasure: unitOfMeasure.trim(), mandatory, active }
+        const input = { feeName: feeName.trim(), calculationMethod: method, quantitySource: method === 'QUANTITY_RATE' ? quantitySource : 'MANUAL' as const, unitOfMeasure: unitOfMeasure.trim(), mandatory, active }
         const saved = feeType
           ? await updateFeeType(feeType.id, { ...input, version: feeType.version })
           : await createFeeType({ ...input, feeCode: feeCode.trim().toUpperCase() })
@@ -69,6 +70,12 @@ export function FeeTypeFormDialog({ feeType, onClose, onSaved }: { feeType?: Fee
         error={errors.method}
         hint={method ? t(`fees.methodHint.${method}`) : feeType ? t('fees.methodLockedHint') : undefined}
       />
+      {method === 'QUANTITY_RATE' && <SelectField<QuantitySource>
+        label={t('parking.quantitySource')}
+        value={quantitySource}
+        onChange={(value) => setQuantitySource(value || 'MANUAL')}
+        options={QUANTITY_SOURCES.map((value) => ({ value, label: t(`parking.sources.${value}`) }))}
+      />}
       <CheckboxField label={t('fees.mandatoryLabel')} checked={mandatory} onChange={setMandatory} hint={t('fees.mandatoryHint')} />
       <CheckboxField label={t('fees.activeLabel')} checked={active} onChange={setActive} hint={t('fees.activeHint')} />
     </FormDialog>

@@ -49,6 +49,7 @@ public final class ResidencyTestFixtures {
     private static final String SQL_INSERT_PERSON = loadSql("residency/insert_person.sql");
     private static final String SQL_INSERT_ACTIVE_ACCOUNT = loadSql("residency/insert_active_account.sql");
     private static final String SQL_INSERT_USER_ROLE = loadSql("residency/insert_user_role.sql");
+    private static final String SQL_DELETE_PARKING_CARDS = loadSql("residency/delete_parking_cards_by_household.sql");
     private static final String SQL_DELETE_UNIT = loadSql("residency/delete_unit_by_id.sql");
     private static final String SQL_FIND_NOTIFICATION_MESSAGE_IDS_BY_ACCOUNT =
             loadSql("residency/find_notification_message_ids_by_account.sql");
@@ -251,6 +252,7 @@ public final class ResidencyTestFixtures {
                         .forEach(allHouseholdIds::add);
             }
             if (!allHouseholdIds.isEmpty()) {
+                allHouseholdIds.forEach(id -> jdbc.update(SQL_DELETE_PARKING_CARDS, id));
                 occupancies.deleteAllInBatch(occupancies.findByHousehold_IdIn(allHouseholdIds));
                 occupancyChanges.deleteAllInBatch(occupancyChanges.findByHousehold_IdIn(allHouseholdIds));
                 memberships.deleteAllInBatch(memberships.findByHousehold_IdIn(allHouseholdIds));

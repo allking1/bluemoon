@@ -104,4 +104,21 @@ public interface HouseholdOccupancyRepository extends JpaRepository<HouseholdOcc
     List<HouseholdOccupancy> findEffectiveByHouseholdId(
             @Param("householdId") long householdId,
             @Param("effectiveOn") LocalDate effectiveOn);
+
+    @Query("""
+            select distinct o.unitId
+            from HouseholdOccupancy o
+            join o.household h
+            join HouseholdMembership m on m.household = h
+            where m.personId = :personId
+              and h.status = :householdStatus
+              and o.validFrom <= :effectiveOn
+              and (o.validTo is null or o.validTo > :effectiveOn)
+              and m.validFrom <= :effectiveOn
+              and (m.validTo is null or m.validTo > :effectiveOn)
+            """)
+    List<Long> findDistinctActiveUnitIdsByResidentPersonId(
+            @Param("personId") long personId,
+            @Param("householdStatus") HouseholdStatus householdStatus,
+            @Param("effectiveOn") LocalDate effectiveOn);
 }

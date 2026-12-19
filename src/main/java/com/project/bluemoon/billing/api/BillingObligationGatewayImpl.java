@@ -21,4 +21,15 @@ class BillingObligationGatewayImpl implements BillingObligationGateway {
     public void reverseFeeReceipts(List<FeeAllocationCommand> commands) {
         invoiceService.reverseFeeReceipts(commands);
     }
+
+    @Override
+    public long getInvoiceBilledPersonId(long invoiceId) {
+        return invoiceService.getInvoiceBilledPersonId(invoiceId);
+    }
+
+    @Override
+    public List<BillableFeeLineSnapshot> findUnpaidFeeLinesForInvoice(
+            long invoiceId, Long requiredBilledPersonId) {
+        return invoiceService.findUnpaidFeeLinesForInvoice(invoiceId, requiredBilledPersonId);
+    }
 }

@@ -9,6 +9,7 @@ import com.project.bluemoon.notification.api.SystemNotificationCommand;
 import java.math.BigDecimal;
 import java.text.NumberFormat;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -75,6 +76,58 @@ public class CollectionNotificationListener {
                     "PAYMENT_RECORDED:" + event.paymentId()));
         } catch (RuntimeException ex) {
             log.warn("Failed to deliver payment notification for payment {}", event.paymentId(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onPaymentRequestEvent(PaymentRequestNotificationEvent event) {
+        try {
+            if (event.type() == PaymentRequestNotificationEvent.EventType.SUBMITTED) {
+                List<Long> accountantIds =
+                        accountDirectory.findActiveAccountIdsByRoleCodes(List.of("ACCOUNTANT"));
+                if (accountantIds.isEmpty()) {
+                    return;
+                }
+                String title = "Cư dân đã chuyển khoản " + event.referenceCode();
+                String content = String.format(
+                        "Cư dân %s vừa xác nhận chuyển khoản %s đồng (mã %s). Vui lòng đối chiếu sao kê và duyệt.",
+                        event.payerName(),
+                        formatVnd(event.totalAmount()),
+                        event.referenceCode());
+                notificationPublisher.publishSystemNotification(new SystemNotificationCommand(
+                        NotificationApiCategory.PAYMENT,
+                        NotificationApiPriority.NORMAL,
+                        title,
+                        content,
+                        new LinkedHashSet<>(accountantIds),
+                        "PAYMENT_REQUEST",
+                        event.requestId(),
+                        "PAYMENT_REQUEST_SUBMITTED:" + event.requestId()));
+            } else if (event.type() == PaymentRequestNotificationEvent.EventType.REJECTED) {
+                Map<Long, Long> accountByPerson =
+                        accountDirectory.findActiveAccountIdsByPersonIds(Set.of(event.payerPersonId()));
+                if (accountByPerson.isEmpty()) {
+                    return;
+                }
+                String title = "Yêu cầu thanh toán " + event.referenceCode() + " bị từ chối";
+                String content = String.format(
+                        "Yêu cầu thanh toán %s (%s đồng) đã bị từ chối. Lý do: %s.",
+                        event.referenceCode(),
+                        formatVnd(event.totalAmount()),
+                        event.message() != null ? event.message() : "Không khớp giao dịch");
+                notificationPublisher.publishSystemNotification(new SystemNotificationCommand(
+                        NotificationApiCategory.PAYMENT,
+                        NotificationApiPriority.IMPORTANT,
+                        title,
+                        content,
+                        new LinkedHashSet<>(accountByPerson.values()),
+                        "PAYMENT_REQUEST",
+                        event.requestId(),
+                        "PAYMENT_REQUEST_REJECTED:" + event.requestId()));
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Failed to deliver payment request notification {}", event.requestId(), ex);
         }
     }
 

@@ -7,6 +7,7 @@ import {
   DEMO_ACCOUNTS_SUMMARY,
   NAMED_STAFF_AND_RESIDENTS,
   PENDING_AND_REJECTED_ACCOUNTS,
+  PARKING_FEE_TYPES,
   UNITS_SPEC,
   buildExtraPersons,
 } from './lib/data.mjs'
@@ -514,8 +515,39 @@ async function seedResidency(api, managerToken, personsByKey, unitsByCode, dates
   return { householdsByCode }
 }
 
+async function seedParkingCards(api, managerToken, householdsByCode, dates, demoPassword) {
+  for (const [householdCode, vehicleType, licensePlate, cardNumber, validFrom] of [
+    ['H-001', 'MOTORBIKE', 'DEMO-XM-001', 'DEMO-PC-001', dates.m3Day05],
+    ['H-002', 'MOTORBIKE', 'DEMO-XM-002', 'DEMO-PC-002', dates.m10Start],
+    ['H-002', 'MOTORBIKE', 'DEMO-XM-003', 'DEMO-PC-003', dates.m10Start],
+    ['H-004', 'CAR', 'DEMO-OT-001', 'DEMO-PC-004', dates.m10Start],
+    ['H-018', 'CAR', 'DEMO-OT-002', 'DEMO-PC-005', dates.m10Start],
+  ]) {
+    const householdId = householdsByCode.get(householdCode).householdId
+    const card = await api.request('POST', `/households/${householdId}/parking-cards`, {
+      token: managerToken, json: { vehicleType, licensePlate, cardNumber, validFrom },
+    })
+    if (householdCode === 'H-018') {
+      await api.request('POST', `/parking-cards/${card.cardId}/revoke`, {
+        token: managerToken, json: { validTo: monthDay(dates.m2Ym, 15), reason: 'Đổi xe' },
+      })
+    }
+  }
+
+  const userToken = await api.login('cudan.an', demoPassword)
+  await api.request('POST', '/parking-cards/requests', {
+    token: userToken, json: { vehicleType: 'MOTORBIKE', licensePlate: 'DEMO-XM-004' },
+  })
+  const rejected = await api.request('POST', '/parking-cards/requests', {
+    token: userToken, json: { vehicleType: 'CAR', licensePlate: 'DEMO-OT-003' },
+  })
+  await api.request('POST', `/parking-cards/${rejected.cardId}/reject`, {
+    token: managerToken, json: { reason: 'Cần bổ sung giấy tờ xe' },
+  })
+}
+
 async function seedBilling(api, managerToken, accountantToken, unitsByCode, dates) {
-  // 1) Tạo 4 loại phí theo đủ 4 calculationMethod (đơn giá minh họa)
+  // 1) Tạo loại phí định kỳ và phí phát sinh
   const ftMgmt = await api.request('POST', '/fee-types', {
     token: managerToken,
     json: {
@@ -565,26 +597,18 @@ async function seedBilling(api, managerToken, accountantToken, unitsByCode, date
     })
   }
 
-  const ftParking = await api.request('POST', '/fee-types', {
-    token: managerToken,
-    json: {
-      feeCode: 'PHI_GUI_XE',
-      feeName: 'Phí gửi xe tháng',
-      calculationMethod: 'QUANTITY_RATE',
-      unitOfMeasure: 'xe',
-      mandatory: false,
-      active: true,
-    },
-  })
-  for (const [unitType, price] of [
-    ['APARTMENT', '120000'],
-    ['PENTHOUSE', '150000'],
-    ['KIOSK', '150000'],
-  ]) {
-    await api.request('POST', `/fee-types/${ftParking.id}/rates`, {
+  const parkingFeeIds = new Map()
+  for (const { unitPrice, ...policy } of PARKING_FEE_TYPES) {
+    const type = await api.request('POST', '/fee-types', {
       token: managerToken,
-      json: { unitType, unitPrice: price, validFrom: dates.m12Start, validTo: null },
+      json: { ...policy, calculationMethod: 'QUANTITY_RATE', unitOfMeasure: 'xe', mandatory: true, active: true },
     })
+    parkingFeeIds.set(policy.feeCode, type.id)
+    for (const unitType of ['APARTMENT', 'PENTHOUSE']) {
+      await api.request('POST', `/fee-types/${type.id}/rates`, {
+        token: managerToken, json: { unitType, unitPrice, validFrom: dates.m12Start },
+      })
+    }
   }
 
   const ftRepair = await api.request('POST', '/fee-types', {
@@ -599,9 +623,8 @@ async function seedBilling(api, managerToken, accountantToken, unitsByCode, date
     },
   })
 
-  // 2) Lập & phát hành hóa đơn M-5..M-1 (kèm thêm PHI_GUI_XE vào một số hóa đơn nháp)
+  // 2) Lập & phát hành hóa đơn M-5..M-1, gồm các dòng gửi xe tự động
   const issuedByMonth = new Map()
-  const parkingUnits = new Set(['A-0201', 'A-0202', 'P-0801'])
 
   for (const ym of dates.pastMonths) {
     const dueDate = monthDay(ym, 25)
@@ -612,27 +635,7 @@ async function seedBilling(api, managerToken, accountantToken, unitsByCode, date
 
     const issuedList = []
     for (const summary of gen.createdInvoices) {
-      let currentId = summary.id
-      if ((ym === dates.m2Ym || ym === dates.m1Ym) && parkingUnits.has(summary.unitCodeSnapshot)) {
-        const detail = await api.request('GET', `/invoices/${currentId}`, { token: accountantToken })
-        const existingLines = detail.lines.map((l) => ({
-          feeTypeId: l.feeTypeId,
-          quantity: l.calculationMethodSnapshot === 'QUANTITY_RATE' ? String(l.quantity) : null,
-          externalAmount: l.calculationMethodSnapshot === 'EXTERNAL_AMOUNT' ? String(l.amount) : null,
-          description: l.descriptionSnapshot,
-        }))
-        existingLines.push({
-          feeTypeId: ftParking.id,
-          quantity: summary.unitCodeSnapshot === 'P-0801' ? '3' : '2',
-          externalAmount: null,
-          description: 'Phí gửi xe tháng (bổ sung theo đăng ký xe)',
-        })
-        await api.request('PUT', `/invoices/${currentId}`, {
-          token: accountantToken,
-          json: { dueDate, lines: existingLines, version: detail.version },
-        })
-      }
-      const issued = await api.request('POST', `/invoices/${currentId}/issue`, { token: accountantToken })
+      const issued = await api.request('POST', `/invoices/${summary.id}/issue`, { token: accountantToken })
       issuedList.push(issued)
     }
     issuedByMonth.set(ym, issuedList)
@@ -646,12 +649,11 @@ async function seedBilling(api, managerToken, accountantToken, unitsByCode, date
     const replaced = await api.request('POST', `/invoices/${original.id}/replace`, {
       token: accountantToken,
       json: {
-        cancellationReason: 'Điều chỉnh bổ sung 1 xe máy đăng ký mới trong kỳ',
+        cancellationReason: 'Điều chỉnh ngày đến hạn',
         dueDate: monthDay(dates.m1Ym, 28),
         lines: [
           { feeTypeId: ftMgmt.id, quantity: null, externalAmount: null, description: null },
           { feeTypeId: ftSanitation.id, quantity: null, externalAmount: null, description: null },
-          { feeTypeId: ftParking.id, quantity: '1', externalAmount: null, description: 'Phí gửi 1 xe máy bổ sung' },
         ],
         issueImmediately: true,
       },
@@ -670,7 +672,7 @@ async function seedBilling(api, managerToken, accountantToken, unitsByCode, date
       lines: [
         { feeTypeId: ftMgmt.id, quantity: null, externalAmount: null, description: null },
         { feeTypeId: ftSanitation.id, quantity: null, externalAmount: null, description: null },
-        { feeTypeId: ftParking.id, quantity: '2', externalAmount: null, description: 'Phí gửi 2 xe máy tháng hiện tại' },
+        { feeTypeId: parkingFeeIds.get('PARKING_MOTORBIKE'), quantity: '2', externalAmount: null, description: 'Phí gửi 2 xe máy tháng hiện tại' },
         {
           feeTypeId: ftRepair.id,
           quantity: null,
@@ -686,7 +688,7 @@ async function seedBilling(api, managerToken, accountantToken, unitsByCode, date
   })
 
   console.log(
-    `[seed] Billing done: 4 fee types, M-5..M-1 issued (1 replaced), M0 DRAFT (${m0Gen.createdCount + 1} draft, ${m0Gen.skippedCount} skipped).`,
+    `[seed] Billing done: 5 fee types, M-5..M-1 issued (1 replaced), M0 DRAFT (${m0Gen.createdCount + 1} draft, ${m0Gen.skippedCount} skipped).`,
   )
   return { issuedByMonth }
 }
@@ -1073,6 +1075,7 @@ async function main() {
     const { managerToken, accountantToken, personsByKey } = await seedIdentity(conn, api, demoPassword)
     const { unitsByCode } = await seedProperty(api, managerToken, personsByKey, dates)
     const { householdsByCode } = await seedResidency(api, managerToken, personsByKey, unitsByCode, dates)
+    await seedParkingCards(api, managerToken, householdsByCode, dates, demoPassword)
     const { issuedByMonth } = await seedBilling(api, managerToken, accountantToken, unitsByCode, dates)
     await seedContributionAndCollection(api, managerToken, accountantToken, householdsByCode, issuedByMonth, dates)
     await seedNotificationsAndMarker(api, managerToken, dates)
