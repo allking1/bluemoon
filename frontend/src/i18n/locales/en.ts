@@ -54,6 +54,10 @@ const en: Translation = {
     selectHousehold: 'Please select a household.',
     wholeVnd: 'Enter a whole VND amount greater than 0, e.g. 1,500,000.',
   },
+  account: {
+    open: 'Account of {{name}}',
+    theme: 'Theme',
+  },
   nav: {
     label: 'Main navigation',
     groupOperations: 'Operations',
@@ -166,6 +170,17 @@ const en: Translation = {
     intro: 'Choose an item from the menu to get started.',
     yourRoles: 'Your roles',
     statsTitle: 'Quick figures',
+    resident: {
+      debtTitle: 'Your invoices',
+      remaining: 'Amount due',
+      owingCount: 'Invoices not fully paid',
+      nextDue: 'Next due date',
+      overdue: '{{count}} invoice(s) are past due. Please contact the management office or accountant.',
+      partial: 'You have many invoices; the figures above cover only part of them. See My invoices for the full list.',
+      loadFailed: 'Could not load data. Try reloading the page.',
+      latestTitle: 'Latest notifications',
+      allNotifications: 'See all',
+    },
     stats: {
       units: 'Total units',
       draftUnits: 'Draft units',

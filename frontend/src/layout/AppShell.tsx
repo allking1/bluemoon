@@ -5,13 +5,11 @@ import { pendingVerifications } from '../api/identity'
 import { unreadNotificationCount } from '../api/notification'
 import { itemsForRoles, NAV_GROUP_LABELS, type NavGroup } from '../app/navigation'
 import { useAuth } from '../auth/useAuth'
+import { AccountMenu } from '../components/AccountMenu'
 import { ChatWidget } from '../components/ChatWidget'
 import { BellIcon, MoonIcon } from '../components/icons'
-import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { LoadingRows } from '../components/QueryStates'
-import { ThemeToggle } from '../components/ThemeToggle'
 import { onNotificationsChanged, onVerificationsChanged } from '../lib/events'
-import { initials } from '../lib/initials'
 import { useQuery } from '../lib/useQuery'
 
 const GROUP_ORDER: readonly NavGroup[] = ['main', 'operations', 'finance', 'admin']
@@ -63,11 +61,7 @@ export function AppShell() {
           <span className="bm-brand__tagline">{t('common.appTagline')}</span>
         </Link>
         <div className="bm-header__account">
-          {user.roles.map((role) => (
-            <span key={role} className="bm-chip">
-              {t(`enum.RoleCode.${role}`)}
-            </span>
-          ))}
+          <AccountMenu displayName={displayName} onLogout={() => void logout()} />
           <Link to="/notifications" className="bm-bell" aria-label={t('nav.notificationsUnread', { count: unread.data ?? 0 })}>
             <BellIcon />
             {(unread.data ?? 0) > 0 && (
@@ -76,15 +70,6 @@ export function AppShell() {
               </span>
             )}
           </Link>
-          <span className="bm-avatar" aria-hidden="true">
-            {initials(displayName)}
-          </span>
-          <span>{displayName}</span>
-          <ThemeToggle />
-          <LanguageSwitcher />
-          <button type="button" className="bm-btn bm-btn--link" onClick={() => void logout()}>
-            {t('common.logout')}
-          </button>
         </div>
       </header>
 

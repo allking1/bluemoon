@@ -14,6 +14,7 @@ import { currentMonth } from '../lib/dates'
 import { formatCount } from '../lib/format'
 import { usePageTitle } from '../lib/usePageTitle'
 import { useQuery } from '../lib/useQuery'
+import { ResidentOverview } from './home/ResidentOverview'
 
 type Stat = { key: string; labelKey: PlainKey; to: string; roles: readonly RoleCode[]; load: () => Promise<number> }
 
@@ -26,7 +27,8 @@ const STATS: readonly Stat[] = [
   { key: 'openCampaigns', labelKey: 'home.stats.openCampaigns', to: '/campaigns', roles: ['MANAGER', 'ACCOUNTANT'], load: async () => (await searchCampaigns({ status: 'OPEN', page: 0, size: 1 })).totalElements },
   { key: 'persons', labelKey: 'home.stats.persons', to: '/persons', roles: ['MANAGER', 'ADMIN', 'ACCOUNTANT'], load: async () => (await searchPersons({ page: 0, size: 1 })).totalElements },
   { key: 'pending', labelKey: 'home.stats.pendingVerifications', to: '/verifications', roles: ['ADMIN'], load: async () => (await pendingVerifications(0, 1)).totalElements },
-  { key: 'unread', labelKey: 'home.stats.unreadNotifications', to: '/notifications', roles: ['ADMIN', 'MANAGER', 'ACCOUNTANT', 'USER'], load: async () => (await unreadNotificationCount()).unreadCount },
+  // Cư dân xem thông báo mới ở khối tổng quan riêng (ResidentOverview), không cần ô đếm.
+  { key: 'unread', labelKey: 'home.stats.unreadNotifications', to: '/notifications', roles: ['ADMIN', 'MANAGER', 'ACCOUNTANT'], load: async () => (await unreadNotificationCount()).unreadCount },
 ]
 
 export function HomePage() {
@@ -46,6 +48,7 @@ export function HomePage() {
     <div className="bm-stack" style={{ gap: 20 }}>
       <h1 className="bm-page-title">{t('home.greeting', { name: user.person?.fullName ?? user.username })}</h1>
       <p className="bm-muted">{t('home.intro')}</p>
+      {user.roles.includes('USER') && <ResidentOverview linked={user.person !== null} />}
       {visible.length > 0 && (
         <section aria-labelledby="home-stats">
           <h2 id="home-stats" className="sr-only">
