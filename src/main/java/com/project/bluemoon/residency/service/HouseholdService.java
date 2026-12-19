@@ -442,9 +442,9 @@ public class HouseholdService {
         if (on.isAfter(LocalDate.now(clock.withZone(TimeConstants.BUSINESS_ZONE)))) {
             throw new ConflictException("INVALID_CLOSE_DATE", "Household close date cannot be in the future");
         }
-        if (households.hasOpenParkingCards(householdId, ParkingCardService.OPEN_STATUSES)) {
+        if (households.hasParkingCardsBlockingClosure(householdId, ParkingCardService.OPEN_STATUSES, on)) {
             throw new ConflictException("HOUSEHOLD_HAS_OPEN_PARKING_CARDS",
-                    "Resolve pending requests and revoke active parking cards before closing the household");
+                    "Resolve pending requests and end all parking card periods by the household closure date");
         }
         List<HouseholdMembership> history =
                 memberships.findByHousehold_IdOrderByValidFromAscIdAsc(householdId);

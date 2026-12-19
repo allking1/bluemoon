@@ -147,9 +147,14 @@ public class ParkingCardService {
         return writes.executeReadCommitted(() -> {
             ParkingCard card = lockCard(cardId, null);
             requireStatus(card, ParkingCardStatus.ACTIVE);
-            LocalDate to = defaultDate(request.validTo());
-            if (to.isBefore(card.getValidFrom())) {
-                throw new ConflictException("PARKING_CARD_INVALID_END", "End date cannot precede the start date");
+            LocalDate today = today();
+            LocalDate from = card.getValidFrom();
+            boolean scheduled = from.isAfter(today);
+            LocalDate to = request.validTo() == null ? (scheduled ? from : today) : request.validTo();
+            if (scheduled ? !to.equals(from) : to.isBefore(from) || to.isAfter(today)) {
+                throw new ConflictException("PARKING_CARD_INVALID_END", scheduled
+                        ? "To cancel an unstarted card, its end date must equal its start date"
+                        : "End date must be between the start date and today");
             }
             card.revoke(to, request.reason().trim(), actorId, clock.instant());
             save(card);

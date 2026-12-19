@@ -234,7 +234,7 @@ class ParkingCardMySqlIntegrationTest {
         var resident = fixtures.createActiveAccount("USER", "future-parking");
         LocalDate moveIn = fixtures.today().plusDays(2);
         LocalDate cardStart = moveIn.plusDays(3);
-        long household = createHousehold(resident.personId(), "G", fixtures.today());
+        long household = createHousehold(resident.personId(), "G", fixtures.today().minusDays(1));
         String base = "/api/v1/households/" + household;
         long occupancy = moveIn(household, newUnit("G"), moveIn);
         String plate = "FUTURE-" + suffix.toUpperCase(Locale.ROOT);
@@ -254,21 +254,32 @@ class ParkingCardMySqlIntegrationTest {
                 send(base + "/occupancies/" + occupancy + "/leave", manager, Map.of("validTo", cardStart), 409)
                         .path("errorCode").asText());
 
-        revoke(cardId, cardStart);
+        String revokePath = "/api/v1/parking-cards/" + cardId + "/revoke";
+        assertEquals("PARKING_CARD_INVALID_END",
+                send(revokePath, manager, Map.of("validTo", fixtures.today(), "reason", "Cancelled"), 409)
+                        .path("errorCode").asText());
+        JsonNode cancelled = send(revokePath, manager, Map.of("reason", "Cancelled"), 200);
+        assertEquals("REVOKED", cancelled.path("status").asText());
+        assertEquals(cardStart.toString(), cancelled.path("validTo").asText());
         send(cancelPath, manager, Map.of(), 200);
+        send(base + "/close", manager, Map.of("closedOn", fixtures.today()), 200);
     }
 
     @Test
-    void scheduledRevocationReservesPhysicalNumberUntilItsExclusiveEnd() throws Exception {
-        var resident = fixtures.createActiveAccount("USER", "future-card-number");
+    void revokedCardReservesPhysicalNumberUntilItsExclusiveEnd() throws Exception {
+        var resident = fixtures.createActiveAccount("USER", "prior-card-number");
         LocalDate today = fixtures.today();
-        LocalDate cutoff = today.plusDays(4);
+        LocalDate cutoff = today.minusDays(1);
         long household = createHousehold(resident.personId(), "H", today.minusDays(5));
         moveIn(household, newUnit("H"), today.minusDays(5));
         String issue = "/api/v1/households/" + household + "/parking-cards";
         String number = "PHYSICAL-" + suffix;
         long previous = send(issue, manager, Map.of("vehicleType", "CAR", "licensePlate", "OLD-" + suffix,
-                "cardNumber", number, "validFrom", today), 201).path("cardId").asLong();
+                "cardNumber", number, "validFrom", today.minusDays(4)), 201).path("cardId").asLong();
+        assertEquals("PARKING_CARD_INVALID_END",
+                send("/api/v1/parking-cards/" + previous + "/revoke", manager,
+                        Map.of("validTo", today.plusDays(1), "reason", "Replaced"), 409)
+                        .path("errorCode").asText());
         revoke(previous, cutoff);
 
         assertEquals("PARKING_CARD_NUMBER_EXISTS", send(issue, manager,
@@ -284,6 +295,26 @@ class ParkingCardMySqlIntegrationTest {
         revoke(pending, cutoff);
         send(issue, manager, Map.of("vehicleType", "CAR", "licensePlate", "THIRD-" + suffix,
                 "cardNumber", number, "validFrom", cutoff), 201);
+    }
+
+    @Test
+    void householdClosureCannotCutThroughARevokedCardPeriod() throws Exception {
+        var resident = fixtures.createActiveAccount("USER", "closing-parking");
+        LocalDate today = fixtures.today();
+        LocalDate expiry = today.minusDays(1);
+        long household = createHousehold(resident.personId(), "J", today.minusDays(10));
+        long occupancy = moveIn(household, newUnit("J"), today.minusDays(9));
+        String base = "/api/v1/households/" + household;
+        long cardId = send(base + "/parking-cards", manager,
+                Map.of("vehicleType", "CAR", "licensePlate", "J-" + suffix, "cardNumber", "J-" + suffix,
+                        "validFrom", today.minusDays(8)), 201).path("cardId").asLong();
+        revoke(cardId, expiry);
+        send(base + "/occupancies/" + occupancy + "/leave", manager, Map.of("validTo", today.minusDays(4)), 200);
+
+        assertEquals("HOUSEHOLD_HAS_OPEN_PARKING_CARDS",
+                send(base + "/close", manager, Map.of("closedOn", expiry.minusDays(1)), 409)
+                        .path("errorCode").asText());
+        send(base + "/close", manager, Map.of("closedOn", expiry), 200);
     }
 
     private long createHousehold(long personId, String key, LocalDate from) throws Exception {
