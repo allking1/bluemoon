@@ -361,11 +361,12 @@ public class PaymentRequestService {
             PaymentRequestStatus status,
             String referenceCode,
             Long payerPersonId,
+            Long campaignId,
             int page,
             int size) {
         currentAccount.requireActiveManagerOrAccountant();
         validatePage(page, size);
-        return searchInternal(status, referenceCode, payerPersonId, page, size);
+        return searchInternal(status, referenceCode, payerPersonId, campaignId, page, size);
     }
 
     @Transactional(readOnly = true)
@@ -485,7 +486,7 @@ public class PaymentRequestService {
                     bankRef,
                     receivedAt,
                     receipts);
-            return ApprovalDraft.toRecord(entity.getReferenceCode(), recordRequest);
+            return ApprovalDraft.toRecord(entity.getReferenceCode(), recordRequest, entity.getCreatedAt());
         });
 
         if (draft.existingResponse() != null) {
@@ -494,7 +495,8 @@ public class PaymentRequestService {
 
         String idempotencyKey = "PR-" + draft.referenceCode();
         PaymentService.RecordOutcome outcome =
-                paymentService.recordPaymentForApproval(actorId, idempotencyKey, draft.recordRequest());
+                paymentService.recordPaymentForApproval(
+                        actorId, idempotencyKey, draft.recordRequest(), draft.requestCreatedAt());
 
         return transactionTemplate.execute(status -> {
             PaymentRequestEntity locked = requests.findByIdForUpdate(requestId)
@@ -545,11 +547,12 @@ public class PaymentRequestService {
             PaymentRequestStatus status,
             String referenceCode,
             Long payerPersonId,
+            Long campaignId,
             int page,
             int size) {
         Instant now = clock.instant();
         Specification<PaymentRequestEntity> spec =
-                PaymentRequestSpecifications.matches(status, referenceCode, payerPersonId);
+                PaymentRequestSpecifications.matches(status, referenceCode, payerPersonId, campaignId);
         Page<PaymentRequestEntity> pageResult = requests.findAll(
                 spec,
                 PageRequest.of(
@@ -668,13 +671,15 @@ public class PaymentRequestService {
     private record ApprovalDraft(
             PaymentRequestResponse existingResponse,
             String referenceCode,
-            RecordPaymentRequest recordRequest) {
+            RecordPaymentRequest recordRequest,
+            Instant requestCreatedAt) {
         static ApprovalDraft alreadyApproved(PaymentRequestResponse response) {
-            return new ApprovalDraft(response, null, null);
+            return new ApprovalDraft(response, null, null, null);
         }
 
-        static ApprovalDraft toRecord(String referenceCode, RecordPaymentRequest recordRequest) {
-            return new ApprovalDraft(null, referenceCode, recordRequest);
+        static ApprovalDraft toRecord(
+                String referenceCode, RecordPaymentRequest recordRequest, Instant requestCreatedAt) {
+            return new ApprovalDraft(null, referenceCode, recordRequest, requestCreatedAt);
         }
     }
 }

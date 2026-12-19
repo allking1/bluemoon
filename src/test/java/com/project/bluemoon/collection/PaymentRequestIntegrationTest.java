@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.bluemoon.shared.time.TimeConstants;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -231,6 +232,95 @@ class PaymentRequestIntegrationTest {
                         .header("Authorization", "Bearer " + accountantToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
+    }
+
+    @Test
+    void settlesPreviouslyCreatedQrAtClosureAndRejectsLateReceiptAndNewCollections() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
+        String accountant = createAccountAndLogin("ACCOUNTANT", null, suffix + "A");
+        long personId = createPerson(manager, "QR settlement " + suffix);
+        String resident = createAccountAndLogin("USER", personId, suffix + "R");
+        LocalDate today = LocalDate.now(TimeConstants.BUSINESS_ZONE);
+        long householdId = createHousehold(manager, "H-QRS-" + suffix, personId, today.minusDays(3).toString());
+        long campaign = createOpenCampaign(manager, "QRS-" + suffix, today.minusDays(2), today.plusDays(3));
+        long otherCampaign = createOpenCampaign(manager, "QRO-" + suffix, today.minusDays(2), today.plusDays(3));
+        long timely = createContributionQr(resident, campaign);
+        long late = createContributionQr(resident, campaign);
+        long pending = createContributionQr(resident, campaign);
+        long other = createContributionQr(resident, otherCampaign);
+        for (long requestId : List.of(timely, late, other)) {
+            mvc.perform(post("/api/v1/payment-requests/{id}/submit", requestId)
+                            .header("Authorization", "Bearer " + resident))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("SUBMITTED"));
+        }
+        mvc.perform(get("/api/v1/payment-requests").param("campaignId", String.valueOf(campaign))
+                        .param("status", "SUBMITTED").param("size", "1")
+                        .header("Authorization", "Bearer " + manager))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(late));
+        mvc.perform(get("/api/v1/payment-requests").param("campaignId", String.valueOf(campaign))
+                        .param("status", "PENDING").param("size", "1")
+                        .header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(pending));
+
+        var closed = mvc.perform(post("/api/v1/contribution-campaigns/{id}/close", campaign)
+                        .header("Authorization", "Bearer " + manager))
+                .andExpect(status().isOk()).andReturn();
+        Instant closedAt = Instant.parse(mapper.readTree(closed.getResponse().getContentAsString())
+                .path("closedAt").asText());
+        var approved = mvc.perform(post("/api/v1/payment-requests/{id}/approve", timely)
+                        .header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("receivedAt", closedAt.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED")).andReturn();
+        long paymentId = mapper.readTree(approved.getResponse().getContentAsString()).path("approvedPaymentId").asLong();
+        mvc.perform(get("/api/v1/payments/{id}", paymentId).header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.receipts[0].purposeType").value("CONTRIBUTION"))
+                .andExpect(jsonPath("$.receipts[0].campaignId").value(campaign))
+                .andExpect(jsonPath("$.receipts[0].householdId").value(householdId))
+                .andExpect(jsonPath("$.receipts[0].amount").value(50000));
+
+        mvc.perform(post("/api/v1/payment-requests/{id}/approve", late)
+                        .header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("receivedAt", closedAt.plusNanos(1_000).toString()))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("CAMPAIGN_CLOSED_BEFORE_RECEIPT"));
+        mvc.perform(get("/api/v1/payment-requests/{id}", late).header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUBMITTED"))
+                .andExpect(jsonPath("$.approvedPaymentId").isEmpty());
+        mvc.perform(post("/api/v1/payment-requests/by-campaign/{id}", campaign)
+                        .header("Authorization", "Bearer " + resident)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":50000}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("CAMPAIGN_STATUS_NOT_OPEN"));
+        mvc.perform(post("/api/v1/payments")
+                        .header("Authorization", "Bearer " + accountant)
+                        .header("Idempotency-Key", "QR-MANUAL-" + suffix)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "payerPersonId", personId, "totalAmount", 50000, "paymentMethod", "CASH",
+                                "receivedAt", closedAt.toString(), "receipts", List.of(Map.of(
+                                        "purposeType", "CONTRIBUTION", "campaignId", campaign,
+                                        "householdId", householdId, "amount", 50000))))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("CAMPAIGN_STATUS_NOT_OPEN"));
+    }
+
+    private long createContributionQr(String resident, long campaign) throws Exception {
+        var result = mvc.perform(post("/api/v1/payment-requests/by-campaign/{id}", campaign)
+                        .header("Authorization", "Bearer " + resident)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":50000}"))
+                .andExpect(status().isCreated()).andReturn();
+        return mapper.readTree(result.getResponse().getContentAsString()).path("id").asLong();
     }
 
     private void setupOwnershipAndResponsibility(

@@ -109,7 +109,7 @@ public class PaymentService {
         long actorId = currentAccount.requireActive("ACCOUNTANT");
         // [NEED-TEAM-AGREEMENT: M10] Idempotency-Key truyền qua HTTP Header
         String idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
-        return recordPaymentInternal(actorId, idempotencyKey, request);
+        return recordPaymentInternal(actorId, idempotencyKey, request, null);
     }
 
     /**
@@ -117,13 +117,13 @@ public class PaymentService {
      * {@code PaymentRequest} của cư dân. Không mở transaction ngoài cùng.
      */
     RecordOutcome recordPaymentForApproval(
-            long actorId, String rawIdempotencyKey, RecordPaymentRequest request) {
+            long actorId, String rawIdempotencyKey, RecordPaymentRequest request, Instant requestCreatedAt) {
         String idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
-        return recordPaymentInternal(actorId, idempotencyKey, request);
+        return recordPaymentInternal(actorId, idempotencyKey, request, requestCreatedAt);
     }
 
     private RecordOutcome recordPaymentInternal(
-            long actorId, String idempotencyKey, RecordPaymentRequest request) {
+            long actorId, String idempotencyKey, RecordPaymentRequest request, Instant requestCreatedAt) {
         validateRecordRequest(request);
 
         byte[] requestHash = PaymentRequestHasher.hash(request);
@@ -135,7 +135,7 @@ public class PaymentService {
 
         try {
             PaymentResponse created = transactionTemplate.execute(status ->
-                    persistPaymentTransaction(actorId, idempotencyKey, requestHash, request));
+                    persistPaymentTransaction(actorId, idempotencyKey, requestHash, request, requestCreatedAt));
             return new RecordOutcome(created, true);
         } catch (DataIntegrityViolationException ex) {
             if (containsConstraint(ex, "uq_payment_idempotency")) {
@@ -265,7 +265,8 @@ public class PaymentService {
             long actorId,
             String idempotencyKey,
             byte[] requestHash,
-            RecordPaymentRequest request) {
+            RecordPaymentRequest request,
+            Instant requestCreatedAt) {
         Instant now = clock.instant();
         Instant receivedAt = request.receivedAt() != null ? request.receivedAt() : now;
         // [NEED-TEAM-AGREEMENT: M12] Thời điểm thực nhận không được ở tương lai
@@ -303,11 +304,15 @@ public class PaymentService {
                         .thenComparing(ReceiptAllocationRequest::householdId))
                 .toList();
         if (!contributionItems.isEmpty()) {
-            // [BLOCKED-BY-@hunganh: B4/B5] Dùng ContributionTargetValidator + quy đổi receivedOn theo Asia/Ho_Chi_Minh
             LocalDate receivedOn = LocalDate.ofInstant(receivedAt, TimeConstants.BUSINESS_ZONE);
             for (ReceiptAllocationRequest item : contributionItems) {
-                contributionTargetValidator.validateForCollection(
-                        item.campaignId(), item.householdId(), receivedOn);
+                if (requestCreatedAt != null) {
+                    contributionTargetValidator.validateForSettlement(
+                            item.campaignId(), item.householdId(), requestCreatedAt, receivedAt);
+                } else {
+                    contributionTargetValidator.validateForCollection(
+                            item.campaignId(), item.householdId(), receivedOn);
+                }
             }
         }
 

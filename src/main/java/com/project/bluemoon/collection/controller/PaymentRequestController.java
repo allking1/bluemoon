@@ -33,9 +33,10 @@ public class PaymentRequestController {
             @RequestParam(required = false) PaymentRequestStatus status,
             @RequestParam(required = false) String referenceCode,
             @RequestParam(required = false) Long payerPersonId,
+            @RequestParam(required = false) Long campaignId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(service.search(status, referenceCode, payerPersonId, page, size));
+        return ResponseEntity.ok(service.search(status, referenceCode, payerPersonId, campaignId, page, size));
     }
 
     @GetMapping("/by-invoice/{invoiceId}")

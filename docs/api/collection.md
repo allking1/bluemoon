@@ -11,6 +11,9 @@
 | `POST /api/v1/payments/{paymentId}/void` | `ACCOUNTANT` | — | Đánh dấu `VOIDED` do nhập nhầm (bắt buộc `reason`); giữ nguyên bản ghi (`L-11`), không hard-delete, không hoàn tiền; hoàn đảo `paid_amount` trên `invoice_line` cùng transaction. |
 | `GET /api/v1/payments` | `ACCOUNTANT`, `MANAGER` | `status`, `paymentMethod`, `payerPersonId`, `receivedFrom`, `receivedTo`, `paymentNumber`, `page`, `size` | Danh sách thanh toán phân trang `PageResponse<PaymentSummaryResponse>`. |
 | `GET /api/v1/payments/{paymentId}` | `ACCOUNTANT`, `MANAGER` | — | Chi tiết thanh toán kèm toàn bộ `receipts`. |
+| `GET /api/v1/payment-requests` | `ACCOUNTANT`, `MANAGER` | `status`, `referenceCode`, `payerPersonId`, `campaignId`, `page`, `size` | Danh sách yêu cầu QR. `campaignId` tìm các yêu cầu có ít nhất một dòng thuộc đợt. Kết hợp với `status` để lấy số yêu cầu theo trạng thái qua `totalElements`. |
+
+Khi duyệt yêu cầu QR đóng góp, Collection dùng thời điểm tạo lưu trên yêu cầu và thời điểm thực nhận để kiểm tra đối soát. Đợt đã đóng vẫn xử lý được yêu cầu tạo trước lúc đóng nếu tiền được nhận chậm nhất tại thời điểm đóng. Tạo QR mới và ghi thu trực tiếp vẫn yêu cầu đợt đang `OPEN`. [Hợp đồng Contribution](contribution.md#chữ-ký-và-kiểu-dữ-liệu-trong-comprojectbluemooncontributionapi)
 
 ## 2. Mã lỗi nghiệp vụ (`CollectionErrors`)
 
