@@ -52,7 +52,6 @@ export function UnitFormDialog({ unit, onClose, onSaved }: { unit?: Unit; onClos
         onSaved(saved)
       }}
     >
-      {!unit && <p className="bm-muted">{t('units.createIntro')}</p>}
       <div className="bm-grid-2">
         <TextField label={t('units.unitCode')} value={unitCode} onChange={setUnitCode} error={errors.unitCode} hint={t('units.unitCodeHint')} autoComplete="off" />
         <TextField label={t('units.floor')} value={floor} onChange={setFloor} error={errors.floor} hint={t('units.floorHint')} inputMode="numeric" />

@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { errorMessage } from '../lib/errors'
 import { Alert } from './Alert'
 
-type DialogProps = { title: string; onClose: () => void; children: ReactNode }
+type DialogProps = { title: string; wide?: boolean; onClose: () => void; children: ReactNode }
 
 /** Dùng <dialog> gốc: trình duyệt lo bẫy focus, phím Esc và nền mờ. Chỉ render khi đang mở. */
-export function Dialog({ title, onClose, children }: DialogProps) {
+export function Dialog({ title, wide, onClose, children }: DialogProps) {
   const { t } = useTranslation()
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -17,7 +17,7 @@ export function Dialog({ title, onClose, children }: DialogProps) {
   }, [])
 
   return (
-    <dialog ref={ref} className="bm-dialog" aria-labelledby={titleId} onClose={onClose}>
+    <dialog ref={ref} className={wide ? 'bm-dialog bm-dialog--wide' : 'bm-dialog'} aria-labelledby={titleId} onClose={onClose}>
       <div className="bm-dialog__header">
         <h2 id={titleId} className="bm-dialog__title">
           {title}
@@ -37,6 +37,7 @@ type FormDialogProps = {
   title: string
   submitLabel: string
   tone?: 'primary' | 'danger'
+  wide?: boolean
   onClose: () => void
   /** Trả false nếu dữ liệu chưa hợp lệ (lỗi đã đặt lên từng ô). */
   validate?: () => boolean
@@ -47,7 +48,7 @@ type FormDialogProps = {
 }
 
 /** Hộp thoại có form: hiện lỗi API ở đầu form, khóa nút khi đang gửi, đóng khi thành công. */
-export function FormDialog({ title, submitLabel, tone = 'primary', onClose, validate, onSubmit, onDone, children }: FormDialogProps) {
+export function FormDialog({ title, submitLabel, tone = 'primary', wide, onClose, validate, onSubmit, onDone, children }: FormDialogProps) {
   const { t } = useTranslation()
   const [error, setError] = useState<unknown>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -69,7 +70,7 @@ export function FormDialog({ title, submitLabel, tone = 'primary', onClose, vali
   }
 
   return (
-    <Dialog title={title} onClose={onClose}>
+    <Dialog title={title} wide={wide} onClose={onClose}>
       <form className="bm-dialog__body" onSubmit={handleSubmit} noValidate>
         {error !== null && <Alert tone="danger">{errorMessage(error)}</Alert>}
         {children}

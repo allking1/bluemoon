@@ -81,7 +81,7 @@ export function InvoicesPage() {
       {exporter.error && <Alert tone="danger">{exporter.error}</Alert>}
       <section className="bm-card">
         <form className="bm-filters" onSubmit={apply} role="search">
-          <MonthField label={t('invoices.billingMonth')} value={draft.month} onChange={(month) => setDraft({ ...draft, month })} hint={t('invoices.monthFilterHint')} />
+          <MonthField label={t('invoices.billingMonth')} value={draft.month} onChange={(month) => setDraft({ ...draft, month })} />
           <SelectField<InvoiceStatus>
             label={t('invoices.status')}
             value={draft.status}

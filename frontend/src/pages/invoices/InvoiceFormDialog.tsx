@@ -40,6 +40,7 @@ export function InvoiceFormDialog({ mode, onClose, onSaved }: { mode: Mode; onCl
 
   return (
     <FormDialog
+      wide
       title={titles[mode.kind]}
       submitLabel={mode.kind === 'edit' ? t('common.save') : mode.kind === 'replace' ? t('invoices.replace') : t('invoices.createDraft')}
       onClose={onClose}
@@ -74,7 +75,6 @@ export function InvoiceFormDialog({ mode, onClose, onSaved }: { mode: Mode; onCl
     >
       {mode.kind === 'create' ? (
         <>
-          <p className="bm-muted">{t('invoices.createIntro')}</p>
           <UnitPicker label={t('invoices.unit')} value={unit} onChange={setUnit} error={errors.unit} />
           <div className="bm-grid-2">
             <MonthField label={t('invoices.billingMonth')} value={month} onChange={setMonth} error={errors.month} hint={t('invoices.billingMonthHint')} />

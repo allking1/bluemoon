@@ -10,8 +10,8 @@ export function EffectiveDateControl({ value, onChange }: { value: string; onCha
   const { t } = useTranslation()
   const today = todayIso()
   return (
-    <div className="bm-filters">
-      <DateField label={t('period.viewAt')} value={value} onChange={onChange} hint={t('period.viewAtHint')} />
+    <div className="bm-filters bm-filters--inline">
+      <DateField label={t('period.viewAt')} value={value} onChange={onChange} />
       <div className="bm-row">
         <button type="button" className="bm-btn bm-btn--secondary bm-btn--small" onClick={() => onChange('')}>
           {t('period.allHistory')}
