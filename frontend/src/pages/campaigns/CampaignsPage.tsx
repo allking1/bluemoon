@@ -4,13 +4,13 @@ import { Link, useNavigate } from 'react-router'
 import { CAMPAIGN_STATUSES, RESIDENT_CAMPAIGN_STATUSES, searchCampaigns, type Campaign, type CampaignStatus } from '../../api/contribution'
 import { useIsManager } from '../../auth/useRoles'
 import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
-import { StatusBadge } from '../../components/Badge'
+import { PeriodBadge, StatusBadge } from '../../components/Badge'
 import { ColumnHeader } from '../../components/ColumnFilterHeader'
 import { DateField, SelectField, TextField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
-import { todayIso } from '../../lib/dates'
+import { periodState } from '../../lib/dates'
 import { formatPeriod } from '../../lib/format'
 import {
   compareDate,
@@ -215,7 +215,8 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
                   </thead>
                   <tbody>
                     {data.items.map((campaign) => {
-                      const ended = Boolean(campaign.endsOn) && campaign.endsOn! <= todayIso()
+                      const receiving = campaign.status === 'OPEN'
+                        && periodState(campaign.startsOn, campaign.endsOn ?? null) === 'current'
                       return (
                         <tr key={campaign.campaignId}>
                           <th scope="row">
@@ -226,11 +227,13 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
                           <td>{campaign.campaignName}</td>
                           <td className="bm-tabular">{formatPeriod(campaign.startsOn, campaign.endsOn ?? null)}</td>
                           <td>
-                            <StatusBadge status={campaign.status} label={t(`enum.CampaignStatus.${campaign.status}`)} />
+                            {isResidentView && campaign.status === 'OPEN'
+                              ? <PeriodBadge validFrom={campaign.startsOn} validTo={campaign.endsOn ?? null} />
+                              : <StatusBadge status={campaign.status} label={t(`enum.CampaignStatus.${campaign.status}`)} />}
                           </td>
                           {isResidentView && (
                             <td className="bm-nowrap" style={{ textAlign: 'center' }}>
-                              {campaign.status === 'OPEN' && !ended && (
+                              {receiving && (
                                 <button
                                   type="button"
                                   className="bm-btn bm-btn--primary bm-btn--small"

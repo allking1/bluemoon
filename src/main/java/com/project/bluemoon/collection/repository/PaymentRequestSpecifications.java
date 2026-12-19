@@ -1,6 +1,7 @@
 package com.project.bluemoon.collection.repository;
 
 import com.project.bluemoon.collection.entity.PaymentRequestEntity;
+import com.project.bluemoon.collection.entity.PaymentRequestItemEntity;
 import com.project.bluemoon.collection.entity.PaymentRequestStatus;
 import jakarta.persistence.criteria.Predicate;
 import java.util.ArrayList;
@@ -12,7 +13,7 @@ public final class PaymentRequestSpecifications {
     private PaymentRequestSpecifications() {}
 
     public static Specification<PaymentRequestEntity> matches(
-            PaymentRequestStatus status, String referenceCode, Long payerPersonId) {
+            PaymentRequestStatus status, String referenceCode, Long payerPersonId, Long campaignId) {
         return (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             if (status != null) {
@@ -24,6 +25,14 @@ public final class PaymentRequestSpecifications {
             }
             if (payerPersonId != null) {
                 predicates.add(cb.equal(root.get("payerPersonId"), payerPersonId));
+            }
+            if (campaignId != null) {
+                var matchingItem = query.subquery(Integer.class);
+                var item = matchingItem.from(PaymentRequestItemEntity.class);
+                matchingItem.select(cb.literal(1)).where(
+                        cb.equal(item.get("request"), root),
+                        cb.equal(item.get("campaignId"), campaignId));
+                predicates.add(cb.exists(matchingItem));
             }
             return cb.and(predicates.toArray(new Predicate[0]));
         };

@@ -16,7 +16,9 @@ import com.project.bluemoon.collection.entity.PaymentMethod;
 import com.project.bluemoon.collection.entity.PaymentRequestEntity;
 import com.project.bluemoon.collection.entity.PaymentRequestItemEntity;
 import com.project.bluemoon.collection.entity.PaymentRequestStatus;
+import com.project.bluemoon.collection.entity.PaymentStatus;
 import com.project.bluemoon.collection.entity.ReceiptPurposeType;
+import com.project.bluemoon.collection.repository.PaymentRepository;
 import com.project.bluemoon.collection.repository.PaymentRequestRepository;
 import com.project.bluemoon.collection.repository.PaymentRequestSpecifications;
 import com.project.bluemoon.contribution.api.ContributionTarget;
@@ -36,10 +38,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -50,9 +54,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Nghiệp vụ yêu cầu thanh toán VietQR:
@@ -73,6 +76,7 @@ public class PaymentRequestService {
             List.of(PaymentRequestStatus.PENDING, PaymentRequestStatus.SUBMITTED);
 
     private final PaymentRequestRepository requests;
+    private final PaymentRepository payments;
     private final BillingObligationGateway billingObligationGateway;
     private final ContributionTargetValidator contributionTargetValidator;
     private final ResidencyLookup residencyLookup;
@@ -81,11 +85,11 @@ public class PaymentRequestService {
     private final PaymentRequestProperties properties;
     private final CurrentAccount currentAccount;
     private final Clock clock;
-    private final TransactionTemplate transactionTemplate;
     private final ApplicationEventPublisher eventPublisher;
 
     public PaymentRequestService(
             PaymentRequestRepository requests,
+            PaymentRepository payments,
             BillingObligationGateway billingObligationGateway,
             ContributionTargetValidator contributionTargetValidator,
             ResidencyLookup residencyLookup,
@@ -94,9 +98,9 @@ public class PaymentRequestService {
             PaymentRequestProperties properties,
             CurrentAccount currentAccount,
             Clock clock,
-            PlatformTransactionManager transactionManager,
             ApplicationEventPublisher eventPublisher) {
         this.requests = requests;
+        this.payments = payments;
         this.billingObligationGateway = billingObligationGateway;
         this.contributionTargetValidator = contributionTargetValidator;
         this.residencyLookup = residencyLookup;
@@ -105,7 +109,6 @@ public class PaymentRequestService {
         this.properties = properties;
         this.currentAccount = currentAccount;
         this.clock = clock;
-        this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.eventPublisher = eventPublisher;
     }
 
@@ -129,7 +132,7 @@ public class PaymentRequestService {
 
     @Transactional
     public void cancelOpenForInvoice(long invoiceId) {
-        List<PaymentRequestEntity> open = requests.findOpenByInvoiceId(invoiceId, OPEN_STATUSES);
+        List<PaymentRequestEntity> open = requests.lockOpenByInvoiceId(invoiceId, OPEN_STATUSES);
         if (open.isEmpty()) {
             return;
         }
@@ -361,11 +364,12 @@ public class PaymentRequestService {
             PaymentRequestStatus status,
             String referenceCode,
             Long payerPersonId,
+            Long campaignId,
             int page,
             int size) {
         currentAccount.requireActiveManagerOrAccountant();
         validatePage(page, size);
-        return searchInternal(status, referenceCode, payerPersonId, page, size);
+        return searchInternal(status, referenceCode, payerPersonId, campaignId, page, size);
     }
 
     @Transactional(readOnly = true)
@@ -439,79 +443,40 @@ public class PaymentRequestService {
         return toResponse(hydrated, clock.instant());
     }
 
-    /**
-     * Kế toán duyệt yêu cầu thanh toán: KHÔNG đặt {@code @Transactional} ngoài cùng để
-     * {@link PaymentService#recordPaymentForApproval} tự quản lý transaction ghi thu & khóa chống deadlock.
-     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PaymentRequestResponse approve(long requestId, ApprovePaymentRequestRequest request) {
         long actorId = currentAccount.requireActive("ACCOUNTANT");
+        PaymentRequestEntity locked = requests.findByIdForUpdate(requestId)
+                .orElseThrow(() -> notFound(requestId));
         Instant now = clock.instant();
-
-        ApprovalDraft draft = transactionTemplate.execute(status -> {
-            PaymentRequestEntity entity = requests.findDetailedById(requestId)
-                    .orElseThrow(() -> notFound(requestId));
-            if (entity.getStatus() == PaymentRequestStatus.APPROVED) {
-                return ApprovalDraft.alreadyApproved(toResponse(entity, now));
-            }
-            if (entity.getStatus() != PaymentRequestStatus.PENDING
-                    && entity.getStatus() != PaymentRequestStatus.SUBMITTED) {
-                throw new ConflictException(
-                        CollectionErrors.PAYMENT_REQUEST_STATUS_INVALID,
-                        "Only PENDING or SUBMITTED payment requests can be approved");
-            }
-
-            String bankRef = firstNonBlank(
-                    request != null ? request.bankReference() : null,
-                    entity.getResidentBankRef(),
-                    entity.getReferenceCode());
-            Instant receivedAt = (request != null && request.receivedAt() != null)
-                    ? request.receivedAt()
-                    : now;
-
-            List<ReceiptAllocationRequest> receipts = entity.getItems().stream()
-                    .map(item -> new ReceiptAllocationRequest(
-                            item.getPurposeType(),
-                            item.getInvoiceLineId(),
-                            item.getCampaignId(),
-                            item.getHouseholdId(),
-                            item.getAmount()))
-                    .toList();
-
-            RecordPaymentRequest recordRequest = new RecordPaymentRequest(
-                    entity.getPayerPersonId(),
-                    null,
-                    entity.getTotalAmount(),
-                    PaymentMethod.BANK_TRANSFER,
-                    bankRef,
-                    receivedAt,
-                    receipts);
-            return ApprovalDraft.toRecord(entity.getReferenceCode(), recordRequest);
-        });
-
-        if (draft.existingResponse() != null) {
-            return draft.existingResponse();
+        if (locked.getStatus() == PaymentRequestStatus.APPROVED) {
+            return toResponse(locked, now);
+        }
+        if (!OPEN_STATUSES.contains(locked.getStatus())) {
+            throw new ConflictException(CollectionErrors.PAYMENT_REQUEST_STATUS_INVALID,
+                    "Only PENDING or SUBMITTED payment requests can be approved");
         }
 
-        String idempotencyKey = "PR-" + draft.referenceCode();
-        PaymentService.RecordOutcome outcome =
-                paymentService.recordPaymentForApproval(actorId, idempotencyKey, draft.recordRequest());
+        Instant receivedAt = request != null && request.receivedAt() != null ? request.receivedAt() : now;
+        // The accountant's input records whole minutes, so the creation minute is valid.
+        if (receivedAt.isBefore(locked.getCreatedAt().truncatedTo(ChronoUnit.MINUTES))) {
+            throw new BusinessException(CollectionErrors.INVALID_RECEIVED_AT,
+                    "Received time cannot precede the payment request creation time");
+        }
+        String bankRef = firstNonBlank(request != null ? request.bankReference() : null,
+                locked.getResidentBankRef(), locked.getReferenceCode());
+        List<ReceiptAllocationRequest> receipts = locked.getItems().stream()
+                .map(item -> new ReceiptAllocationRequest(
+                        item.getPurposeType(), item.getInvoiceLineId(), item.getCampaignId(),
+                        item.getHouseholdId(), item.getAmount()))
+                .toList();
+        RecordPaymentRequest record = new RecordPaymentRequest(locked.getPayerPersonId(), null,
+                locked.getTotalAmount(), PaymentMethod.BANK_TRANSFER, bankRef, receivedAt, receipts);
 
-        return transactionTemplate.execute(status -> {
-            PaymentRequestEntity locked = requests.findByIdForUpdate(requestId)
-                    .orElseThrow(() -> notFound(requestId));
-            if (locked.getStatus() == PaymentRequestStatus.APPROVED) {
-                PaymentRequestEntity hydrated = requests.findDetailedById(requestId).orElse(locked);
-                return toResponse(hydrated, clock.instant());
-            }
-            locked.approve(
-                    actorId,
-                    outcome.payment().id(),
-                    request != null ? request.note() : null,
-                    clock.instant());
-            PaymentRequestEntity saved = requests.saveAndFlush(locked);
-            PaymentRequestEntity hydrated = requests.findDetailedById(saved.getId()).orElse(saved);
-            return toResponse(hydrated, clock.instant());
-        });
+        var payment = paymentService.recordPaymentForApproval(
+                actorId, "PR-" + locked.getReferenceCode(), record, locked.getCreatedAt());
+        locked.approve(actorId, payment.id(), request != null ? request.note() : null, clock.instant());
+        return toResponse(requests.saveAndFlush(locked), clock.instant());
     }
 
     @Transactional
@@ -545,11 +510,12 @@ public class PaymentRequestService {
             PaymentRequestStatus status,
             String referenceCode,
             Long payerPersonId,
+            Long campaignId,
             int page,
             int size) {
         Instant now = clock.instant();
         Specification<PaymentRequestEntity> spec =
-                PaymentRequestSpecifications.matches(status, referenceCode, payerPersonId);
+                PaymentRequestSpecifications.matches(status, referenceCode, payerPersonId, campaignId);
         Page<PaymentRequestEntity> pageResult = requests.findAll(
                 spec,
                 PageRequest.of(
@@ -568,8 +534,15 @@ public class PaymentRequestService {
         List<Long> ids = pageResult.getContent().stream().map(PaymentRequestEntity::getId).toList();
         Map<Long, PaymentRequestEntity> hydratedById = requests.findAllWithItemsByIdIn(ids).stream()
                 .collect(Collectors.toMap(PaymentRequestEntity::getId, Function.identity()));
+        List<Long> paymentIds = pageResult.getContent().stream()
+                .map(PaymentRequestEntity::getApprovedPaymentId).filter(Objects::nonNull).distinct().toList();
+        Map<Long, PaymentStatus> paymentStatuses = paymentIds.isEmpty() ? Map.of()
+                : payments.findStatusesByIdIn(paymentIds).stream().collect(Collectors.toMap(
+                        PaymentRepository.PaymentStatusRow::getId, PaymentRepository.PaymentStatusRow::getStatus));
         List<PaymentRequestResponse> items = pageResult.getContent().stream()
-                .map(stub -> toResponse(hydratedById.getOrDefault(stub.getId(), stub), now))
+                .map(stub -> hydratedById.getOrDefault(stub.getId(), stub))
+                .map(entity -> toResponse(entity, now, entity.getApprovedPaymentId() == null
+                        ? null : paymentStatuses.get(entity.getApprovedPaymentId())))
                 .toList();
         return new PageResponse<>(
                 items,
@@ -622,7 +595,14 @@ public class PaymentRequestService {
         return new ResourceNotFoundException("PaymentRequest", "id", id);
     }
 
-    private static PaymentRequestResponse toResponse(PaymentRequestEntity e, Instant now) {
+    private PaymentRequestResponse toResponse(PaymentRequestEntity entity, Instant now) {
+        Long paymentId = entity.getApprovedPaymentId();
+        PaymentStatus paymentStatus = paymentId == null ? null : payments.findStatusById(paymentId).orElse(null);
+        return toResponse(entity, now, paymentStatus);
+    }
+
+    private static PaymentRequestResponse toResponse(
+            PaymentRequestEntity e, Instant now, PaymentStatus approvedPaymentStatus) {
         PaymentRequestStatus effectiveStatus =
                 e.isExpiredAt(now) ? PaymentRequestStatus.EXPIRED : e.getStatus();
         List<PaymentRequestItemResponse> itemResponses = e.getItems().stream()
@@ -662,19 +642,7 @@ public class PaymentRequestService {
                 e.getReviewReason(),
                 e.getApprovedPaymentId(),
                 e.getVersion(),
-                itemResponses);
-    }
-
-    private record ApprovalDraft(
-            PaymentRequestResponse existingResponse,
-            String referenceCode,
-            RecordPaymentRequest recordRequest) {
-        static ApprovalDraft alreadyApproved(PaymentRequestResponse response) {
-            return new ApprovalDraft(response, null, null);
-        }
-
-        static ApprovalDraft toRecord(String referenceCode, RecordPaymentRequest recordRequest) {
-            return new ApprovalDraft(null, referenceCode, recordRequest);
-        }
+                itemResponses,
+                approvedPaymentStatus);
     }
 }

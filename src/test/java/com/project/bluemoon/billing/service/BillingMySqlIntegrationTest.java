@@ -195,6 +195,38 @@ class BillingMySqlIntegrationTest {
 
     @Test
     @Transactional
+    void billsOnlyOneVehicleWhenReplacingRevokedParkingCard() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String manager = createActiveUserAndLogin("MANAGER", suffix);
+        String accountant = createActiveUserAndLogin("ACCOUNTANT", suffix);
+        String start = "2026-04-01";
+        long resident = createPerson(manager, "Parking replacement " + suffix);
+        long unit = createActiveUnit(manager, "PR-" + suffix, "APARTMENT", "65.00");
+        long ownership = recordOwnership(manager, unit, resident, start);
+        assignBillingResponsibility(manager, unit, resident, "OWNER", ownership, start, "PR");
+        long household = moveInParkingHousehold(manager, unit, resident, "PR-" + suffix, start);
+        String plate = "R-" + suffix;
+        long oldCard = issueParkingCard(manager, household, "MOTORBIKE", plate, "2026-05-01");
+        postJson("/api/v1/parking-cards/" + oldCard + "/revoke", manager,
+                Map.of("validTo", "2026-06-15", "reason", "Replaced"), 200);
+        assertEquals("PARKING_CARD_PERIOD_OVERLAP",
+                postJson("/api/v1/households/" + household + "/parking-cards", manager,
+                        Map.of("vehicleType", "MOTORBIKE", "licensePlate", plate, "cardNumber", "NEW-" + suffix,
+                                "validFrom", "2026-05-20"), 409).path("errorCode").asText());
+        issueParkingCard(manager, household, "MOTORBIKE", plate, "2026-06-15");
+
+        long fee = createParkingFeeType(manager, "PR_" + suffix, "HOUSEHOLD_MOTORBIKE");
+        createFeeRate(manager, fee, "APARTMENT", "70000", start);
+        JsonNode batch = postJson("/api/v1/invoices/generate-monthly", accountant, Map.of(
+                "billingMonth", "2026-06", "dueDate", "2026-06-25", "issueImmediately", false), 200);
+        long invoiceId = findById(batch.path("createdInvoices"), "unitId", unit).path("id").asLong();
+        JsonNode invoice = getInvoice(accountant, invoiceId);
+        assertParkingLine(invoice, fee, 1, 70_000);
+        assertEquals(70_000, invoice.path("totalAmount").asInt());
+    }
+
+    @Test
+    @Transactional
     void accountsForUnitsWithZeroVehiclesWhenOnlyParkingFeesAreMandatory() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
         String manager = createActiveUserAndLogin("MANAGER", suffix);

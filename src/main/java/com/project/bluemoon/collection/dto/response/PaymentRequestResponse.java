@@ -1,6 +1,7 @@
 package com.project.bluemoon.collection.dto.response;
 
 import com.project.bluemoon.collection.entity.PaymentRequestStatus;
+import com.project.bluemoon.collection.entity.PaymentStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -27,4 +28,5 @@ public record PaymentRequestResponse(
         String reviewReason,
         Long approvedPaymentId,
         Long version,
-        List<PaymentRequestItemResponse> items) {}
+        List<PaymentRequestItemResponse> items,
+        PaymentStatus approvedPaymentStatus) {}

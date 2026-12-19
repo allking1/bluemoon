@@ -11,6 +11,9 @@
 | `POST /api/v1/payments/{paymentId}/void` | `ACCOUNTANT` | — | Đánh dấu `VOIDED` do nhập nhầm (bắt buộc `reason`); giữ nguyên bản ghi (`L-11`), không hard-delete, không hoàn tiền; hoàn đảo `paid_amount` trên `invoice_line` cùng transaction. |
 | `GET /api/v1/payments` | `ACCOUNTANT`, `MANAGER` | `status`, `paymentMethod`, `payerPersonId`, `receivedFrom`, `receivedTo`, `paymentNumber`, `page`, `size` | Danh sách thanh toán phân trang `PageResponse<PaymentSummaryResponse>`. |
 | `GET /api/v1/payments/{paymentId}` | `ACCOUNTANT`, `MANAGER` | — | Chi tiết thanh toán kèm toàn bộ `receipts`. |
+| `GET /api/v1/payment-requests` | `ACCOUNTANT`, `MANAGER` | `status`, `referenceCode`, `payerPersonId`, `campaignId`, `page`, `size` | Danh sách yêu cầu QR. `campaignId` tìm các yêu cầu có ít nhất một dòng thuộc đợt. Kết hợp với `status` để lấy số yêu cầu theo trạng thái qua `totalElements`. Response kèm `approvedPaymentStatus` (`POSTED` / `VOIDED` / `null`, truy vấn theo lô) để hiển thị rõ khi phiếu thu liên kết đã bị `VOID` mà vẫn giữ lịch sử `APPROVED`. |
+
+Khi duyệt yêu cầu QR (`POST /api/v1/payment-requests/{requestId}/approve`), toàn bộ bước khóa `payment_request FOR UPDATE`, ghi `payment`/`receipt` và chuyển trạng thái `APPROVED` chạy trong **một transaction `READ_COMMITTED` duy nhất**, đảm bảo mỗi yêu cầu QR chỉ sinh đúng 1 phiếu thu kể cả khi nhiều kế toán duyệt đồng thời. Thời điểm thực nhận `receivedAt` không được trước phút tạo QR (`createdAt` cắt theo phút, khớp độ chính xác `datetime-local`; vi phạm trả `422 INVALID_RECEIVED_AT`). Với QR đóng góp, đợt đã đóng vẫn xử lý được yêu cầu tạo trước lúc đóng nếu tiền được nhận chậm nhất tại thời điểm đóng; tạo QR mới và ghi thu trực tiếp vẫn yêu cầu đợt đang `OPEN`. [Hợp đồng Contribution](contribution.md#chữ-ký-và-kiểu-dữ-liệu-trong-comprojectbluemooncontributionapi)
 
 ## 2. Mã lỗi nghiệp vụ (`CollectionErrors`)
 

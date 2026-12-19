@@ -1,6 +1,7 @@
 package com.project.bluemoon.collection.repository;
 
 import com.project.bluemoon.collection.entity.PaymentEntity;
+import com.project.bluemoon.collection.entity.PaymentStatus;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
@@ -29,4 +30,15 @@ public interface PaymentRepository
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from PaymentEntity p where p.id = :id")
     Optional<PaymentEntity> lockById(@Param("id") Long id);
+
+    @Query("select p.status from PaymentEntity p where p.id = :id")
+    Optional<PaymentStatus> findStatusById(@Param("id") Long id);
+
+    @Query("select p.id as id, p.status as status from PaymentEntity p where p.id in :ids")
+    List<PaymentStatusRow> findStatusesByIdIn(@Param("ids") Collection<Long> ids);
+
+    interface PaymentStatusRow {
+        Long getId();
+        PaymentStatus getStatus();
+    }
 }

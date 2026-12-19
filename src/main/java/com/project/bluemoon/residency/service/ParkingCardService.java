@@ -44,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ParkingCardService {
     static final List<ParkingCardStatus> OPEN_STATUSES = List.of(ParkingCardStatus.PENDING, ParkingCardStatus.ACTIVE);
+    private static final List<ParkingCardStatus> ISSUED_STATUSES = List.of(ParkingCardStatus.ACTIVE, ParkingCardStatus.REVOKED);
     private static final UnitVehicleCounts ZERO_COUNTS = new UnitVehicleCounts(0, 0);
 
     private final ParkingCardRepository cards;
@@ -94,10 +95,11 @@ public class ParkingCardService {
             lockActiveHousehold(householdId);
             LocalDate validFrom = defaultDate(request.validFrom());
             requireEligibleResidence(householdId, validFrom);
+            requireNoOverlappingPeriod(request.licensePlate(), null, validFrom);
             ParkingCard card = newRequest(householdId, null, actorId, request.vehicleType(),
                     request.licensePlate(), request.vehicleDescription());
-            card.approve(request.cardNumber(), validFrom, null, actorId, clock.instant());
-            return response(save(card));
+            activate(card, request.cardNumber(), validFrom, null, actorId);
+            return response(card);
         });
     }
 
@@ -124,9 +126,8 @@ public class ParkingCardService {
             requireStatus(card, ParkingCardStatus.PENDING);
             LocalDate validFrom = defaultDate(request.validFrom());
             requireEligibleResidence(card.getHouseholdId(), validFrom);
-            card.approve(request.cardNumber(), validFrom,
-                    clean(request.reviewReason()), actorId, clock.instant());
-            return decision(card, Decision.APPROVED, card.getReviewReason());
+            activate(card, request.cardNumber(), validFrom, clean(request.reviewReason()), actorId);
+            return publishDecision(card, Decision.APPROVED, card.getReviewReason());
         });
     }
 
@@ -136,7 +137,8 @@ public class ParkingCardService {
             ParkingCard card = lockCard(cardId, null);
             requireStatus(card, ParkingCardStatus.PENDING);
             card.reject(request.reason().trim(), actorId, clock.instant());
-            return decision(card, Decision.REJECTED, card.getReviewReason());
+            save(card);
+            return publishDecision(card, Decision.REJECTED, card.getReviewReason());
         });
     }
 
@@ -145,12 +147,18 @@ public class ParkingCardService {
         return writes.executeReadCommitted(() -> {
             ParkingCard card = lockCard(cardId, null);
             requireStatus(card, ParkingCardStatus.ACTIVE);
-            LocalDate to = defaultDate(request.validTo());
-            if (to.isBefore(card.getValidFrom())) {
-                throw new ConflictException("PARKING_CARD_INVALID_END", "End date cannot precede the start date");
+            LocalDate today = today();
+            LocalDate from = card.getValidFrom();
+            boolean scheduled = from.isAfter(today);
+            LocalDate to = request.validTo() == null ? (scheduled ? from : today) : request.validTo();
+            if (scheduled ? !to.equals(from) : to.isBefore(from) || to.isAfter(today)) {
+                throw new ConflictException("PARKING_CARD_INVALID_END", scheduled
+                        ? "To cancel an unstarted card, its end date must equal its start date"
+                        : "End date must be between the start date and today");
             }
             card.revoke(to, request.reason().trim(), actorId, clock.instant());
-            return decision(card, Decision.REVOKED, card.getRevokeReason());
+            save(card);
+            return publishDecision(card, Decision.REVOKED, card.getRevokeReason());
         });
     }
 
@@ -193,7 +201,7 @@ public class ParkingCardService {
             return Map.of();
         }
         Map<Long, UnitVehicleCounts> counts = new HashMap<>();
-        for (var row : cards.countByUnitOn(unitIds, on, List.of(ParkingCardStatus.ACTIVE, ParkingCardStatus.REVOKED))) {
+        for (var row : cards.countByUnitOn(unitIds, on, ISSUED_STATUSES)) {
             UnitVehicleCounts current = counts.getOrDefault(row.getUnitId(), ZERO_COUNTS);
             int count = Math.toIntExact(row.getCardCount());
             counts.put(row.getUnitId(), row.getVehicleType() == ParkingVehicleType.MOTORBIKE
@@ -254,8 +262,26 @@ public class ParkingCardService {
         return new ParkingCard(householdId, personId, actorId, type, plate, clean(description), clock.instant());
     }
 
-    private ParkingCardResponse decision(ParkingCard card, Decision decision, String reason) {
+    private void activate(ParkingCard card, String cardNumber, LocalDate validFrom, String reason, long actorId) {
+        card.approve(cardNumber, validFrom, reason, actorId, clock.instant());
+        // Claim the unique open-plate reservation before the final check. A competing issue and
+        // revoke can otherwise complete between a read that found no history and this activation.
         save(card);
+        requireNoOverlappingPeriod(card.getLicensePlate(), card.getId(), validFrom);
+        if (!cards.lockCardsWithOverlappingNumber(cardNumber, ParkingCardStatus.REVOKED, validFrom).isEmpty()) {
+            throw new ConflictException("PARKING_CARD_NUMBER_EXISTS",
+                    "Card number overlaps the effective period of another card");
+        }
+    }
+
+    private void requireNoOverlappingPeriod(String plate, Long excludedId, LocalDate validFrom) {
+        if (!cards.lockOverlappingPeriods(plate, ISSUED_STATUSES, excludedId, validFrom).isEmpty()) {
+            throw new ConflictException("PARKING_CARD_PERIOD_OVERLAP",
+                    "Another card for this license plate overlaps the requested effective period");
+        }
+    }
+
+    private ParkingCardResponse publishDecision(ParkingCard card, Decision decision, String reason) {
         if (card.getRequestedByPersonId() != null) {
             events.publishEvent(new ParkingCardDecisionEvent(card.getId(), card.getRequestedByAccountId(),
                     decision, card.getVehicleType().name(), card.getLicensePlate(), card.getCardNumber(), reason));

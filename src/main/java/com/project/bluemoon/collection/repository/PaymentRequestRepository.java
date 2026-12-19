@@ -61,4 +61,17 @@ public interface PaymentRequestRepository
     List<PaymentRequestEntity> findOpenByInvoiceId(
             @Param("invoiceId") long invoiceId,
             @Param("openStatuses") Collection<PaymentRequestStatus> openStatuses);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select r from PaymentRequestEntity r
+            where r.status in :openStatuses
+              and r.id in (
+                select i.request.id from PaymentRequestItemEntity i where i.invoiceId = :invoiceId
+              )
+            order by r.id
+            """)
+    List<PaymentRequestEntity> lockOpenByInvoiceId(
+            @Param("invoiceId") long invoiceId,
+            @Param("openStatuses") Collection<PaymentRequestStatus> openStatuses);
 }
