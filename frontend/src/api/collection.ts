@@ -132,6 +132,7 @@ export type PaymentRequest = {
   reviewedAt: string | null
   reviewReason: string | null
   approvedPaymentId: number | null
+  approvedPaymentStatus: PaymentStatus | null
   version: number
   items: PaymentRequestItem[]
 }

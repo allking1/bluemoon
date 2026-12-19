@@ -144,12 +144,6 @@ export function ParkingCardsPanel({
 
 function ParkingCardStatusBadge({ card, today }: { card: ParkingCard; today: string }) {
   const { t } = useTranslation()
-  if (card.status === 'REVOKED' && card.validTo && card.validTo > today) {
-    return <>
-      <Badge tone="info" hollow label={t('parking.revocationScheduled')} />
-      <div className="bm-muted">{t('parking.stopsOn', { date: formatDate(card.validTo) })}</div>
-    </>
-  }
   if (card.status === 'ACTIVE' && card.validFrom && card.validFrom > today) {
     return <>
       <Badge tone="info" hollow label={t('parking.activationScheduled')} />
@@ -174,6 +168,9 @@ function ParkingCardDialog({
   const vehicle = action === 'request' || action === 'issue'
   const number = action === 'approve' || action === 'issue'
   const needsReason = action === 'reject' || action === 'revoke'
+  const today = todayIso()
+  const revoking = action === 'revoke'
+  const cancelsFutureCard = revoking && !!card?.validFrom && card.validFrom > today
   const chosenHousehold = householdId ?? household?.householdId
 
   return (
@@ -186,6 +183,8 @@ function ParkingCardDialog({
           plate: vehicle && !licensePlate.trim() ? t('validation.required') : null,
           number: number && !cardNumber.trim() ? t('validation.required') : null,
           reason: needsReason && !reason.trim() ? t('validation.required') : null,
+          date: revoking && !cancelsFutureCard && date && (date > today || (!!card?.validFrom && date < card.validFrom))
+            ? t('error.PARKING_CARD_INVALID_END') : null,
         }
         setErrors(next)
         return Object.values(next).every((value) => value === null)
@@ -197,7 +196,7 @@ function ParkingCardDialog({
         if (action === 'issue' && chosenHousehold) await issueParkingCard(chosenHousehold, { ...vehicleInput, ...cardInput })
         if (action === 'approve' && card) await approveParkingCard(card.cardId, { ...cardInput, reviewReason: reason.trim() || null })
         if (action === 'reject' && card) await rejectParkingCard(card.cardId, reason)
-        if (action === 'revoke' && card) await revokeParkingCard(card.cardId, reason, date || null)
+        if (action === 'revoke' && card) await revokeParkingCard(card.cardId, reason, cancelsFutureCard ? null : date || null)
         if (action === 'cancelRequest' && card) await cancelParkingCard(card.cardId)
       }}>
       {card && <p>{card.licensePlate}</p>}
@@ -211,8 +210,12 @@ function ParkingCardDialog({
         <TextField label={t('parking.description')} value={vehicleDescription} onChange={setDescription} maxLength={200} optional />
       </>}
       {number && <TextField label={t('parking.number')} value={cardNumber} onChange={setCardNumber} maxLength={40} error={errors.number} />}
-      {(number || action === 'revoke') && <DateField label={t(action === 'revoke' ? 'parking.validTo' : 'parking.validFrom')}
-        value={date} onChange={setDate} optional hint={t('parking.dateDefault')} />}
+      {(number || (revoking && !cancelsFutureCard)) && <DateField
+        label={t(revoking ? 'parking.validTo' : 'parking.validFrom')}
+        value={date} onChange={setDate} optional min={revoking ? card?.validFrom ?? undefined : undefined}
+        max={revoking ? today : undefined} error={errors.date}
+        hint={t(revoking ? 'parking.revokeDateHint' : 'parking.dateDefault')} />}
+      {cancelsFutureCard && <p className="bm-hint">{t('parking.cancelUpcomingHint')}</p>}
       {(needsReason || action === 'approve') && <TextAreaField label={t('parking.reason')} value={reason}
         onChange={setReason} maxLength={255} error={errors.reason} optional={!needsReason} />}
     </FormDialog>

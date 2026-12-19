@@ -3,8 +3,6 @@
 // Quy ước đặt khóa và nhãn enum: frontend/DESIGN.md mục 5 và 12.
 const vi = {
   parking: {
-    revocationScheduled: 'Lên lịch vô hiệu hóa',
-    stopsOn: 'Ngừng từ {{date}}',
     activationScheduled: 'Chờ đến ngày hiệu lực',
     startsOn: 'Từ {{date}}',
     title: "Thẻ gửi xe",
@@ -26,6 +24,8 @@ const vi = {
     validTo: "Đến ngày",
     reason: "Lý do",
     dateDefault: "Mặc định là hôm nay theo giờ Việt Nam.",
+    revokeDateHint: 'Chọn ngày từ ngày bắt đầu hiệu lực đến hôm nay theo giờ Việt Nam. Để trống sẽ dùng hôm nay.',
+    cancelUpcomingHint: 'Thẻ chưa đến ngày hiệu lực. Xác nhận sẽ hủy thẻ ngay, trước khi thẻ có hiệu lực.',
     empty: "Chưa có thẻ hoặc đơn gửi xe.",
     quantitySource: "Nguồn số lượng",
     vehicles: { MOTORBIKE: "Xe máy", CAR: "Ô tô" },
@@ -751,7 +751,7 @@ const vi = {
     closeQrUnavailable: 'Chưa tải được số yêu cầu chuyển khoản chờ của đợt.',
     closeOutstandingQr: 'Đợt có {{submitted}} yêu cầu đã báo chuyển và {{pending}} mã QR chờ chuyển. Sau khi đóng, kế toán vẫn có thể đối soát khoản nhận chậm nhất tại thời điểm đóng.',
     recordContribution: 'Ghi nhận đóng góp',
-    voluntaryNote: 'Đóng góp là tự nguyện: tiền chỉ được ghi nhận khi đợt đang mở và ngày nhận nằm trong thời gian của đợt.',
+    voluntaryNote: 'Đóng góp là tự nguyện. QR đã tạo khi đợt còn mở vẫn có thể đối soát sau khi đóng nếu tiền được nhận đúng hạn.',
     totalsPending: 'Tổng đã thu theo đợt xem ở mục Báo cáo › Thu tiền.',
   },
   myCampaigns: {
@@ -970,9 +970,11 @@ const vi = {
     residentRef: 'Mã GD cư dân nhập',
     reviewReason: 'Lý do / ghi chú duyệt',
     approvedPayment: 'Phiếu thu đã tạo',
+    approvedPaymentVoided: 'Phiếu thu đã bị hủy (VOID). Lập phiếu thu mới hoặc tạo QR mới nếu cần ghi nhận lại.',
     approve: 'Duyệt',
     approveTitle: 'Duyệt yêu cầu {{code}}',
     approveHint: 'Chỉ bấm duyệt sau khi đã kiểm tra sao kê ngân hàng nhận đủ {{amount}}. Hệ thống sẽ tự tạo phiếu thu chính thức và trừ công nợ.',
+    approveContributionHint: 'Xác nhận sao kê đã nhận đủ {{amount}} tiền đóng góp tự nguyện và lập phiếu thu?',
     approveBankRef: 'Mã giao dịch ngân hàng (đối chiếu sao kê)',
     approveNote: 'Ghi chú (tùy chọn)',
     approveConfirm: 'Xác nhận duyệt & ghi thu',
@@ -1039,13 +1041,13 @@ const vi = {
   },
   // Mã lỗi theo bảng tra cứu trong docs/api/*.md (identity, property, residency, billing, collection, contribution, notification).
   error: {
-    HOUSEHOLD_HAS_OPEN_PARKING_CARDS: "Hãy xử lý đơn chờ và vô hiệu hóa thẻ đang hoạt động trước khi đóng hộ.",
+    HOUSEHOLD_HAS_OPEN_PARKING_CARDS: 'Hãy xử lý đơn chờ và kết thúc hiệu lực các thẻ gửi xe chậm nhất vào ngày đóng hộ.',
     PARKING_CARD_RESIDENCE_REQUIRED: "Hộ phải đang cư trú chính tại căn hộ hoặc penthouse.",
     PARKING_CARD_PLATE_EXISTS: "Biển số đã có thẻ đang hoạt động hoặc đơn chờ.",
     PARKING_CARD_PERIOD_OVERLAP: 'Biển số đã có thẻ trùng thời gian hiệu lực. Hãy kiểm tra ngày hiệu lực của các thẻ trước khi cấp hoặc duyệt.',
     PARKING_CARD_NUMBER_EXISTS: "Số thẻ đã được sử dụng.",
     PARKING_CARD_INVALID_STATUS: "Trạng thái hiện tại không cho phép thao tác này.",
-    PARKING_CARD_INVALID_END: "Ngày kết thúc phải từ ngày bắt đầu trở đi.",
+    PARKING_CARD_INVALID_END: 'Ngày kết thúc phải từ ngày bắt đầu hiệu lực đến hôm nay. Với thẻ chưa hiệu lực, hãy hủy thẻ trực tiếp.',
     INVALID_QUANTITY_SOURCE: "Nguồn tự động yêu cầu phương pháp tính theo số lượng.",
     QUANTITY_SOURCE_ALREADY_EXISTS: "Đã có loại phí đang hoạt động dùng nguồn số lượng này.",
     http: {
@@ -1174,7 +1176,7 @@ const vi = {
     INVALID_PAYMENT_AMOUNT: 'Số tiền phải là số nguyên đồng lớn hơn 0.',
     PAYMENT_AMOUNT_MISMATCH: 'Tổng tiền không bằng tổng các khoản phân bổ.',
     INVALID_BANK_REFERENCE: 'Chuyển khoản cần mã giao dịch; tiền mặt thì để trống.',
-    INVALID_RECEIVED_AT: 'Thời điểm nhận tiền không được sau hiện tại.',
+    INVALID_RECEIVED_AT: 'Thời điểm nhận tiền không được sau hiện tại hoặc trước phút tạo mã QR nếu đang duyệt QR.',
     INVALID_DATE_RANGE: 'Ngày kết thúc phải sau ngày bắt đầu.',
     INVALID_RECEIPT_TARGET: 'Khoản phân bổ thiếu dòng phí hoặc thiếu đợt và hộ.',
     IDEMPOTENCY_KEY_CONFLICT: 'Yêu cầu bị trùng với một lần ghi nhận khác. Đóng hộp thoại rồi kiểm tra danh sách khoản thu.',
@@ -1182,7 +1184,7 @@ const vi = {
     PAYMENT_ALREADY_VOIDED: 'Khoản thu đã bị hủy.',
     PAYMENT_CONSTRAINT: 'Dữ liệu khoản thu vi phạm ràng buộc của hệ thống.',
     INVALID_CAMPAIGN_DATES: 'Ngày kết thúc phải sau ngày bắt đầu.',
-    INVALID_RECEIVED_DATE: 'Thiếu ngày nhận tiền.',
+    INVALID_RECEIVED_DATE: 'Thời điểm nhận tiền phải hợp lệ và không sớm hơn phút tạo mã QR khi đối soát.',
     CAMPAIGN_CODE_EXISTS: 'Mã đợt đã tồn tại.',
     CAMPAIGN_VERSION_CONFLICT: 'Đợt vừa được người khác cập nhật. Đóng hộp thoại để tải dữ liệu mới rồi thử lại.',
     CAMPAIGN_STATUS_NOT_DRAFT: 'Chỉ sửa hoặc mở được đợt còn nháp.',

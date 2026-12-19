@@ -149,6 +149,9 @@ export function PaymentRequestsTab({ onChanged }: { onChanged?: () => void }) {
                               <Link to={`/payments/${req.approvedPaymentId}`}>#{req.approvedPaymentId}</Link>
                             </div>
                           )}
+                          {req.status === 'APPROVED' && req.approvedPaymentStatus === 'VOIDED' && (
+                            <Alert tone="warning">{t('paymentRequests.approvedPaymentVoided')}</Alert>
+                          )}
                         </td>
                         <td className="bm-num">{formatVnd(req.totalAmount)}</td>
                         <td>
@@ -241,7 +244,9 @@ function ApproveDialog({ req, onClose, onDone }: { req: PaymentRequest; onClose:
         })
       }}
     >
-      <p>{t('paymentRequests.approveHint', { amount: formatVnd(req.totalAmount) })}</p>
+      <p>{t(req.items.some((item) => item.purposeType === 'FEE')
+        ? 'paymentRequests.approveHint' : 'paymentRequests.approveContributionHint',
+      { amount: formatVnd(req.totalAmount) })}</p>
       <TextField label={t('paymentRequests.approveBankRef')} value={bankRef} onChange={setBankRef} />
       <DateTimeField label={t('payments.receivedAt')} value={receivedAt} onChange={setReceivedAt} />
       <TextField label={t('paymentRequests.approveNote')} value={note} onChange={setNote} />
