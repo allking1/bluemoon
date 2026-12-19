@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { PAYMENT_METHODS, PAYMENT_STATUSES, searchPayments, type PaymentMethod, type PaymentStatus } from '../../api/collection'
-import { PAGE_SIZE } from '../../api/page'
 import { useIsAccountant } from '../../auth/useRoles'
 import { StatusBadge } from '../../components/Badge'
 import { DateField, SelectField, TextField } from '../../components/form'
@@ -13,6 +12,7 @@ import { addDaysIso, startOfBusinessDay } from '../../lib/dates'
 import { formatDateTime } from '../../lib/format'
 import { formatVnd } from '../../lib/money'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { after } from '../../lib/validation'
 import { RecordPaymentDialog } from './RecordPaymentDialog'
@@ -22,6 +22,7 @@ type Filters = { status: PaymentStatus | ''; method: PaymentMethod | ''; from: s
 /** Các lần thu tiền (BM-013, BM-014). Kế toán ghi nhận và hủy; ban quản lý xem. */
 export function PaymentsPage() {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   usePageTitle('nav.payments')
   const isAccountant = useIsAccountant()
   const navigate = useNavigate()
@@ -40,9 +41,9 @@ export function PaymentsPage() {
         receivedTo: filters.to ? startOfBusinessDay(addDaysIso(filters.to, 1)) : null,
         paymentNumber: filters.number.trim(),
         page,
-        size: PAGE_SIZE,
+        size: pageSize,
       }),
-    [filters, page],
+    [filters, page, pageSize],
   )
 
   function apply(event: FormEvent<HTMLFormElement>) {

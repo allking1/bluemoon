@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MAX_PAGE_SIZE } from '../../api/page'
 import {
   cancelHouseholdChange,
   cancelLeave,
@@ -18,6 +17,7 @@ import { QueryContent } from '../../components/QueryStates'
 import { PersonName } from '../../components/refs'
 import { isFuture } from '../../lib/dates'
 import { formatDate, formatDateTime } from '../../lib/format'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 
 type Props = { household: Household; writable: boolean; onChanged: () => void }
@@ -39,11 +39,12 @@ const canCancel = (change: { effectiveOn: string; cancelledAt: string | null }) 
  */
 export function HistoryTab({ household, writable, onChanged }: Props) {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   const [memberPage, setMemberPage] = useState(0)
   const [occupancyPage, setOccupancyPage] = useState(0)
   const [pending, setPending] = useState<Pending | null>(null)
-  const memberChanges = useQuery(() => listHouseholdChanges(household.householdId, memberPage, MAX_PAGE_SIZE), [household.householdId, memberPage])
-  const occupancyChanges = useQuery(() => listOccupancyChanges(household.householdId, occupancyPage, MAX_PAGE_SIZE), [household.householdId, occupancyPage])
+  const memberChanges = useQuery(() => listHouseholdChanges(household.householdId, memberPage, pageSize), [household.householdId, memberPage, pageSize])
+  const occupancyChanges = useQuery(() => listOccupancyChanges(household.householdId, occupancyPage, pageSize), [household.householdId, occupancyPage, pageSize])
 
   return (
     <div className="bm-stack" style={{ gap: 20 }}>

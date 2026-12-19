@@ -3,11 +3,12 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { searchInvoices, type InvoiceStatus, type InvoiceSummary } from '../../api/billing'
 import { getPayment, searchPayments, type Payment, type PaymentMethod, type PaymentSummary } from '../../api/collection'
-import { fetchAllPages } from '../../api/page'
+import { fetchAllPages, pageOf } from '../../api/page'
 import { searchUnits } from '../../api/property'
 import { Alert } from '../../components/Alert'
 import { DateField, MonthField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
+import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
 import { TabPanel, Tabs } from '../../components/Tabs'
 import { CampaignRef } from '../../components/refs'
@@ -15,6 +16,7 @@ import { addDaysIso, businessDateOf, currentMonth, firstDayOfMonthIso, startOfBu
 import { formatDate, formatMonth } from '../../lib/format'
 import { formatVnd } from '../../lib/money'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { after } from '../../lib/validation'
 
@@ -60,6 +62,10 @@ type DebtData = {
 function DebtReport() {
   const { t } = useTranslation()
   const [month, setMonth] = useState(currentMonth())
+  const pageSize = usePageSize()
+  // Trang của bảng căn còn nợ; đổi kỳ thì về trang đầu.
+  const [owingPage, setOwingPage] = useState({ month, page: 0 })
+  const owingPageIndex = owingPage.month === month ? owingPage.page : 0
   const report = useQuery(async (): Promise<DebtData> => {
     const [all, units] = await Promise.all([
       fetchAllPages((page, size) => searchInvoices({ billingMonth: month, page, size })),
@@ -149,7 +155,7 @@ function DebtReport() {
                       </tr>
                     </thead>
                     <tbody>
-                      {owing.map((invoice) => (
+                      {pageOf(owing, owingPageIndex, pageSize).items.map((invoice) => (
                         <tr key={invoice.id}>
                           <th scope="row">
                             <Link to={`/invoices/${invoice.id}`}>{invoice.unitCodeSnapshot}</Link>
@@ -162,6 +168,7 @@ function DebtReport() {
                       ))}
                     </tbody>
                   </table>
+                  <Pagination data={pageOf(owing, owingPageIndex, pageSize)} onPage={(page) => setOwingPage({ month, page })} />
                 </div>
               )}
             </div>
@@ -196,6 +203,11 @@ function CollectionReport() {
   const today = todayIso()
   const [from, setFrom] = useState(firstDayOfMonthIso(today))
   const [to, setTo] = useState(today)
+  const pageSize = usePageSize()
+  // Trang của bảng tiền thu theo ngày; đổi khoảng ngày thì về trang đầu.
+  const range = `${from}|${to}`
+  const [dayPage, setDayPage] = useState({ range, page: 0 })
+  const dayPageIndex = dayPage.range === range ? dayPage.page : 0
   const rangeError = from && to && from !== to ? after(to, from) : null
   const report = useQuery(async (): Promise<CollectionData | null> => {
     if (!from || !to || rangeError) return null
@@ -315,9 +327,8 @@ function CollectionReport() {
                       </tr>
                     </thead>
                     <tbody>
-                      {[...days.entries()]
-                        .sort(([a], [b]) => b.localeCompare(a))
-                        .map(([day, amount]) => (
+                      {pageOf([...days.entries()].sort(([a], [b]) => b.localeCompare(a)), dayPageIndex, pageSize)
+                        .items.map(([day, amount]) => (
                           <tr key={day}>
                             <th scope="row" className="bm-tabular">
                               {formatDate(day)}
@@ -327,6 +338,10 @@ function CollectionReport() {
                         ))}
                     </tbody>
                   </table>
+                  <Pagination
+                    data={pageOf([...days.keys()], dayPageIndex, pageSize)}
+                    onPage={(page) => setDayPage({ range, page })}
+                  />
                 </div>
               )}
               {data.payments.length === 0 && <p className="bm-empty">{t('reports.noPayments')}</p>}

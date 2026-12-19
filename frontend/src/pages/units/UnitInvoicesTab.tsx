@@ -1,18 +1,19 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { searchInvoices } from '../../api/billing'
-import { PAGE_SIZE } from '../../api/page'
 import type { Unit } from '../../api/property'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { InvoiceTable } from '../invoices/InvoicesPage'
 
 /** Mọi hóa đơn của căn qua các kỳ, mới nhất ở trên. */
 export function UnitInvoicesTab({ unit }: { unit: Unit }) {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   const [page, setPage] = useState(0)
-  const invoices = useQuery(() => searchInvoices({ unitId: unit.id, page, size: PAGE_SIZE }), [unit.id, page])
+  const invoices = useQuery(() => searchInvoices({ unitId: unit.id, page, size: pageSize }), [unit.id, page, pageSize])
   return (
     <section className="bm-card" aria-labelledby="unit-invoices">
       <div className="bm-card__header">

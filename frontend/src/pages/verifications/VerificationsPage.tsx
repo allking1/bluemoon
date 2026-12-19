@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Person } from '../../api/identity'
 import { approveVerification, pendingVerifications, rejectVerification, type VerificationRequest } from '../../api/identity'
-import { PAGE_SIZE } from '../../api/page'
 import { Alert } from '../../components/Alert'
 import { FormDialog } from '../../components/Dialog'
 import { TextField } from '../../components/form'
@@ -12,6 +11,7 @@ import { PersonPicker } from '../../components/pickers'
 import { QueryContent } from '../../components/QueryStates'
 import { formatDateTime } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { notifyVerificationsChanged } from '../../lib/events'
 import { blankToNull, first, hasErrors, maxLength, required } from '../../lib/validation'
@@ -22,10 +22,11 @@ type Action = { kind: 'approve' | 'reject'; request: VerificationRequest }
 /** ADMIN đối chiếu đơn tự khai với hồ sơ Person rồi duyệt hoặc từ chối (identity mục 3, L-06). */
 export function VerificationsPage() {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   usePageTitle('nav.verifications')
   const [page, setPage] = useState(0)
   const [action, setAction] = useState<Action | null>(null)
-  const pending = useQuery(() => pendingVerifications(page, PAGE_SIZE), [page])
+  const pending = useQuery(() => pendingVerifications(page, pageSize), [page, pageSize])
   const done = () => {
     pending.reload()
     notifyVerificationsChanged()

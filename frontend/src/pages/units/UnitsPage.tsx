@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { PAGE_SIZE } from '../../api/page'
 import { searchUnits, UNIT_TYPES, type UnitStatus, type UnitType } from '../../api/property'
 import { useIsManager } from '../../auth/useRoles'
 import { StatusBadge } from '../../components/Badge'
@@ -11,6 +10,7 @@ import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
 import { formatArea } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { integerBetween } from '../../lib/validation'
 import { UnitFormDialog } from './UnitFormDialog'
@@ -21,6 +21,7 @@ type Filters = { unitCode: string; floor: string; unitType: UnitType | ''; statu
 
 export function UnitsPage() {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   usePageTitle('nav.units')
   const canWrite = useIsManager()
   const navigate = useNavigate()
@@ -44,9 +45,9 @@ export function UnitsPage() {
         unitType: filters.unitType,
         status: filters.status,
         page,
-        size: PAGE_SIZE,
+        size: pageSize,
       }),
-    [filters.unitCode, filters.floor, filters.unitType, filters.status, page],
+    [filters.unitCode, filters.floor, filters.unitType, filters.status, page, pageSize],
   )
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {

@@ -500,7 +500,8 @@ body:has(.bm-chat) .bm-noel-gifts-right {
   padding-bottom: 116px;
 }
 :root[data-theme='noel'] .bm-header {
-  position: relative;
+  /* sticky vẫn là phần tử có định vị nên ::before (absolute) bám đúng header; relative làm header hết dính. */
+  position: sticky;
 }
 :root[data-theme='noel'] .bm-header::before {
   content: '';
@@ -533,3 +534,24 @@ body:has(.bm-chat) .bm-noel-gifts-right {
 .bm-pick-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--bm-border); border-radius: var(--bm-radius-button); max-height: 260px; overflow-y: auto; }
 .bm-pick-list__item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; }
 .bm-pick-list__item + .bm-pick-list__item { border-top: 1px solid var(--bm-divider); }
+
+/* Header dính ở đầu trang; trên màn rộng sidebar dính ngay dưới header và tự cuộn nếu menu dài.
+   --bm-header-height do AppShell đo bằng ResizeObserver. Màn hẹp: sidebar nằm trên nội dung như cũ. */
+.bm-header { position: sticky; top: 0; }
+@media (min-width: 861px) {
+  .bm-sidebar {
+    position: sticky; top: var(--bm-header-height, 69px); align-self: flex-start;
+    max-height: calc(100vh - var(--bm-header-height, 69px)); overflow-y: auto; overscroll-behavior: contain;
+  }
+}
+/* Theme Noel: tuyết và quà cố định ở đáy màn hình (cao ~110px). Sidebar dính kết thúc ngay phía trên để
+   mục cuối không bị che; menu dài thì cuộn bên trong. */
+@media (min-width: 861px) {
+  :root[data-theme='noel'] .bm-sidebar {
+    max-height: calc(100vh - var(--bm-header-height, 69px) - 112px);
+    padding-bottom: 12px;
+  }
+}
+
+/* Ô chọn số dòng mỗi trang trong thanh phân trang */
+.bm-pagination__size { width: auto; min-height: 36px; padding: 4px 28px 4px 10px; }

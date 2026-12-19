@@ -85,6 +85,7 @@ const vi = {
     notificationsUnread: 'Thông báo, {{count}} chưa đọc',
   },
   pagination: {
+    pageSize: 'Số dòng mỗi trang',
     label: 'Phân trang',
     summary: 'Trang {{page}} trong {{totalPages}} · tổng {{total}} bản ghi',
     previous: 'Trước',

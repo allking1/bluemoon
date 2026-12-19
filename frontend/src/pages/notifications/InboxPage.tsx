@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { markAllNotificationsRead, markNotificationRead, myNotifications, NOTIFICATION_CATEGORIES, type MyNotification, type NotificationCategory } from '../../api/notification'
-import { PAGE_SIZE } from '../../api/page'
 import { Alert } from '../../components/Alert'
 import { SelectField } from '../../components/form'
 import { PageHeader } from '../../components/PageHeader'
@@ -12,6 +11,7 @@ import { errorMessage } from '../../lib/errors'
 import { notifyNotificationsChanged } from '../../lib/events'
 import { formatDateTime } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { PriorityBadge } from './PriorityBadge'
 
@@ -20,6 +20,7 @@ type Filter = 'all' | 'unread'
 /** Hộp thư thông báo của tài khoản đang đăng nhập (BM-022a), mới nhất ở trên. */
 export function InboxPage() {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   usePageTitle('nav.notifications')
   const [filter, setFilter] = useState<Filter>('all')
   const [category, setCategory] = useState<NotificationCategory | ''>('')
@@ -27,8 +28,8 @@ export function InboxPage() {
   const [failure, setFailure] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const notifications = useQuery(
-    () => myNotifications({ unreadOnly: filter === 'unread' ? true : null, category, page, size: PAGE_SIZE }),
-    [filter, category, page],
+    () => myNotifications({ unreadOnly: filter === 'unread' ? true : null, category, page, size: pageSize }),
+    [filter, category, page, pageSize],
   )
 
   async function run(action: () => Promise<unknown>) {

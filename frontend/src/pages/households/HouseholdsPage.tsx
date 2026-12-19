@@ -2,7 +2,6 @@ import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import type { Person } from '../../api/identity'
-import { PAGE_SIZE } from '../../api/page'
 import { createHousehold, searchHouseholds, type HouseholdStatus } from '../../api/residency'
 import { useIsManager } from '../../auth/useRoles'
 import { StatusBadge } from '../../components/Badge'
@@ -16,6 +15,7 @@ import { PersonName } from '../../components/refs'
 import { todayIso } from '../../lib/dates'
 import { formatDate } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { first, hasErrors, maxLength, required, requiredDate } from '../../lib/validation'
 
@@ -23,6 +23,7 @@ const STATUSES: readonly HouseholdStatus[] = ['ACTIVE', 'CLOSED']
 
 export function HouseholdsPage() {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   usePageTitle('nav.households')
   const canWrite = useIsManager()
   const navigate = useNavigate()
@@ -31,8 +32,8 @@ export function HouseholdsPage() {
   const [page, setPage] = useState(0)
   const [creating, setCreating] = useState(false)
   const households = useQuery(
-    () => searchHouseholds({ householdCode: filters.householdCode.trim(), status: filters.status, page, size: PAGE_SIZE }),
-    [filters.householdCode, filters.status, page],
+    () => searchHouseholds({ householdCode: filters.householdCode.trim(), status: filters.status, page, size: pageSize }),
+    [filters.householdCode, filters.status, page, pageSize],
   )
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {

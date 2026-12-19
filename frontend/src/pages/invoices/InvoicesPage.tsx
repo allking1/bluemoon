@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { exportInvoicesExcel, INVOICE_STATUSES, searchInvoices, type InvoiceStatus, type InvoiceSummary, type MonthlyGeneration } from '../../api/billing'
-import { PAGE_SIZE } from '../../api/page'
 import { useIsAccountant } from '../../auth/useRoles'
 import { Alert } from '../../components/Alert'
 import { StatusBadge } from '../../components/Badge'
@@ -16,6 +15,7 @@ import { formatDate, formatMonth } from '../../lib/format'
 import { formatVnd } from '../../lib/money'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useDownload } from '../../lib/useDownload'
+import { usePageSize } from '../../lib/pageSize'
 import { useQuery } from '../../lib/useQuery'
 import { GenerateMonthlyDialog } from './GenerateMonthlyDialog'
 import { InvoiceFormDialog } from './InvoiceFormDialog'
@@ -25,6 +25,7 @@ type Filters = { month: string; status: InvoiceStatus | ''; unitCode: string }
 /** Hóa đơn theo kỳ (BM-011, BM-012). Kế toán lập/phát hành; ban quản lý xem. */
 export function InvoicesPage() {
   const { t } = useTranslation()
+  const pageSize = usePageSize()
   usePageTitle('nav.invoices')
   const isAccountant = useIsAccountant()
   const navigate = useNavigate()
@@ -35,8 +36,8 @@ export function InvoicesPage() {
   const [generated, setGenerated] = useState<MonthlyGeneration | null>(null)
   const exporter = useDownload()
   const invoices = useQuery(
-    () => searchInvoices({ billingMonth: filters.month, status: filters.status, unitCode: filters.unitCode.trim(), page, size: PAGE_SIZE }),
-    [filters, page],
+    () => searchInvoices({ billingMonth: filters.month, status: filters.status, unitCode: filters.unitCode.trim(), page, size: pageSize }),
+    [filters, page, pageSize],
   )
 
   function apply(event: FormEvent<HTMLFormElement>) {
