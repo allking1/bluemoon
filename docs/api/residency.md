@@ -529,3 +529,25 @@ Contract Java nội bộ cho phép các module tầng cao hơn (như `notificati
    - Trả về `householdId` của hộ `ACTIVE` duy nhất mà `personId` đang là thành viên (`HEAD` hoặc `MEMBER`) có hiệu lực tại `effectiveOn` theo `[validFrom, validTo)`.
    - Nếu `personId <= 0`, người chưa có membership hiệu lực tại `effectiveOn`, đã rời hộ hoặc hộ đã `CLOSED` thì trả `Optional.empty()`.
    - Ném `IllegalArgumentException` nếu `effectiveOn == null`.
+
+## BM-024 — Thẻ gửi xe theo hộ
+
+| Method / path (dưới `/api/v1`) | Tài khoản ACTIVE | Request | Response |
+|---|---|---|---|
+| POST /parking-cards/requests | USER | `vehicleType`, `licensePlate`, `vehicleDescription?` | 201, thẻ PENDING |
+| GET /parking-cards/my | USER | `page`, `size` | 200, trang thẻ của hộ hiện tại hoặc trang rỗng nếu chưa thuộc hộ |
+| GET /parking-cards | MANAGER, ACCOUNTANT | `status?`, `householdId?`, `unitId?`, `vehicleType?`, `licensePlate?`, `cardNumber?`, `page`, `size` | 200, trang thẻ; lọc căn theo cư trú hôm nay |
+| GET /parking-cards/{cardId} | MANAGER, ACCOUNTANT hoặc USER cùng hộ | — | 200, chi tiết |
+| POST /parking-cards/{cardId}/cancel | USER đứng đơn, còn thuộc hộ | — | 200, thẻ CANCELLED |
+| POST /parking-cards/{cardId}/approve | MANAGER | `cardNumber`, `validFrom?`, `reviewReason?` | 200, thẻ ACTIVE |
+| POST /parking-cards/{cardId}/reject | MANAGER | `reason` | 200, thẻ REJECTED |
+| POST /parking-cards/{cardId}/revoke | MANAGER | `validTo?`, `reason` | 200, thẻ REVOKED |
+| POST /households/{householdId}/parking-cards | MANAGER | trường xe như khi gửi đơn, `cardNumber`, `validFrom?` | 201, thẻ ACTIVE cấp tại quầy cho hộ ACTIVE |
+
+Response gồm `cardId`, `householdId`, `requestedByPersonId`, `requestedByAccountId`, thông tin xe/thẻ (`vehicleType`, `licensePlate`, `vehicleDescription`, `cardNumber`), `status`, `validFrom`, `validTo`, `requestedAt`, `reviewedByAccountId`, `reviewedAt`, `reviewReason`, `revokedByAccountId`, `revokedAt`, `revokeReason` và `version`. Ngày mặc định lấy theo giờ Việt Nam. Biển số và số thẻ được cắt khoảng trắng hai đầu và chuyển thành chữ hoa trước khi kiểm tra độ dài.
+
+Khi gửi đơn, hộ phải có cư trú chính hiệu lực tại `APARTMENT` hoặc `PENTHOUSE` vào hôm nay. Khi duyệt hoặc cấp tại quầy, điều kiện này áp dụng tại `validFrom` (mặc định hôm nay). Nếu thiếu cư trú phù hợp, trả 409 `PARKING_CARD_RESIDENCE_REQUIRED`. Trả 400 cho định dạng sai, 401/403 cho xác thực/quyền, 404 nếu không có hộ hoặc thẻ trong phạm vi truy cập và 409 cho sai trạng thái, mã trùng hoặc ngày vô hiệu hóa trước ngày bắt đầu.
+
+`page` và `size` mặc định lần lượt là 0 và 20. Tham số ngoài phạm vi trả 422 `INVALID_PAGE` (tối đa 100 thẻ mỗi trang). Đóng hộ còn thẻ `ACTIVE` hoặc đơn `PENDING` trả 409 `HOUSEHOLD_HAS_OPEN_PARKING_CARDS`.
+
+`residency.api.ParkingCardLookup.countEffectiveCardsByUnitOn` trả số thẻ xe máy/ô tô theo căn và ngày, dựa trên cả hai khoảng hiệu lực của cư trú chính và thẻ. Danh sách ID rỗng hoặc `null` cho kết quả rỗng. Căn không có thẻ hiệu lực có thể vắng trong map.

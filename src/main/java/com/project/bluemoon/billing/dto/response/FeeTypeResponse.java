@@ -1,6 +1,7 @@
 package com.project.bluemoon.billing.dto.response;
 
 import com.project.bluemoon.billing.entity.CalculationMethod;
+import com.project.bluemoon.billing.entity.QuantitySource;
 import java.time.Instant;
 
 public record FeeTypeResponse(
@@ -12,5 +13,6 @@ public record FeeTypeResponse(
         boolean mandatory,
         boolean active,
         Instant createdAt,
-        Long version
+        Long version,
+        QuantitySource quantitySource
 ) {}

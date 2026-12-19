@@ -186,3 +186,8 @@ export const DEMO_ACCOUNTS_SUMMARY = [
   { username: 'cudan.em', role: 'USER (thuê ki-ốt K-0103)', hint: 'BUILDING_TENANT thuê trực tiếp từ chung cư, xem hóa đơn ki-ốt' },
   { username: 'cudan.cho1', role: 'PENDING_VERIFICATION', hint: 'Màn hình chờ duyệt xác minh; bị chặn API nghiệp vụ (403)' },
 ]
+
+export const PARKING_FEE_TYPES = [
+  { feeCode: 'PARKING_MOTORBIKE', feeName: 'Phí gửi xe máy', quantitySource: 'HOUSEHOLD_MOTORBIKE', unitPrice: '70000' },
+  { feeCode: 'PARKING_CAR', feeName: 'Phí gửi ô tô', quantitySource: 'HOUSEHOLD_CAR', unitPrice: '1200000' },
+]

@@ -129,6 +129,94 @@ class BillingMySqlIntegrationTest {
 
     @Test
     @Transactional
+    void generatesParkingFeesForTenantVehiclesAndKeepsDraftQuantityEditable() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String manager = createActiveUserAndLogin("MANAGER", suffix);
+        String accountant = createActiveUserAndLogin("ACCOUNTANT", suffix);
+        long owner = createPerson(manager, "Parking owner " + suffix);
+        long renter = createPerson(manager, "Apartment renter " + suffix);
+        long penthouseRenter = createPerson(manager, "Penthouse renter " + suffix);
+        String start = "2026-01-01";
+
+        long apartment = createActiveUnit(manager, "PA-" + suffix, "APARTMENT", "65.00");
+        long apartmentOwnership = recordOwnership(manager, apartment, owner, start);
+        assignBillingResponsibility(manager, apartment, owner, "OWNER", apartmentOwnership, start, "PA");
+        long penthouse = createActiveUnit(manager, "PP-" + suffix, "PENTHOUSE", "85.00");
+        long penthouseOwnership = recordOwnership(manager, penthouse, owner, start);
+        assignBillingResponsibility(manager, penthouse, owner, "OWNER", penthouseOwnership, start, "PP");
+        long kiosk = createActiveUnit(manager, "PK-" + suffix, "KIOSK", "35.00");
+        assignBillingResponsibility(manager, kiosk, owner, "BUILDING_TENANT", null, start, "PK");
+
+        long apartmentHousehold = moveInParkingHousehold(manager, apartment, renter, "PA-" + suffix, start);
+        long penthouseHousehold = moveInParkingHousehold(manager, penthouse, penthouseRenter, "PP-" + suffix, start);
+        long revoked = issueParkingCard(manager, apartmentHousehold, "MOTORBIKE", "M1-" + suffix, start);
+        issueParkingCard(manager, apartmentHousehold, "MOTORBIKE", "M2-" + suffix, start);
+        issueParkingCard(manager, apartmentHousehold, "CAR", "C1-" + suffix, start);
+        issueParkingCard(manager, penthouseHousehold, "CAR", "C2-" + suffix, start);
+        postJson("/api/v1/parking-cards/" + revoked + "/revoke", manager,
+                Map.of("validTo", "2026-06-15", "reason", "Replaced"), 200);
+
+        long fixed = createFeeType(manager, "PF_" + suffix, "FIXED", "căn", true);
+        createFeeRate(manager, fixed, "APARTMENT", "10000", start);
+        createFeeRate(manager, fixed, "PENTHOUSE", "10000", start);
+        createFeeRate(manager, fixed, "KIOSK", "10000", start);
+        long motorbike = createParkingFeeType(manager, "PM_" + suffix, "HOUSEHOLD_MOTORBIKE");
+        long car = createParkingFeeType(manager, "PC_" + suffix, "HOUSEHOLD_CAR");
+        createFeeRate(manager, motorbike, "APARTMENT", "70000", start);
+        createFeeRate(manager, car, "APARTMENT", "1200000", start);
+
+        JsonNode batch = postJson("/api/v1/invoices/generate-monthly", accountant, Map.of(
+                "billingMonth", "2026-06", "dueDate", "2026-06-25", "issueImmediately", false), 200);
+        long apartmentInvoiceId = findById(batch.path("createdInvoices"), "unitId", apartment).path("id").asLong();
+        JsonNode apartmentInvoice = getInvoice(accountant, apartmentInvoiceId);
+        assertEquals(owner, apartmentInvoice.path("billedPersonId").asLong());
+        assertEquals("DRAFT", apartmentInvoice.path("status").asText());
+        assertParkingLine(apartmentInvoice, motorbike, 2, 140_000);
+        assertParkingLine(apartmentInvoice, car, 1, 1_200_000);
+        long kioskInvoiceId = findById(batch.path("createdInvoices"), "unitId", kiosk).path("id").asLong();
+        JsonNode kioskInvoice = getInvoice(accountant, kioskInvoiceId);
+        assertEquals(1, kioskInvoice.path("lines").size());
+        assertParkingLine(kioskInvoice, fixed, 1, 10_000);
+        assertEquals("SKIPPED_MISSING_FEE_RATE",
+                findById(batch.path("skippedUnits"), "unitId", penthouse).path("reasonCode").asText());
+
+        var updated = mvc.perform(put("/api/v1/invoices/{id}", apartmentInvoice.path("id").asLong())
+                        .header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "version", apartmentInvoice.path("version").asLong(),
+                                "dueDate", "2026-06-25",
+                                "lines", List.of(Map.of("feeTypeId", fixed),
+                                        Map.of("feeTypeId", motorbike, "quantity", 3),
+                                        Map.of("feeTypeId", car, "quantity", 1))))))
+                .andExpect(status().isOk()).andReturn();
+        assertParkingLine(mapper.readTree(updated.getResponse().getContentAsString()), motorbike, 3, 210_000);
+    }
+
+    @Test
+    @Transactional
+    void accountsForUnitsWithZeroVehiclesWhenOnlyParkingFeesAreMandatory() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String manager = createActiveUserAndLogin("MANAGER", suffix);
+        String accountant = createActiveUserAndLogin("ACCOUNTANT", suffix);
+        String start = "2026-01-01";
+        long owner = createPerson(manager, "Owner without vehicles " + suffix);
+        long apartment = createActiveUnit(manager, "PZ-" + suffix, "APARTMENT", "65.00");
+        long ownership = recordOwnership(manager, apartment, owner, start);
+        assignBillingResponsibility(manager, apartment, owner, "OWNER", ownership, start, "PZ");
+        moveInParkingHousehold(manager, apartment, owner, "PZ-" + suffix, start);
+        createParkingFeeType(manager, "PZ_" + suffix, "HOUSEHOLD_MOTORBIKE");
+
+        JsonNode batch = postJson("/api/v1/invoices/generate-monthly", accountant, Map.of(
+                "billingMonth", "2026-06", "dueDate", "2026-06-25", "issueImmediately", false), 200);
+        assertEquals(0, batch.path("createdCount").asInt());
+        assertEquals(batch.path("totalActiveUnits").asInt(), batch.path("skippedCount").asInt());
+        assertEquals("SKIPPED_NO_APPLICABLE_FEE_LINES",
+                findById(batch.path("skippedUnits"), "unitId", apartment).path("reasonCode").asText());
+    }
+
+    @Test
+    @Transactional
     void invoiceLifecycleUpdateIssueAndReplaceReleasesActiveMonthConstraint() throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
         String managerToken = createActiveUserAndLogin("MANAGER", suffix);
@@ -506,6 +594,60 @@ class BillingMySqlIntegrationTest {
                 .andReturn();
         assertEquals(201, res.getResponse().getStatus());
         return mapper.readTree(res.getResponse().getContentAsString()).path("id").asLong();
+    }
+
+    private long createParkingFeeType(String manager, String feeCode, String source) throws Exception {
+        return postJson("/api/v1/fee-types", manager, Map.of(
+                "feeCode", feeCode, "feeName", feeCode, "calculationMethod", "QUANTITY_RATE",
+                "unitOfMeasure", "xe", "mandatory", true, "active", true, "quantitySource", source), 201)
+                .path("id").asLong();
+    }
+
+    private long moveInParkingHousehold(String manager, long unit, long renter, String code, String start)
+            throws Exception {
+        long household = postJson("/api/v1/households", manager,
+                Map.of("householdCode", code, "headPersonId", renter, "validFrom", start), 201)
+                .path("householdId").asLong();
+        postJson("/api/v1/households/" + household + "/occupancies", manager,
+                Map.of("unitId", unit, "validFrom", start), 201);
+        return household;
+    }
+
+    private long issueParkingCard(String manager, long household, String vehicleType, String plate, String start)
+            throws Exception {
+        return postJson("/api/v1/households/" + household + "/parking-cards", manager, Map.of(
+                "vehicleType", vehicleType, "licensePlate", plate, "cardNumber", plate, "validFrom", start), 201)
+                .path("cardId").asLong();
+    }
+
+    private JsonNode postJson(String path, String token, Map<String, ?> body, int expected) throws Exception {
+        var result = mvc.perform(post(path).header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body)))
+                .andReturn();
+        assertEquals(expected, result.getResponse().getStatus(), result.getResponse().getContentAsString());
+        return mapper.readTree(result.getResponse().getContentAsString());
+    }
+
+    private JsonNode getInvoice(String accountant, long invoiceId) throws Exception {
+        var result = mvc.perform(get("/api/v1/invoices/{id}", invoiceId)
+                        .header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk()).andReturn();
+        return mapper.readTree(result.getResponse().getContentAsString());
+    }
+
+    private static JsonNode findById(JsonNode rows, String idField, long id) {
+        for (JsonNode row : rows) {
+            if (row.path(idField).asLong() == id) {
+                return row;
+            }
+        }
+        throw new AssertionError("Missing " + idField + " " + id + " in " + rows);
+    }
+
+    private static void assertParkingLine(JsonNode invoice, long feeType, int quantity, int amount) {
+        JsonNode line = findById(invoice.path("lines"), "feeTypeId", feeType);
+        assertEquals(quantity, line.path("quantity").asInt());
+        assertEquals(amount, line.path("amount").asInt());
     }
 
     private void createFeeRate(

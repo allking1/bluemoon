@@ -15,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import com.project.bluemoon.residency.api.ParkingCardDecisionEvent;
+import com.project.bluemoon.residency.api.ParkingCardRequestedEvent;
 import java.util.List;
 
 /**
@@ -80,5 +82,48 @@ public class NotificationEventListener {
             log.warn("Failed to deliver verification submitted notification for request {}",
                     event.requestId(), ex);
         }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onParkingCardRequested(ParkingCardRequestedEvent event) {
+        try {
+            List<Long> managers = accountDirectory.findActiveAccountIdsByRoleCodes(List.of("MANAGER"));
+            if (!managers.isEmpty()) {
+                systemService.publishSystemNotification(new SystemNotificationCommand(
+                        NotificationApiCategory.GENERAL, NotificationApiPriority.NORMAL,
+                        "Có yêu cầu thẻ gửi xe mới",
+                        "Hộ #" + event.householdId() + " đã gửi đơn #" + event.cardId()
+                                + ". " + vehicleLabel(event.vehicleType()) + " " + event.licensePlate() + ".",
+                        managers, "PARKING_CARD", event.cardId(), "PARKING_CARD_REQUESTED:" + event.cardId()));
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Failed to deliver parking card request notification for card {}", event.cardId(), ex);
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onParkingCardDecision(ParkingCardDecisionEvent event) {
+        try {
+            String title = switch (event.decision()) {
+                case APPROVED -> "Đã duyệt thẻ gửi xe";
+                case REJECTED -> "Đã từ chối yêu cầu thẻ gửi xe";
+                case REVOKED -> "Đã vô hiệu hóa thẻ gửi xe";
+            };
+            String detail = event.decision() == ParkingCardDecisionEvent.Decision.APPROVED
+                    ? "Số thẻ " + event.cardNumber() : "Lý do " + event.reason();
+            systemService.publishSystemNotification(new SystemNotificationCommand(
+                    NotificationApiCategory.GENERAL, NotificationApiPriority.IMPORTANT, title,
+                    vehicleLabel(event.vehicleType()) + " " + event.licensePlate() + ". " + detail,
+                    List.of(event.requesterAccountId()), "PARKING_CARD", event.cardId(),
+                    "PARKING_CARD_" + event.decision() + ":" + event.cardId()));
+        } catch (RuntimeException ex) {
+            log.warn("Failed to deliver parking card decision notification for card {}", event.cardId(), ex);
+        }
+    }
+
+    private static String vehicleLabel(String type) {
+        return "MOTORBIKE".equals(type) ? "Xe máy" : "Ô tô";
     }
 }

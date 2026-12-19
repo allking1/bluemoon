@@ -1,6 +1,7 @@
 package com.project.bluemoon.billing.dto.request;
 
 import com.project.bluemoon.billing.entity.CalculationMethod;
+import com.project.bluemoon.billing.entity.QuantitySource;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -25,5 +26,12 @@ public record CreateFeeTypeRequest(
         Boolean mandatory,
 
         @NotNull(message = "active is required")
-        Boolean active
-) {}
+        Boolean active,
+
+        QuantitySource quantitySource
+) {
+    public CreateFeeTypeRequest(String feeCode, String feeName, CalculationMethod calculationMethod,
+                                String unitOfMeasure, Boolean mandatory, Boolean active) {
+        this(feeCode, feeName, calculationMethod, unitOfMeasure, mandatory, active, null);
+    }
+}

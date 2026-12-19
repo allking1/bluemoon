@@ -39,6 +39,7 @@ const STATUS_TONES: Record<string, { tone: BadgeTone; hollow: boolean }> = {
   PAID: { tone: 'success', hollow: false },
   POSTED: { tone: 'success', hollow: false },
   VOIDED: { tone: 'neutral', hollow: true },
+  REVOKED: { tone: 'neutral', hollow: true },
   OPEN: { tone: 'success', hollow: false },
   PUBLISHED: { tone: 'success', hollow: false },
 }

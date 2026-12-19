@@ -23,10 +23,10 @@ export function UnitRef({ id }: { id: number }) {
   return <Link to={`/units/${id}`}>{query.data?.unitCode ?? t('units.unitNumber', { id })}</Link>
 }
 
-export function HouseholdRef({ id }: { id: number }) {
+export function HouseholdRef({ id, fallback }: { id: number; fallback?: string }) {
   const { t } = useTranslation()
   const query = useQuery(() => householdLookup.get(id), [id])
-  return <Link to={`/households/${id}`}>{query.data?.householdCode ?? t('households.householdNumber', { id })}</Link>
+  return <Link to={`/households/${id}`}>{query.data?.householdCode ?? fallback ?? t('households.householdNumber', { id })}</Link>
 }
 
 export function CampaignRef({ id }: { id: number }) {

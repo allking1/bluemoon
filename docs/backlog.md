@@ -31,6 +31,7 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 | BM-021 | Giao diện Web cho toàn bộ API (`BM-021a` nền tảng/cư dân/căn/hộ; `BM-021b` tài chính/thông báo/báo cáo) | Story (đã tách) | 3–4 *(hardening S5)* | Cao | Done (`NhatMinh0311` — PR #8, #9, #16, #20, #26, #27) |
 | BM-022 | Thông báo trong ứng dụng theo đối tượng và sự kiện liên module (`BM-022a..022c`) | Story (đã tách) | 3–4 | Trung bình | Done (`Le Quang Phuc`, `thanhnguyen4079`, `hunganh` — PR #18, #25) |
 | BM-023 | Trợ lý Chatbot AI hỏi đáp quy tắc nghiệp vụ V1 & Luật Nhà ở VN qua Gemini (`BM-023a` Backend, `BM-023b` Web Widget) | Story (đã tách) | 3–4 | Trung bình | Done (`Ha Tien Khiem` — PR #11, #12, #19, #21, #24) *(lưu ý: nhánh/PR cũ từng ghi trùng mã `BM-022`, đã chuẩn hóa thành `BM-023`)* |
+| BM-024 | Quản lý thẻ gửi xe theo hộ và tự tính phí gửi xe hàng tháng | Story | Chưa ước lượng | Cao | In Progress |
 
 ---
 
@@ -79,7 +80,7 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
   - Migration `V13__create_collection.sql`. Ghi thu tiền mặt/chuyển khoản thủ công, chống trùng `Idempotency-Key` + SHA-256 `request_hash`, phân bổ nhiều biên nhận (phí + đóng góp), `VOID` hoàn đảo `paid_amount` trong cùng transaction giữ nguyên chứng từ (`L-10`, `L-11`) và phát thông báo hệ thống sau ghi thu.
   - Contract: [docs/api/collection.md](api/collection.md).
 
-## 5. Acceptance & Bằng chứng kiểm chứng: Contribution, Reporting, Web, Notification, Chatbot & Ops (`BM-015`..`BM-023`)
+## 5. Acceptance & Bằng chứng kiểm chứng (`BM-015`..`BM-024`)
 
 - **BM-015, BM-016 (`hunganh` & `thanhnguyen4079` — Done, PR #15 + `2744a7c`):**
   - Migration `V10__create_contribution_campaign.sql`. Vòng đời `DRAFT → OPEN → CLOSED`, khóa `FOR SHARE` qua `ContributionTargetValidator` & `HouseholdLookup` khi ghi thu ở `collection`, phát thông báo tự động khi mở đợt.
@@ -95,6 +96,8 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 - **BM-023 (`Done` — `Ha Tien Khiem`, PR #11, #12, #19, #21, #24):**
   - Backend `/api/v1/chatbot/ask` (stateless, không đổi DB, tích hợp Gemini Free Tier, che PII CCCD/SĐT/email, rate limiter có dọn key inactive, kiến thức quy tắc V1 & Luật Nhà ở VN) và `ChatWidget` trên Web Frontend kèm nút mở rộng và cảnh báo AI.
   - Contract: [docs/api/chatbot.md](api/chatbot.md).
+- **BM-024 (In Progress):** Cư dân gửi và rút đơn, quản lý xử lý hoặc cấp thẻ tại quầy, kế toán tra cứu. Không đóng hộ còn thẻ hoạt động hoặc đơn chờ. Hộ có xe tại mốc ngày 01 phát sinh dòng phí theo bảng giá trên hóa đơn căn, giữ người chịu phí theo L-03. Đơn chờ/đơn bị từ chối/đã rút không phát sinh phí. Thiếu giá chỉ chặn căn khi số xe của loại phí lớn hơn 0. Cư dân và quản lý nhận thông báo sự kiện theo vai trò.
+  - Hợp đồng [Residency](api/residency.md), [Billing](api/billing.md) và [Notification](api/notification.md).
 
 ## 6. Kiểm chứng tích hợp mới nhất trên `main`
 
