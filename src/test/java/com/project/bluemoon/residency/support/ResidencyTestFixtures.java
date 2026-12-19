@@ -50,6 +50,14 @@ public final class ResidencyTestFixtures {
     private static final String SQL_INSERT_ACTIVE_ACCOUNT = loadSql("residency/insert_active_account.sql");
     private static final String SQL_INSERT_USER_ROLE = loadSql("residency/insert_user_role.sql");
     private static final String SQL_DELETE_UNIT = loadSql("residency/delete_unit_by_id.sql");
+    private static final String SQL_FIND_NOTIFICATION_MESSAGE_IDS_BY_ACCOUNT =
+            loadSql("residency/find_notification_message_ids_by_account.sql");
+    private static final String SQL_DELETE_NOTIFICATION_RECIPIENTS_BY_ACCOUNT =
+            loadSql("residency/delete_notification_recipients_by_account.sql");
+    private static final String SQL_DELETE_ORPHANED_NOTIFICATION_TARGETS =
+            loadSql("residency/delete_orphaned_notification_targets_by_message.sql");
+    private static final String SQL_DELETE_ORPHANED_NOTIFICATION_MESSAGE =
+            loadSql("residency/delete_orphaned_notification_message_by_id.sql");
     private static final String SQL_DELETE_REFRESH_TOKENS = loadSql("residency/delete_refresh_tokens_by_account.sql");
     private static final String SQL_DELETE_AUDIT_LOGS = loadSql("residency/delete_audit_logs_by_actor.sql");
     private static final String SQL_DELETE_VERIFICATION_REQUESTS =
@@ -250,6 +258,16 @@ public final class ResidencyTestFixtures {
             }
 
             List<Long> accountIds = new ArrayList<>(trackedAccountIds);
+            Set<Long> notificationMessageIds = new LinkedHashSet<>();
+            for (Long accountId : accountIds) {
+                notificationMessageIds.addAll(jdbc.queryForList(
+                        SQL_FIND_NOTIFICATION_MESSAGE_IDS_BY_ACCOUNT, Long.class, accountId));
+                jdbc.update(SQL_DELETE_NOTIFICATION_RECIPIENTS_BY_ACCOUNT, accountId);
+            }
+            for (Long messageId : notificationMessageIds) {
+                jdbc.update(SQL_DELETE_ORPHANED_NOTIFICATION_TARGETS, messageId);
+                jdbc.update(SQL_DELETE_ORPHANED_NOTIFICATION_MESSAGE, messageId);
+            }
             for (Long accountId : accountIds) {
                 jdbc.update(SQL_DELETE_REFRESH_TOKENS, accountId);
                 jdbc.update(SQL_DELETE_AUDIT_LOGS, accountId);

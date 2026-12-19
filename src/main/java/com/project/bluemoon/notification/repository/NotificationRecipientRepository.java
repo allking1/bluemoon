@@ -63,6 +63,15 @@ public interface NotificationRecipientRepository extends JpaRepository<Notificat
     boolean existsByRecipientAccountIdAndDedupKey(Long recipientAccountId, String dedupKey);
 
     @Query("""
+            SELECT r.recipientAccountId FROM NotificationRecipient r
+            WHERE r.dedupKey = :dedupKey
+              AND r.recipientAccountId IN :accountIds
+            """)
+    List<Long> findRecipientAccountIdsByDedupKeyAndRecipientAccountIdIn(
+            @Param("dedupKey") String dedupKey,
+            @Param("accountIds") Collection<Long> accountIds);
+
+    @Query("""
             SELECT r.message.id AS messageId,
                    COUNT(r) AS recipientCount,
                    SUM(CASE WHEN r.read = true THEN 1L ELSE 0L END) AS readCount

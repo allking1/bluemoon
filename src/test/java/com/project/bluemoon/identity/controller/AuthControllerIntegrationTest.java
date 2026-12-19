@@ -21,6 +21,15 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
@@ -107,6 +116,7 @@ class AuthControllerIntegrationTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken", notNullValue()))
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
                 .andExpect(jsonPath("$.tokenType").doesNotExist())
                 .andExpect(jsonPath("$.user.accountId").doesNotExist())
                 .andExpect(jsonPath("$.user.createdAt").doesNotExist())
@@ -114,7 +124,9 @@ class AuthControllerIntegrationTest {
                 .andExpect(jsonPath("$.user.status", is("ACTIVE")))
                 .andExpect(jsonPath("$.user.person.fullName", is("Test User Real")))
                 .andExpect(jsonPath("$.user.person.personId").doesNotExist())
-                .andExpect(cookie().exists("refresh_token"));
+                .andExpect(cookie().exists("refresh_token"))
+                .andExpect(cookie().httpOnly("refresh_token", true))
+                .andExpect(cookie().path("refresh_token", "/api/v1/auth"));
     }
 
     @Test
@@ -238,39 +250,81 @@ class AuthControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("Tái sử dụng refresh token cũ bị phát hiện: thu hồi toàn bộ family và token mới cũng bị từ chối")
+    @DisplayName("Đăng nhập sai đồng thời 5 luồng không gây 409 và vẫn khóa đúng sau 5 lần")
+    void testLogin_ConcurrentWrongPasswords_SerializesAndLocksWithout409() throws Exception {
+        int threads = 5;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<Integer>> futures = new ArrayList<>();
+
+        String payload = objectMapper.writeValueAsString(new LoginRequest("testuser", "wrongpassword"));
+
+        try {
+            for (int i = 0; i < threads; i++) {
+                Callable<Integer> task = () -> {
+                    ready.countDown();
+                    assertTrue(start.await(5, TimeUnit.SECONDS));
+                    return mockMvc.perform(post("/api/v1/auth/login")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content(payload))
+                            .andReturn()
+                            .getResponse()
+                            .getStatus();
+                };
+                futures.add(executor.submit(task));
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+
+            for (Future<Integer> future : futures) {
+                assertEquals(401, future.get(10, TimeUnit.SECONDS));
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        UserAccount account = accountRepository.findByUsername("testuser").orElseThrow();
+        assertEquals(5, account.getFailedLoginCount());
+        assertNotNull(account.getLockedUntil());
+    }
+
+    @Test
+    @DisplayName("Tái sử dụng refresh token cũ bị phát hiện: thu hồi toàn bộ family, xóa cookie và từ chối token mới")
     void testRefresh_ReuseDetected_RevokesFamilyAndRejectsNewToken() throws Exception {
-        // 1. Đăng nhập để lấy token đầu tiên
+        // 1. Đăng nhập để lấy cookie refresh_token đầu tiên
         LoginRequest loginRequest = new LoginRequest("testuser", "password123");
         MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginRequest)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
                 .andReturn();
 
-        String token1 = objectMapper.readTree(loginResult.getResponse().getContentAsString())
-                .get("refreshToken").asText();
+        Cookie cookie1 = loginResult.getResponse().getCookie("refresh_token");
+        assertNotNull(cookie1);
+        String token1 = cookie1.getValue();
 
-        // 2. Refresh lần 1 hợp lệ -> token1 chuyển thành used, nhận token2
-        RefreshTokenRequest refresh1Request = new RefreshTokenRequest(token1);
+        // 2. Refresh lần 1 hợp lệ -> token1 chuyển thành used, nhận cookie token2
         MvcResult refresh1Result = mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(refresh1Request)))
+                        .cookie(new Cookie("refresh_token", token1)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andExpect(cookie().exists("refresh_token"))
                 .andReturn();
 
-        String token2 = objectMapper.readTree(refresh1Result.getResponse().getContentAsString())
-                .get("refreshToken").asText();
+        Cookie cookie2 = refresh1Result.getResponse().getCookie("refresh_token");
+        assertNotNull(cookie2);
+        String token2 = cookie2.getValue();
 
-        // 3. Tái sử dụng token1 đã qua sử dụng -> bị phát hiện reuse, trả về 401 với detail đúng ngữ cảnh
-        MvcResult reuseResult = mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(refresh1Request)))
+        // 3. Tái sử dụng token1 đã qua sử dụng -> bị phát hiện reuse, trả về 401 và xóa cookie
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .cookie(new Cookie("refresh_token", token1)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code", is("UNAUTHORIZED")))
                 .andExpect(jsonPath("$.detail", containsString("đã qua sử dụng")))
                 .andExpect(jsonPath("$.detail", not(containsString("mật khẩu"))))
-                .andReturn();
+                .andExpect(cookie().maxAge("refresh_token", 0));
 
         // Kiểm tra DB: toàn bộ token trong family đã được cập nhật revoked_at và revoke_reason = REUSE_DETECTED
         var allTokens = refreshTokenRepository.findAll();
@@ -286,53 +340,48 @@ class AuthControllerIntegrationTest {
         assertTrue(hasReuseAudit, "Phải có audit log ghi nhận REFRESH_REUSE_DETECTED");
 
         // 4. Token mới nhất (token2) lúc này cũng phải bị từ chối vì cả family đã bị thu hồi
-        RefreshTokenRequest refresh2Request = new RefreshTokenRequest(token2);
         mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(refresh2Request)))
+                        .cookie(new Cookie("refresh_token", token2)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.title", is("Unauthorized")));
     }
 
     @Test
-    @DisplayName("Xoay vòng refresh token nhiều lần (login -> refresh -> refresh): token cũ chuyển used, chỉ có 1 token mở")
+    @DisplayName("Xoay vòng refresh token nhiều lần qua HttpOnly cookie: token cũ chuyển used, chỉ có 1 token mở")
     void testRefresh_MultipleRotations_Success() throws Exception {
-        // 1. Đăng nhập lấy token1
+        // 1. Đăng nhập lấy token1 qua cookie
         LoginRequest loginRequest = new LoginRequest("testuser", "password123");
         MvcResult loginResult = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginRequest)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
                 .andReturn();
 
-        String token1 = objectMapper.readTree(loginResult.getResponse().getContentAsString())
-                .get("refreshToken").asText();
+        String token1 = loginResult.getResponse().getCookie("refresh_token").getValue();
 
         // 2. Refresh lần 1 (token1 -> token2)
-        RefreshTokenRequest refresh1 = new RefreshTokenRequest(token1);
         MvcResult refresh1Result = mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(refresh1)))
+                        .cookie(new Cookie("refresh_token", token1)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken", notNullValue()))
-                .andExpect(jsonPath("$.refreshToken", notNullValue()))
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andExpect(cookie().exists("refresh_token"))
                 .andReturn();
 
-        String token2 = objectMapper.readTree(refresh1Result.getResponse().getContentAsString())
-                .get("refreshToken").asText();
+        String token2 = refresh1Result.getResponse().getCookie("refresh_token").getValue();
 
         // 3. Refresh lần 2 (token2 -> token3)
-        RefreshTokenRequest refresh2 = new RefreshTokenRequest(token2);
         MvcResult refresh2Result = mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(refresh2)))
+                        .cookie(new Cookie("refresh_token", token2)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken", notNullValue()))
-                .andExpect(jsonPath("$.refreshToken", notNullValue()))
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andExpect(cookie().exists("refresh_token"))
                 .andReturn();
 
-        String token3 = objectMapper.readTree(refresh2Result.getResponse().getContentAsString())
-                .get("refreshToken").asText();
+        String token3 = refresh2Result.getResponse().getCookie("refresh_token").getValue();
+        assertNotNull(token3);
 
         // Kiểm tra tính bất biến: 3 token cùng family, đúng 1 token mở (usedAt == null && revokedAt == null)
         var allTokens = refreshTokenRepository.findAll();
@@ -466,7 +515,7 @@ class AuthControllerIntegrationTest {
                 .andReturn();
 
         String accessToken = objectMapper.readTree(loginResult.getResponse().getContentAsString()).get("accessToken").asText();
-        String refreshToken = objectMapper.readTree(loginResult.getResponse().getContentAsString()).get("refreshToken").asText();
+        String refreshToken = loginResult.getResponse().getCookie("refresh_token").getValue();
 
         // Gọi logout-all với Bearer token
         mockMvc.perform(post("/api/v1/auth/logout-all")
@@ -493,8 +542,7 @@ class AuthControllerIntegrationTest {
 
         // Refresh token cũ cũng không dùng được nữa
         mockMvc.perform(post("/api/v1/auth/refresh")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new RefreshTokenRequest(refreshToken))))
+                        .cookie(new Cookie("refresh_token", refreshToken)))
                 .andExpect(status().isUnauthorized());
     }
 

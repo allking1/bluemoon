@@ -1,20 +1,27 @@
 package com.project.bluemoon.identity.service;
 
+import com.project.bluemoon.identity.api.VerificationApprovedEvent;
+import com.project.bluemoon.identity.api.VerificationSubmittedEvent;
 import com.project.bluemoon.identity.dto.request.VerificationReviewRequest;
 import com.project.bluemoon.identity.dto.request.VerificationSubmitRequest;
 import com.project.bluemoon.identity.dto.response.VerificationRequestResponse;
 import com.project.bluemoon.identity.entity.*;
 import com.project.bluemoon.identity.repository.*;
+import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.shared.exception.ConflictException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -23,6 +30,8 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class VerificationServiceTest {
+
+    private static final Instant FIXED_NOW = Instant.parse("2026-12-19T05:00:00Z");
 
     @Mock
     private AccountVerificationRequestRepository verificationRepository;
@@ -42,17 +51,28 @@ class VerificationServiceTest {
     @Mock
     private AuditLogRepository auditLogRepository;
 
+    @Mock
+    private CurrentAccount currentAccount;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private VerificationService verificationService;
 
     @BeforeEach
     void setUp() {
+        lenient().when(currentAccount.requireAuthenticatedAccountId()).thenReturn(5L);
+        lenient().when(currentAccount.requireActive("ADMIN")).thenReturn(1L);
         verificationService = new VerificationService(
                 verificationRepository,
                 accountRepository,
                 personRepository,
                 appRoleRepository,
                 refreshTokenRepository,
-                auditLogRepository
+                auditLogRepository,
+                currentAccount,
+                eventPublisher,
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
         );
     }
 
@@ -70,13 +90,15 @@ class VerificationServiceTest {
         when(verificationRepository.saveAndFlush(any(AccountVerificationRequest.class))).thenReturn(saved);
 
         VerificationRequestResponse response = verificationService.submitRequest(
-                5L, new VerificationSubmitRequest("Trần Văn B", "B-0502"));
+                new VerificationSubmitRequest("Trần Văn B", "B-0502"));
 
         assertNotNull(response);
         assertEquals(101L, response.getRequestId());
         assertEquals("Trần Văn B", response.getClaimedFullName());
+        verify(currentAccount).requireAuthenticatedAccountId();
         verify(verificationRepository).saveAndFlush(any(AccountVerificationRequest.class));
         verify(auditLogRepository).save(any(AuditLog.class));
+        verify(eventPublisher).publishEvent(any(VerificationSubmittedEvent.class));
     }
 
     @Test
@@ -91,7 +113,7 @@ class VerificationServiceTest {
                 .thenThrow(new DataIntegrityViolationException("Duplicate entry for key 'uq_verification_pending'"));
 
         ConflictException ex = assertThrows(ConflictException.class, () ->
-                verificationService.submitRequest(5L, new VerificationSubmitRequest("Trần Văn B", "B-0502")));
+                verificationService.submitRequest(new VerificationSubmitRequest("Trần Văn B", "B-0502")));
         assertEquals("PENDING_REQUEST_EXISTS", ex.getCode());
     }
 
@@ -105,7 +127,7 @@ class VerificationServiceTest {
         when(verificationRepository.existsByAccountIdAndStatus(5L, VerificationStatus.PENDING)).thenReturn(true);
 
         assertThrows(ConflictException.class, () ->
-                verificationService.submitRequest(5L, new VerificationSubmitRequest("Trần Văn B", "B-0502")));
+                verificationService.submitRequest(new VerificationSubmitRequest("Trần Văn B", "B-0502")));
     }
 
     @Test
@@ -117,7 +139,7 @@ class VerificationServiceTest {
         when(accountRepository.findById(5L)).thenReturn(Optional.of(account));
 
         ConflictException ex = assertThrows(ConflictException.class, () ->
-                verificationService.submitRequest(5L, new VerificationSubmitRequest("Trần Văn B", "B-0502")));
+                verificationService.submitRequest(new VerificationSubmitRequest("Trần Văn B", "B-0502")));
         assertEquals("ACCOUNT_NOT_ELIGIBLE", ex.getCode());
         verify(verificationRepository, never()).saveAndFlush(any());
     }
@@ -141,27 +163,29 @@ class VerificationServiceTest {
         when(verificationRepository.findByIdWithLock(101L)).thenReturn(Optional.of(request));
         when(accountRepository.findById(1L)).thenReturn(Optional.of(adminAccount));
         when(personRepository.findById(20L)).thenReturn(Optional.of(person));
-        when(accountRepository.findByPersonId(20L)).thenReturn(Optional.empty()); // person not linked yet
+        when(accountRepository.findByPersonId(20L)).thenReturn(Optional.empty());
         when(appRoleRepository.findByRoleCode(RoleCode.USER))
                 .thenReturn(Optional.of(new AppRole(RoleCode.USER, "Cư dân")));
         when(verificationRepository.save(any(AccountVerificationRequest.class))).thenReturn(request);
 
         VerificationReviewRequest review = new VerificationReviewRequest(20L, "DOC-1234", "Đã đối chiếu CCCD và hợp đồng");
-        VerificationRequestResponse response = verificationService.approve(101L, review, 1L);
+        VerificationRequestResponse response = verificationService.approve(101L, review);
 
         assertNotNull(response);
         assertEquals(VerificationStatus.APPROVED, request.getStatus());
         assertEquals(person, request.getMatchedPerson());
         assertEquals(adminAccount, request.getReviewedBy());
+        assertEquals(FIXED_NOW, request.getReviewedAt());
 
-        // Target account state checks
         assertEquals(AccountStatus.ACTIVE, targetAccount.getStatus());
         assertEquals(person, targetAccount.getPerson());
         assertEquals(1L, targetAccount.getCredentialsVersion());
         assertTrue(targetAccount.hasRole(RoleCode.USER));
 
-        verify(refreshTokenRepository).revokeAllByAccountId(eq(5L), eq("ACCOUNT_APPROVED"), any(Instant.class));
+        verify(currentAccount).requireActive("ADMIN");
+        verify(refreshTokenRepository).revokeAllByAccountId(5L, "ACCOUNT_APPROVED", FIXED_NOW);
         verify(auditLogRepository).save(any(AuditLog.class));
+        verify(eventPublisher).publishEvent(any(VerificationApprovedEvent.class));
     }
 
     @Test
@@ -176,7 +200,7 @@ class VerificationServiceTest {
         when(verificationRepository.findByIdWithLock(101L)).thenReturn(Optional.of(request));
 
         VerificationReviewRequest review = new VerificationReviewRequest(20L, "DOC-1234", "Đã đối chiếu");
-        ConflictException ex = assertThrows(ConflictException.class, () -> verificationService.approve(101L, review, 1L));
+        ConflictException ex = assertThrows(ConflictException.class, () -> verificationService.approve(101L, review));
         assertEquals("ACCOUNT_NOT_ELIGIBLE", ex.getCode());
         verify(accountRepository, never()).saveAndFlush(any());
     }
@@ -194,7 +218,7 @@ class VerificationServiceTest {
         when(verificationRepository.findByIdWithLock(101L)).thenReturn(Optional.of(request));
 
         VerificationReviewRequest review = new VerificationReviewRequest(20L, "DOC-1234", "Đã đối chiếu");
-        ConflictException ex = assertThrows(ConflictException.class, () -> verificationService.approve(101L, review, 1L));
+        ConflictException ex = assertThrows(ConflictException.class, () -> verificationService.approve(101L, review));
         assertEquals("ACCOUNT_NOT_ELIGIBLE", ex.getCode());
         verify(accountRepository, never()).saveAndFlush(any());
     }
@@ -220,10 +244,10 @@ class VerificationServiceTest {
         when(verificationRepository.findByIdWithLock(101L)).thenReturn(Optional.of(request));
         when(accountRepository.findById(1L)).thenReturn(Optional.of(adminAccount));
         when(personRepository.findById(20L)).thenReturn(Optional.of(person));
-        when(accountRepository.findByPersonId(20L)).thenReturn(Optional.of(otherAccount)); // already linked!
+        when(accountRepository.findByPersonId(20L)).thenReturn(Optional.of(otherAccount));
 
         VerificationReviewRequest review = new VerificationReviewRequest(20L, "DOC-1234", "Đã đối chiếu");
-        assertThrows(ConflictException.class, () -> verificationService.approve(101L, review, 1L));
+        assertThrows(ConflictException.class, () -> verificationService.approve(101L, review));
 
         verify(refreshTokenRepository, never()).revokeAllByAccountId(anyLong(), anyString(), any(Instant.class));
     }
@@ -255,13 +279,13 @@ class VerificationServiceTest {
                 .thenThrow(new DataIntegrityViolationException("Duplicate entry for key 'uq_account_person'"));
 
         VerificationReviewRequest review = new VerificationReviewRequest(20L, "DOC-1234", "Đã đối chiếu CCCD và hợp đồng");
-        ConflictException ex = assertThrows(ConflictException.class, () -> verificationService.approve(101L, review, 1L));
+        ConflictException ex = assertThrows(ConflictException.class, () -> verificationService.approve(101L, review));
         assertEquals("PERSON_ALREADY_LINKED", ex.getCode());
     }
 
     @Test
-    @DisplayName("ADMIN từ chối đơn: lưu trạng thái REJECTED kèm lý do")
-    void testReject_Success() {
+    @DisplayName("ADMIN từ chối đơn với lý do tối đa 255 ký tự vẫn cắt gọn AuditLog an toàn <= 255")
+    void testReject_SuccessAndLongReasonTruncatedInAuditLog() {
         UserAccount targetAccount = new UserAccount("user1", "pass", AccountStatus.PENDING_VERIFICATION);
         targetAccount.setId(5L);
 
@@ -275,13 +299,17 @@ class VerificationServiceTest {
         when(accountRepository.findById(1L)).thenReturn(Optional.of(adminAccount));
         when(verificationRepository.save(any(AccountVerificationRequest.class))).thenReturn(request);
 
-        VerificationReviewRequest review = new VerificationReviewRequest(null, null, "Không đúng thông tin căn hộ");
-        VerificationRequestResponse response = verificationService.reject(101L, review, 1L);
+        String maxReason = "R".repeat(255);
+        VerificationReviewRequest review = new VerificationReviewRequest(null, null, maxReason);
+        VerificationRequestResponse response = verificationService.reject(101L, review);
 
         assertNotNull(response);
         assertEquals(VerificationStatus.REJECTED, request.getStatus());
-        assertEquals("Không đúng thông tin căn hộ", request.getReviewReason());
+        assertEquals(maxReason, request.getReviewReason());
         assertNull(request.getMatchedPerson());
-        verify(auditLogRepository).save(any(AuditLog.class));
+
+        ArgumentCaptor<AuditLog> auditCaptor = ArgumentCaptor.forClass(AuditLog.class);
+        verify(auditLogRepository).save(auditCaptor.capture());
+        assertTrue(auditCaptor.getValue().getReason().length() <= 255);
     }
 }

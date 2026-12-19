@@ -4,12 +4,10 @@ import com.project.bluemoon.identity.dto.request.VerificationReviewRequest;
 import com.project.bluemoon.identity.dto.request.VerificationSubmitRequest;
 import com.project.bluemoon.identity.dto.response.VerificationRequestResponse;
 import com.project.bluemoon.identity.service.VerificationService;
-import com.project.bluemoon.security.UserPrincipal;
 import com.project.bluemoon.shared.api.PageResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -26,16 +24,14 @@ public class VerificationController {
 
     @PostMapping
     public ResponseEntity<VerificationRequestResponse> submitRequest(
-            @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody VerificationSubmitRequest request) {
-        VerificationRequestResponse response = verificationService.submitRequest(principal.getId(), request);
+        VerificationRequestResponse response = verificationService.submitRequest(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @GetMapping("/my")
-    public ResponseEntity<List<VerificationRequestResponse>> getMyRequests(
-            @AuthenticationPrincipal UserPrincipal principal) {
-        List<VerificationRequestResponse> requests = verificationService.getMyRequests(principal.getId());
+    public ResponseEntity<List<VerificationRequestResponse>> getMyRequests() {
+        List<VerificationRequestResponse> requests = verificationService.getMyRequests();
         return ResponseEntity.ok(requests);
     }
 
@@ -50,18 +46,16 @@ public class VerificationController {
     @PostMapping("/{id}/approve")
     public ResponseEntity<VerificationRequestResponse> approve(
             @PathVariable Long id,
-            @Valid @RequestBody VerificationReviewRequest request,
-            @AuthenticationPrincipal UserPrincipal principal) {
-        VerificationRequestResponse response = verificationService.approve(id, request, principal.getId());
+            @Valid @RequestBody VerificationReviewRequest request) {
+        VerificationRequestResponse response = verificationService.approve(id, request);
         return ResponseEntity.ok(response);
     }
 
     @PostMapping("/{id}/reject")
     public ResponseEntity<VerificationRequestResponse> reject(
             @PathVariable Long id,
-            @Valid @RequestBody VerificationReviewRequest request,
-            @AuthenticationPrincipal UserPrincipal principal) {
-        VerificationRequestResponse response = verificationService.reject(id, request, principal.getId());
+            @Valid @RequestBody VerificationReviewRequest request) {
+        VerificationRequestResponse response = verificationService.reject(id, request);
         return ResponseEntity.ok(response);
     }
 }

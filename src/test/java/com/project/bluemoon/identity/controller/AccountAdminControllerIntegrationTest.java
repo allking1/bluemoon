@@ -2,6 +2,7 @@ package com.project.bluemoon.identity.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.bluemoon.identity.dto.request.AssignRoleRequest;
+import com.project.bluemoon.identity.dto.request.DisableAccountRequest;
 import com.project.bluemoon.identity.dto.request.LoginRequest;
 import com.project.bluemoon.identity.entity.*;
 import com.project.bluemoon.identity.repository.*;
@@ -134,11 +135,24 @@ class AccountAdminControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("ADMIN vô hiệu hóa tài khoản khác thành công")
+    @DisplayName("ADMIN vô hiệu hóa tài khoản khác thành công qua query param (tương thích ngược)")
     void testDisableAccount_Success() throws Exception {
         mockMvc.perform(post("/api/v1/admin/accounts/" + targetUserId + "/disable")
                         .header("Authorization", "Bearer " + adminToken)
                         .param("reason", "Tạm đình chỉ tài khoản"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("DISABLED")));
+    }
+
+    @Test
+    @DisplayName("ADMIN vô hiệu hóa tài khoản khác thành công qua JSON body DisableAccountRequest")
+    void testDisableAccount_WithJsonBody_Success() throws Exception {
+        DisableAccountRequest body = new DisableAccountRequest("Vi phạm nội quy chung cư");
+
+        mockMvc.perform(post("/api/v1/admin/accounts/" + targetUserId + "/disable")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status", is("DISABLED")));
     }

@@ -1,6 +1,5 @@
 package com.project.bluemoon.identity.service;
 
-import com.project.bluemoon.identity.api.PersonSummary;
 import com.project.bluemoon.identity.dto.request.CreatePersonRequest;
 import com.project.bluemoon.identity.dto.request.UpdatePersonRequest;
 import com.project.bluemoon.identity.dto.response.PersonResponse;
@@ -9,6 +8,7 @@ import com.project.bluemoon.identity.entity.Person;
 import com.project.bluemoon.identity.repository.AuditLogRepository;
 import com.project.bluemoon.identity.repository.PersonRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
+import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
@@ -25,10 +25,11 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.util.Arrays;
+import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -37,6 +38,9 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class PersonServiceTest {
+
+    // 2026-12-19 12:00:00 +07:00
+    private static final Instant FIXED_NOW = Instant.parse("2026-12-19T05:00:00Z");
 
     @Mock
     private PersonRepository personRepository;
@@ -47,11 +51,22 @@ class PersonServiceTest {
     @Mock
     private AuditLogRepository auditLogRepository;
 
+    @Mock
+    private CurrentAccount currentAccount;
+
     private PersonService personService;
 
     @BeforeEach
     void setUp() {
-        personService = new PersonService(personRepository, accountRepository, auditLogRepository);
+        lenient().when(currentAccount.requireActive("MANAGER", "ADMIN")).thenReturn(1L);
+        lenient().when(currentAccount.requireActive("MANAGER", "ADMIN", "ACCOUNTANT")).thenReturn(1L);
+        personService = new PersonService(
+                personRepository,
+                accountRepository,
+                auditLogRepository,
+                currentAccount,
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
+        );
     }
 
     @Test
@@ -74,13 +89,33 @@ class PersonServiceTest {
 
         when(personRepository.saveAndFlush(any(Person.class))).thenReturn(saved);
 
-        PersonResponse response = personService.createPerson(request, 1L);
+        PersonResponse response = personService.createPerson(request);
 
         assertNotNull(response);
         assertEquals(50L, response.getId());
         assertEquals("Lê Thị C", response.getFullName());
         assertEquals("012345678901", response.getIdentityNumber());
+        verify(currentAccount).requireActive("MANAGER", "ADMIN");
         verify(auditLogRepository).save(any());
+    }
+
+    @Test
+    @DisplayName("Tạo và cập nhật Person thất bại khi dateOfBirth ở tương lai theo Asia/Ho_Chi_Minh")
+    void testDateOfBirthInFuture_ThrowsBusinessException() {
+        LocalDate tomorrow = LocalDate.of(2026, 12, 20);
+        CreatePersonRequest createReq = new CreatePersonRequest(
+                "Em Bé Tương Lai", tomorrow, Gender.MALE, null, null, null
+        );
+        BusinessException createEx = assertThrows(BusinessException.class,
+                () -> personService.createPerson(createReq));
+        assertEquals("INVALID_DATE_OF_BIRTH", createEx.getCode());
+
+        UpdatePersonRequest updateReq = new UpdatePersonRequest(
+                "Em Bé Tương Lai", tomorrow, Gender.MALE, null, null, null, 0L
+        );
+        BusinessException updateEx = assertThrows(BusinessException.class,
+                () -> personService.updatePerson(60L, updateReq));
+        assertEquals("INVALID_DATE_OF_BIRTH", updateEx.getCode());
     }
 
     @Test
@@ -91,7 +126,7 @@ class PersonServiceTest {
         );
         when(personRepository.existsByIdentityNumber("012345678901")).thenReturn(true);
 
-        assertThrows(ConflictException.class, () -> personService.createPerson(request, 1L));
+        assertThrows(ConflictException.class, () -> personService.createPerson(request));
         verify(personRepository, never()).save(any(Person.class));
     }
 
@@ -107,7 +142,7 @@ class PersonServiceTest {
         when(personRepository.saveAndFlush(any(Person.class)))
                 .thenThrow(new DataIntegrityViolationException("Duplicate entry for key 'uq_person_identity'"));
 
-        ConflictException ex = assertThrows(ConflictException.class, () -> personService.createPerson(request, 1L));
+        ConflictException ex = assertThrows(ConflictException.class, () -> personService.createPerson(request));
         assertEquals("IDENTITY_NUMBER_EXISTS", ex.getCode());
     }
 
@@ -127,7 +162,7 @@ class PersonServiceTest {
                 "111111111111", "0987654321", "d@example.com", 0L
         );
 
-        PersonResponse response = personService.updatePerson(60L, request, 1L);
+        PersonResponse response = personService.updatePerson(60L, request);
 
         assertNotNull(response);
         assertEquals("Nguyễn Văn D Đã Đổi Tên", person.getFullName());
@@ -149,7 +184,7 @@ class PersonServiceTest {
                 "111111111111", "0987654321", "d@example.com", 1L
         );
 
-        ConflictException ex = assertThrows(ConflictException.class, () -> personService.updatePerson(60L, request, 1L));
+        ConflictException ex = assertThrows(ConflictException.class, () -> personService.updatePerson(60L, request));
         assertEquals("PERSON_VERSION_CONFLICT", ex.getCode());
         verify(personRepository, never()).saveAndFlush(any());
     }
@@ -170,7 +205,7 @@ class PersonServiceTest {
                 "Nguyễn Văn D", null, null, "222222222222", null, null, 0L
         );
 
-        ConflictException ex = assertThrows(ConflictException.class, () -> personService.updatePerson(60L, request, 1L));
+        ConflictException ex = assertThrows(ConflictException.class, () -> personService.updatePerson(60L, request));
         assertEquals("IDENTITY_NUMBER_EXISTS", ex.getCode());
     }
 
@@ -180,6 +215,7 @@ class PersonServiceTest {
         when(personRepository.findById(999L)).thenReturn(Optional.empty());
 
         assertThrows(ResourceNotFoundException.class, () -> personService.getPerson(999L));
+        verify(currentAccount).requireActive("MANAGER", "ADMIN", "ACCOUNTANT");
     }
 
     @Test
@@ -218,21 +254,21 @@ class PersonServiceTest {
     }
 
     @Test
-    @DisplayName("Tra cứu Person chỉ theo identityNumber khớp chính xác")
+    @DisplayName("Tra cứu Person chỉ theo identityNumber hỗ trợ khớp chứa chuỗi (prefix/substring)")
     void testSearchPersons_IdentityNumberOnly() {
         Pageable pageable = PageRequest.of(0, 10, Sort.by(Sort.Direction.ASC, "id"));
         Person person = new Person("Lê Văn C");
         person.setId(3L);
         person.setIdentityNumber("079195000999");
-        when(personRepository.findByIdentityNumber("079195000999", pageable))
+        when(personRepository.findByIdentityNumberContaining("079195", pageable))
                 .thenReturn(new PageImpl<>(List.of(person), pageable, 1));
 
-        PageResponse<PersonResponse> result = personService.searchPersons(null, " 079195000999 ", 0, 10);
+        PageResponse<PersonResponse> result = personService.searchPersons(null, " 079195 ", 0, 10);
 
         assertNotNull(result);
         assertEquals(1, result.totalElements());
         assertEquals("079195000999", result.items().get(0).getIdentityNumber());
-        verify(personRepository).findByIdentityNumber("079195000999", pageable);
+        verify(personRepository).findByIdentityNumberContaining("079195", pageable);
         verify(personRepository, never()).findAll(any(Pageable.class));
     }
 
@@ -262,115 +298,5 @@ class PersonServiceTest {
         BusinessException exSize = assertThrows(BusinessException.class,
                 () -> personService.searchPersons(null, null, 0, 101));
         assertEquals("INVALID_PAGE", exSize.getCode());
-    }
-
-    @Test
-    @DisplayName("existsById trả về true khi Person tồn tại")
-    void testExistsById_True() {
-        when(personRepository.existsById(15L)).thenReturn(true);
-
-        assertTrue(personService.existsById(15L));
-        verify(personRepository).existsById(15L);
-    }
-
-    @Test
-    @DisplayName("existsById trả về false khi Person không tồn tại")
-    void testExistsById_False() {
-        when(personRepository.existsById(20L)).thenReturn(false);
-
-        assertFalse(personService.existsById(20L));
-        verify(personRepository).existsById(20L);
-    }
-
-    @Test
-    @DisplayName("existsById trả về false khi ID null hoặc âm mà không gọi repository")
-    void testExistsById_NullOrNegativeId() {
-        assertFalse(personService.existsById(null));
-        assertFalse(personService.existsById(0L));
-        assertFalse(personService.existsById(-1L));
-
-        verify(personRepository, never()).existsById(any());
-    }
-
-    @Test
-    @DisplayName("requireExists thành công khi Person tồn tại")
-    void testRequireExists_Success() {
-        when(personRepository.existsById(10L)).thenReturn(true);
-
-        assertDoesNotThrow(() -> personService.requireExists(10L));
-        verify(personRepository).existsById(10L);
-    }
-
-    @Test
-    @DisplayName("requireExists ném ResourceNotFoundException khi Person không tồn tại")
-    void testRequireExists_NotFound() {
-        when(personRepository.existsById(99L)).thenReturn(false);
-
-        ResourceNotFoundException ex = assertThrows(ResourceNotFoundException.class,
-                () -> personService.requireExists(99L));
-        assertTrue(ex.getMessage().contains("Hồ sơ cư dân"));
-    }
-
-    @Test
-    @DisplayName("requireExists ném ResourceNotFoundException khi personId null hoặc âm")
-    void testRequireExists_NullOrNegativeId() {
-        assertThrows(ResourceNotFoundException.class, () -> personService.requireExists(null));
-        assertThrows(ResourceNotFoundException.class, () -> personService.requireExists(0L));
-        assertThrows(ResourceNotFoundException.class, () -> personService.requireExists(-5L));
-
-        verify(personRepository, never()).existsById(any());
-    }
-
-    @Test
-    @DisplayName("getSummary trả về PersonSummary khi Person tồn tại")
-    void testGetSummary_Success() {
-        Person person = new Person("Nguyễn Văn A");
-        person.setId(10L);
-        when(personRepository.findById(10L)).thenReturn(Optional.of(person));
-
-        PersonSummary summary = personService.getSummary(10L);
-
-        assertEquals(10L, summary.id());
-        assertEquals("Nguyễn Văn A", summary.fullName());
-    }
-
-    @Test
-    @DisplayName("getSummary ném ResourceNotFoundException khi không tồn tại hoặc ID không dương")
-    void testGetSummary_NotFoundOrNonPositive() {
-        when(personRepository.findById(99L)).thenReturn(Optional.empty());
-
-        assertThrows(ResourceNotFoundException.class, () -> personService.getSummary(99L));
-        assertThrows(ResourceNotFoundException.class, () -> personService.getSummary(0L));
-        assertThrows(ResourceNotFoundException.class, () -> personService.getSummary(-1L));
-        verify(personRepository, never()).findById(0L);
-        verify(personRepository, never()).findById(-1L);
-    }
-
-    @Test
-    @DisplayName("findSummariesByIds lọc ID hợp lệ và trả về map theo các ID tìm thấy")
-    void testFindSummariesByIds_ReturnsMatchedMap() {
-        Person p1 = new Person("Nguyễn Văn A");
-        p1.setId(1L);
-        Person p2 = new Person("Trần Thị B");
-        p2.setId(2L);
-        when(personRepository.findAllById(any())).thenReturn(List.of(p1, p2));
-
-        Map<Long, PersonSummary> result = personService.findSummariesByIds(
-                Arrays.asList(1L, 2L, 999L, null, 0L, -3L, 1L));
-
-        assertEquals(2, result.size());
-        assertEquals(new PersonSummary(1L, "Nguyễn Văn A"), result.get(1L));
-        assertEquals(new PersonSummary(2L, "Trần Thị B"), result.get(2L));
-        assertFalse(result.containsKey(999L));
-    }
-
-    @Test
-    @DisplayName("findSummariesByIds trả về map rỗng khi đầu vào rỗng hoặc không có ID dương")
-    void testFindSummariesByIds_EmptyOrInvalidIds() {
-        assertTrue(personService.findSummariesByIds(null).isEmpty());
-        assertTrue(personService.findSummariesByIds(List.of()).isEmpty());
-        assertTrue(personService.findSummariesByIds(Arrays.asList(null, 0L, -10L)).isEmpty());
-
-        verify(personRepository, never()).findAllById(any());
     }
 }

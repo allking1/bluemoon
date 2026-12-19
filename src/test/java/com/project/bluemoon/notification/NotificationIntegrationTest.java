@@ -620,6 +620,31 @@ class NotificationIntegrationTest {
         assertEquals(0, second);
     }
 
+    @Test
+    @DisplayName("Đăng ký tài khoản mới qua POST /api/v1/auth/register tự động gửi thông báo xác minh cho ADMIN")
+    void registrationPublishesVerificationSubmittedNotificationToAdmin() throws Exception {
+        String registerJson = """
+                {
+                  "username": "brand_new_resident",
+                  "password": "Password123",
+                  "claimedFullName": "Nguyễn Cư Dân Mới",
+                  "claimedUnitCode": "A-101"
+                }
+                """;
+        mvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registerJson))
+                .andExpect(status().isCreated());
+
+        mvc.perform(get("/api/v1/notifications/my")
+                        .param("category", "VERIFICATION")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)))
+                .andExpect(jsonPath("$.items[0].sourceType", is("SYSTEM")))
+                .andExpect(jsonPath("$.items[0].referenceType", is("VERIFICATION_REQUEST")));
+    }
+
     private AppRole ensureRole(RoleCode code, String name) {
         return appRoleRepository.findByRoleCode(code)
                 .orElseGet(() -> appRoleRepository.saveAndFlush(new AppRole(code, name)));

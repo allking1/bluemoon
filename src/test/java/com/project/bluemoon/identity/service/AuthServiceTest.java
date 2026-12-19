@@ -3,13 +3,13 @@ package com.project.bluemoon.identity.service;
 import com.project.bluemoon.identity.dto.request.ChangePasswordRequest;
 import com.project.bluemoon.identity.dto.request.LoginRequest;
 import com.project.bluemoon.identity.dto.response.AuthCapabilitiesResponse;
-import com.project.bluemoon.identity.dto.response.AuthResponse;
 import com.project.bluemoon.identity.dto.response.MessageResponse;
 import com.project.bluemoon.identity.dto.response.ViewCapability;
 import com.project.bluemoon.identity.entity.*;
 import com.project.bluemoon.identity.repository.AuditLogRepository;
 import com.project.bluemoon.identity.repository.RefreshTokenRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
+import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.security.JwtTokenProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,13 +18,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
@@ -36,6 +37,8 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
+
+    private static final Instant FIXED_NOW = Instant.parse("2026-12-19T05:00:00Z");
 
     @Mock
     private UserAccountRepository accountRepository;
@@ -52,6 +55,9 @@ class AuthServiceTest {
     @Mock
     private JwtTokenProvider tokenProvider;
 
+    @Mock
+    private CurrentAccount currentAccount;
+
     private AuthService authService;
 
     @BeforeEach
@@ -61,12 +67,14 @@ class AuthServiceTest {
                 refreshTokenRepository,
                 auditLogRepository,
                 passwordEncoder,
-                tokenProvider
+                tokenProvider,
+                currentAccount,
+                Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
         );
     }
 
     @Test
-    @DisplayName("Đăng nhập thành công với credential hợp lệ")
+    @DisplayName("Đăng nhập thành công dùng khóa bi quan findByUsernameWithLock và trả AuthSessionResult")
     void testLogin_Success() {
         UserAccount account = new UserAccount("admin", "encoded-pass", AccountStatus.ACTIVE);
         account.setId(1L);
@@ -76,25 +84,25 @@ class AuthServiceTest {
         person.setEmail("admin@bluemoon.vn");
         account.setPerson(person);
 
-        when(accountRepository.findWithRolesByUsername("admin")).thenReturn(Optional.of(account));
+        when(accountRepository.findByUsernameWithLock("admin")).thenReturn(Optional.of(account));
         when(passwordEncoder.matches("secret", "encoded-pass")).thenReturn(true);
         when(tokenProvider.generateAccessToken(eq(account), anyString())).thenReturn("mock-access-token");
         when(tokenProvider.getExpirationSeconds()).thenReturn(900L);
 
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        AuthResponse result = authService.login(new LoginRequest("admin", "secret"), response);
+        AuthSessionResult result = authService.login(new LoginRequest("admin", "secret"));
 
         assertNotNull(result);
-        assertEquals("mock-access-token", result.getAccessToken());
-        assertNotNull(result.getRefreshToken());
-        assertEquals("admin", result.getUser().getUsername());
-        assertNotNull(result.getUser().getPerson());
-        assertEquals("Admin Name", result.getUser().getPerson().getFullName());
-        assertEquals("admin@bluemoon.vn", result.getUser().getPerson().getEmail());
+        assertEquals("mock-access-token", result.response().getAccessToken());
+        assertNotNull(result.refreshToken());
+        assertEquals(7L * 24 * 3600, result.refreshCookieMaxAgeSeconds());
+        assertEquals("admin", result.response().getUser().getUsername());
+        assertNotNull(result.response().getUser().getPerson());
+        assertEquals("Admin Name", result.response().getUser().getPerson().getFullName());
+        assertEquals("admin@bluemoon.vn", result.response().getUser().getPerson().getEmail());
 
+        verify(accountRepository).findByUsernameWithLock("admin");
         verify(refreshTokenRepository).save(any(RefreshToken.class));
         verify(auditLogRepository).save(any(AuditLog.class));
-        assertNotNull(response.getHeader("Set-Cookie"));
     }
 
     @Test
@@ -104,34 +112,50 @@ class AuthServiceTest {
         account.setId(1L);
         account.setFailedLoginCount(0);
 
-        when(accountRepository.findWithRolesByUsername("admin")).thenReturn(Optional.of(account));
+        when(accountRepository.findByUsernameWithLock("admin")).thenReturn(Optional.of(account));
         when(passwordEncoder.matches("wrong", "encoded-pass")).thenReturn(false);
 
-        MockHttpServletResponse response = new MockHttpServletResponse();
         assertThrows(BadCredentialsException.class, () ->
-                authService.login(new LoginRequest("admin", "wrong"), response));
+                authService.login(new LoginRequest("admin", "wrong")));
 
         assertEquals(1, account.getFailedLoginCount());
         verify(accountRepository).save(account);
     }
 
     @Test
-    @DisplayName("Đăng nhập thất bại 5 lần liên tiếp - tài khoản bị khóa tạm")
+    @DisplayName("Đăng nhập thất bại 5 lần liên tiếp - tài khoản bị khóa tạm 15 phút")
     void testLogin_LockoutAfterMaxFailures() {
         UserAccount account = new UserAccount("admin", "encoded-pass", AccountStatus.ACTIVE);
         account.setId(1L);
         account.setFailedLoginCount(4);
 
-        when(accountRepository.findWithRolesByUsername("admin")).thenReturn(Optional.of(account));
+        when(accountRepository.findByUsernameWithLock("admin")).thenReturn(Optional.of(account));
         when(passwordEncoder.matches("wrong", "encoded-pass")).thenReturn(false);
 
-        MockHttpServletResponse response = new MockHttpServletResponse();
         assertThrows(BadCredentialsException.class, () ->
-                authService.login(new LoginRequest("admin", "wrong"), response));
+                authService.login(new LoginRequest("admin", "wrong")));
 
         assertEquals(5, account.getFailedLoginCount());
-        assertNotNull(account.getLockedUntil());
-        assertTrue(account.getLockedUntil().isAfter(Instant.now()));
+        assertEquals(FIXED_NOW.plus(15, ChronoUnit.MINUTES), account.getLockedUntil());
+        verify(accountRepository).save(account);
+    }
+
+    @Test
+    @DisplayName("Sau khi hết thời gian khóa tạm, nhập sai lần đầu reset bộ đếm về 1 và không khóa ngay lập tức")
+    void testLogin_ExpiredLockoutResetsFailedCount() {
+        UserAccount account = new UserAccount("admin", "encoded-pass", AccountStatus.ACTIVE);
+        account.setId(1L);
+        account.setFailedLoginCount(5);
+        account.setLockedUntil(FIXED_NOW.minus(1, ChronoUnit.MINUTES));
+
+        when(accountRepository.findByUsernameWithLock("admin")).thenReturn(Optional.of(account));
+        when(passwordEncoder.matches("wrong", "encoded-pass")).thenReturn(false);
+
+        assertThrows(BadCredentialsException.class, () ->
+                authService.login(new LoginRequest("admin", "wrong")));
+
+        assertEquals(1, account.getFailedLoginCount());
+        assertNull(account.getLockedUntil());
         verify(accountRepository).save(account);
     }
 
@@ -140,13 +164,12 @@ class AuthServiceTest {
     void testLogin_LockedAccount() {
         UserAccount account = new UserAccount("admin", "encoded-pass", AccountStatus.ACTIVE);
         account.setId(1L);
-        account.setLockedUntil(Instant.now().plus(10, ChronoUnit.MINUTES));
+        account.setLockedUntil(FIXED_NOW.plus(10, ChronoUnit.MINUTES));
 
-        when(accountRepository.findWithRolesByUsername("admin")).thenReturn(Optional.of(account));
+        when(accountRepository.findByUsernameWithLock("admin")).thenReturn(Optional.of(account));
 
-        MockHttpServletResponse response = new MockHttpServletResponse();
         assertThrows(LockedException.class, () ->
-                authService.login(new LoginRequest("admin", "secret"), response));
+                authService.login(new LoginRequest("admin", "secret")));
     }
 
     @Test
@@ -155,11 +178,10 @@ class AuthServiceTest {
         UserAccount account = new UserAccount("disabled_user", "encoded-pass", AccountStatus.DISABLED);
         account.setId(1L);
 
-        when(accountRepository.findWithRolesByUsername("disabled_user")).thenReturn(Optional.of(account));
+        when(accountRepository.findByUsernameWithLock("disabled_user")).thenReturn(Optional.of(account));
 
-        MockHttpServletResponse response = new MockHttpServletResponse();
         assertThrows(DisabledException.class, () ->
-                authService.login(new LoginRequest("disabled_user", "secret"), response));
+                authService.login(new LoginRequest("disabled_user", "secret")));
     }
 
     @Test
@@ -170,15 +192,14 @@ class AuthServiceTest {
         account.setCredentialsVersion(1L);
 
         String familyId = UUID.randomUUID().toString();
-        Instant now = Instant.now();
-        Instant expiresAt = now.plus(7, ChronoUnit.DAYS);
+        Instant expiresAt = FIXED_NOW.plus(7, ChronoUnit.DAYS);
 
         RefreshToken oldToken = new RefreshToken(
                 account,
                 familyId,
                 new byte[32],
                 1L,
-                now.minus(1, ChronoUnit.HOURS),
+                FIXED_NOW.minus(1, ChronoUnit.HOURS),
                 expiresAt
         );
 
@@ -187,12 +208,12 @@ class AuthServiceTest {
         when(tokenProvider.generateAccessToken(eq(account), eq(familyId))).thenReturn("new-access-token");
         when(tokenProvider.getExpirationSeconds()).thenReturn(900L);
 
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        AuthResponse result = authService.refresh("valid-refresh-token", response);
+        AuthSessionResult result = authService.refresh("valid-refresh-token");
 
         assertNotNull(result);
-        assertEquals("new-access-token", result.getAccessToken());
-        assertNotNull(oldToken.getUsedAt()); // old token marked as used
+        assertEquals("new-access-token", result.response().getAccessToken());
+        assertNotNull(result.refreshToken());
+        assertEquals(FIXED_NOW, oldToken.getUsedAt());
 
         verify(refreshTokenRepository).saveAndFlush(oldToken);
         ArgumentCaptor<RefreshToken> tokenCaptor = ArgumentCaptor.forClass(RefreshToken.class);
@@ -204,7 +225,7 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("Phát hiện reuse refresh token cũ: thu hồi toàn bộ family và trả 401")
+    @DisplayName("Phát hiện reuse refresh token cũ: thu hồi toàn bộ family và ném RefreshTokenReuseException")
     void testRefresh_ReuseDetected() {
         UserAccount account = new UserAccount("user", "pass", AccountStatus.ACTIVE);
         account.setId(2L);
@@ -215,19 +236,18 @@ class AuthServiceTest {
                 familyId,
                 new byte[32],
                 1L,
-                Instant.now().minus(2, ChronoUnit.HOURS),
-                Instant.now().plus(7, ChronoUnit.DAYS)
+                FIXED_NOW.minus(2, ChronoUnit.HOURS),
+                FIXED_NOW.plus(7, ChronoUnit.DAYS)
         );
-        usedToken.setUsedAt(Instant.now().minus(1, ChronoUnit.HOURS)); // already used!
+        usedToken.setUsedAt(FIXED_NOW.minus(1, ChronoUnit.HOURS));
 
         when(refreshTokenRepository.findByTokenHashWithLock(any(byte[].class)))
                 .thenReturn(Optional.of(usedToken));
 
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        assertThrows(BadCredentialsException.class, () ->
-                authService.refresh("reused-token", response));
+        assertThrows(RefreshTokenReuseException.class, () ->
+                authService.refresh("reused-token"));
 
-        verify(refreshTokenRepository).revokeFamily(eq(familyId), eq("REUSE_DETECTED"), any(Instant.class));
+        verify(refreshTokenRepository).revokeFamily(eq(familyId), eq("REUSE_DETECTED"), eq(FIXED_NOW));
         verify(auditLogRepository).save(any(AuditLog.class));
     }
 
@@ -238,17 +258,17 @@ class AuthServiceTest {
         account.setId(3L);
         account.setCredentialsVersion(0L);
 
+        when(currentAccount.requireAuthenticatedAccountId()).thenReturn(3L);
         when(accountRepository.findByIdWithLock(3L)).thenReturn(Optional.of(account));
         when(passwordEncoder.matches("oldPass", "old-encoded-pass")).thenReturn(true);
         when(passwordEncoder.encode("newPass")).thenReturn("new-encoded-pass");
 
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        MessageResponse result = authService.changePassword(3L, new ChangePasswordRequest("oldPass", "newPass"), response);
+        MessageResponse result = authService.changePassword(new ChangePasswordRequest("oldPass", "newPass"));
 
         assertNotNull(result);
         assertEquals("new-encoded-pass", account.getPassword());
-        assertEquals(1L, account.getCredentialsVersion()); // version bumped
-        verify(refreshTokenRepository).revokeAllByAccountId(eq(3L), eq("PASSWORD_CHANGED"), any(Instant.class));
+        assertEquals(1L, account.getCredentialsVersion());
+        verify(refreshTokenRepository).revokeAllByAccountId(3L, "PASSWORD_CHANGED", FIXED_NOW);
         verify(auditLogRepository).save(any(AuditLog.class));
     }
 
@@ -259,14 +279,14 @@ class AuthServiceTest {
         account.setId(4L);
         account.setCredentialsVersion(1L);
 
+        when(currentAccount.requireAuthenticatedAccountId()).thenReturn(4L);
         when(accountRepository.findByIdWithLock(4L)).thenReturn(Optional.of(account));
 
-        MockHttpServletResponse response = new MockHttpServletResponse();
-        MessageResponse result = authService.logoutAll(4L, response);
+        MessageResponse result = authService.logoutAll();
 
         assertNotNull(result);
         assertEquals(2L, account.getCredentialsVersion());
-        verify(refreshTokenRepository).revokeAllByAccountId(eq(4L), eq("LOGOUT_ALL"), any(Instant.class));
+        verify(refreshTokenRepository).revokeAllByAccountId(4L, "LOGOUT_ALL", FIXED_NOW);
     }
 
     @Test
@@ -275,9 +295,10 @@ class AuthServiceTest {
         UserAccount pending = new UserAccount("pending_u", "pass", AccountStatus.PENDING_VERIFICATION);
         pending.setId(10L);
 
+        when(currentAccount.requireAuthenticatedAccountId()).thenReturn(10L);
         when(accountRepository.findWithRolesById(10L)).thenReturn(Optional.of(pending));
 
-        AuthCapabilitiesResponse caps = authService.getCurrentUserCapabilities(10L);
+        AuthCapabilitiesResponse caps = authService.getCurrentUserCapabilities();
 
         assertEquals(AccountStatus.PENDING_VERIFICATION, caps.getStatus());
         assertEquals("PENDING_VERIFICATION", caps.getDefaultView());
@@ -293,9 +314,10 @@ class AuthServiceTest {
         accountant.setId(11L);
         accountant.addRole(new AppRole(RoleCode.ACCOUNTANT, "Kế toán"), null);
 
+        when(currentAccount.requireAuthenticatedAccountId()).thenReturn(11L);
         when(accountRepository.findWithRolesById(11L)).thenReturn(Optional.of(accountant));
 
-        AuthCapabilitiesResponse caps = authService.getCurrentUserCapabilities(11L);
+        AuthCapabilitiesResponse caps = authService.getCurrentUserCapabilities();
 
         assertEquals("HOME", caps.getDefaultView());
         assertEquals(List.of("HOME", "PROFILE", "UNITS", "HOUSEHOLDS", "PERSONS"), caps.getViews());
@@ -321,9 +343,10 @@ class AuthServiceTest {
         multi.addRole(adminRole, null);
         multi.addRole(managerRole, null);
 
+        when(currentAccount.requireAuthenticatedAccountId()).thenReturn(12L);
         when(accountRepository.findWithRolesById(12L)).thenReturn(Optional.of(multi));
 
-        AuthCapabilitiesResponse caps = authService.getCurrentUserCapabilities(12L);
+        AuthCapabilitiesResponse caps = authService.getCurrentUserCapabilities();
 
         assertEquals(
                 List.of("HOME", "PROFILE", "UNITS", "HOUSEHOLDS", "PERSONS", "VERIFICATIONS", "ACCOUNTS"),
@@ -340,8 +363,9 @@ class AuthServiceTest {
         UserAccount disabled = new UserAccount("disabled", "pass", AccountStatus.DISABLED);
         disabled.setId(13L);
 
+        when(currentAccount.requireAuthenticatedAccountId()).thenReturn(13L);
         when(accountRepository.findWithRolesById(13L)).thenReturn(Optional.of(disabled));
 
-        assertThrows(DisabledException.class, () -> authService.getCurrentUserCapabilities(13L));
+        assertThrows(DisabledException.class, () -> authService.getCurrentUserCapabilities());
     }
 }

@@ -7,14 +7,13 @@ import com.project.bluemoon.identity.entity.*;
 import com.project.bluemoon.identity.repository.AuditLogRepository;
 import com.project.bluemoon.identity.repository.RefreshTokenRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
+import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.security.JwtTokenProvider;
-import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.ResponseCookie;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
@@ -27,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -50,38 +50,48 @@ public class AuthService {
     private final AuditLogRepository auditLogRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
+    private final CurrentAccount currentAccount;
+    private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
 
+    @Autowired
     public AuthService(UserAccountRepository accountRepository,
                        RefreshTokenRepository refreshTokenRepository,
                        AuditLogRepository auditLogRepository,
                        PasswordEncoder passwordEncoder,
-                       JwtTokenProvider tokenProvider) {
+                       JwtTokenProvider tokenProvider,
+                       CurrentAccount currentAccount,
+                       Clock clock) {
         this.accountRepository = accountRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.auditLogRepository = auditLogRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenProvider = tokenProvider;
+        this.currentAccount = currentAccount;
+        this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
     @Transactional(noRollbackFor = BadCredentialsException.class)
-    public AuthResponse login(LoginRequest request, HttpServletResponse response) {
-        UserAccount account = accountRepository.findWithRolesByUsername(request.getUsername())
+    public AuthSessionResult login(LoginRequest request) {
+        // Khóa dòng user_account để chống race condition khi đếm failed_login_count / lockout đồng thời
+        UserAccount account = accountRepository.findByUsernameWithLock(request.getUsername())
                 .orElseThrow(() -> new BadCredentialsException("Tên đăng nhập hoặc mật khẩu không chính xác"));
 
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
 
-        // Check if disabled
         if (account.getStatus() == AccountStatus.DISABLED) {
             throw new DisabledException("Tài khoản đã bị vô hiệu hóa");
         }
 
-        // Check if locked
-        if (account.getLockedUntil() != null && account.getLockedUntil().isAfter(now)) {
-            throw new LockedException("Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần");
+        if (account.getLockedUntil() != null) {
+            if (account.getLockedUntil().isAfter(now)) {
+                throw new LockedException("Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần");
+            }
+            // Hết thời gian khóa tạm -> đặt lại bộ đếm trước khi kiểm tra mật khẩu
+            account.setFailedLoginCount(0);
+            account.setLockedUntil(null);
         }
 
-        // Verify password
         if (!passwordEncoder.matches(request.getPassword(), account.getPassword())) {
             int failed = account.getFailedLoginCount() != null ? account.getFailedLoginCount() + 1 : 1;
             account.setFailedLoginCount(failed);
@@ -94,47 +104,50 @@ public class AuthService {
             throw new BadCredentialsException("Tên đăng nhập hoặc mật khẩu không chính xác");
         }
 
-        // Reset failed login count if previously failed
-        if (account.getFailedLoginCount() != null && account.getFailedLoginCount() > 0) {
+        if ((account.getFailedLoginCount() != null && account.getFailedLoginCount() > 0)
+                || account.getLockedUntil() != null) {
             account.setFailedLoginCount(0);
             account.setLockedUntil(null);
             accountRepository.save(account);
         }
 
-        // Issue new login family and refresh token
         String familyId = UUID.randomUUID().toString();
         String refreshTokenSecret = generateSecureToken();
         byte[] tokenHash = sha256(refreshTokenSecret);
 
         Instant expiresAt = now.plus(REFRESH_TOKEN_DAYS, ChronoUnit.DAYS);
         RefreshToken refreshToken = new RefreshToken(
-            account,
-            familyId,
-            tokenHash,
-            account.getCredentialsVersion(),
-            now,
-            expiresAt
+                account,
+                familyId,
+                tokenHash,
+                account.getCredentialsVersion(),
+                now,
+                expiresAt
         );
         refreshTokenRepository.save(refreshToken);
 
-        // Generate access JWT
         String accessToken = tokenProvider.generateAccessToken(account, familyId);
 
-        // Set HttpOnly Cookie if response is provided
-        if (response != null) {
-            setRefreshCookie(response, refreshTokenSecret, (int) Duration.ofDays(REFRESH_TOKEN_DAYS).toSeconds());
-        }
-
-        // Audit log
-        AuditLog audit = new AuditLog(account, "LOGIN_SUCCESS", "USER_ACCOUNT", account.getId(), "Đăng nhập thành công", now);
+        AuditLog audit = new AuditLog(account, "LOGIN_SUCCESS", "USER_ACCOUNT", account.getId(),
+                "Đăng nhập thành công", now);
         auditLogRepository.save(audit);
 
         AuthUserResponse authUser = mapToAuthUser(account);
-        return new AuthResponse(accessToken, tokenProvider.getExpirationSeconds(), refreshTokenSecret, authUser);
+        AuthResponse response = new AuthResponse(accessToken, tokenProvider.getExpirationSeconds(), authUser);
+        return new AuthSessionResult(response, refreshTokenSecret, Duration.ofDays(REFRESH_TOKEN_DAYS).toSeconds());
+    }
+
+    /**
+     * Giữ tương thích với các integration test cũ ở module khác truyền {@code HttpServletResponse = null}.
+     */
+    @Deprecated
+    @Transactional(noRollbackFor = BadCredentialsException.class)
+    public AuthResponse login(LoginRequest request, HttpServletResponse ignored) {
+        return login(request).response();
     }
 
     @Transactional(noRollbackFor = BadCredentialsException.class)
-    public AuthResponse refresh(String refreshTokenSecret, HttpServletResponse response) {
+    public AuthSessionResult refresh(String refreshTokenSecret) {
         if (!StringUtils.hasText(refreshTokenSecret)) {
             throw new BadCredentialsException("Refresh token không được để trống");
         }
@@ -143,9 +156,8 @@ public class AuthService {
         RefreshToken oldToken = refreshTokenRepository.findByTokenHashWithLock(tokenHash)
                 .orElseThrow(() -> new BadCredentialsException("Refresh token không hợp lệ"));
 
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
 
-        // Check reuse detection
         if (oldToken.isUsed()) {
             log.warn("REUSE DETECTED for familyId={}. Revoking family.", oldToken.getFamilyId());
             refreshTokenRepository.revokeFamily(oldToken.getFamilyId(), "REUSE_DETECTED", now);
@@ -154,18 +166,14 @@ public class AuthService {
                     oldToken.getId(), "Phát hiện sử dụng lại refresh token cũ, đã thu hồi toàn bộ phiên", now);
             auditLogRepository.save(audit);
 
-            if (response != null) {
-                clearRefreshCookie(response);
-            }
-            throw new BadCredentialsException("Phát hiện refresh token đã qua sử dụng. Phiên đăng nhập đã bị thu hồi.");
+            throw new RefreshTokenReuseException(
+                    "Phát hiện refresh token đã qua sử dụng. Phiên đăng nhập đã bị thu hồi.");
         }
 
-        // Check if revoked
         if (oldToken.isRevoked()) {
             throw new BadCredentialsException("Refresh token đã bị thu hồi");
         }
 
-        // Check if expired
         if (oldToken.isExpired(now)) {
             throw new BadCredentialsException("Refresh token đã hết hạn");
         }
@@ -179,11 +187,9 @@ public class AuthService {
             throw new BadCredentialsException("Thông tin bảo mật của tài khoản đã thay đổi, vui lòng đăng nhập lại");
         }
 
-        // Mark old token as used
         oldToken.setUsedAt(now);
         refreshTokenRepository.saveAndFlush(oldToken);
 
-        // Issue new token in same family with same absolute expiresAt
         String newSecret = generateSecureToken();
         byte[] newTokenHash = sha256(newSecret);
 
@@ -197,43 +203,36 @@ public class AuthService {
         );
         refreshTokenRepository.save(newToken);
 
-        // Generate new access JWT
         String accessToken = tokenProvider.generateAccessToken(account, oldToken.getFamilyId());
 
         long remainingSeconds = Math.max(0, Duration.between(now, oldToken.getExpiresAt()).toSeconds());
-        if (response != null) {
-            setRefreshCookie(response, newSecret, (int) remainingSeconds);
-        }
-
         AuthUserResponse authUser = mapToAuthUser(account);
-        return new AuthResponse(accessToken, tokenProvider.getExpirationSeconds(), newSecret, authUser);
+        AuthResponse response = new AuthResponse(accessToken, tokenProvider.getExpirationSeconds(), authUser);
+        return new AuthSessionResult(response, newSecret, remainingSeconds);
     }
 
     @Transactional
-    public MessageResponse logout(String refreshTokenSecret, HttpServletResponse response) {
+    public MessageResponse logout(String refreshTokenSecret) {
         if (StringUtils.hasText(refreshTokenSecret)) {
             byte[] tokenHash = sha256(refreshTokenSecret);
             refreshTokenRepository.findByTokenHash(tokenHash).ifPresent(token -> {
-                Instant now = Instant.now();
+                Instant now = Instant.now(clock);
                 refreshTokenRepository.revokeFamily(token.getFamilyId(), "LOGOUT", now);
                 AuditLog audit = new AuditLog(token.getAccount(), "LOGOUT", "USER_ACCOUNT",
                         token.getAccount().getId(), "Đăng xuất phiên hiện tại", now);
                 auditLogRepository.save(audit);
             });
         }
-
-        if (response != null) {
-            clearRefreshCookie(response);
-        }
-        return new MessageResponse("Đăng xuất thành công");
+        return new MessageResponse("Đăng xuất thành công", Instant.now(clock));
     }
 
     @Transactional
-    public MessageResponse logoutAll(Long accountId, HttpServletResponse response) {
+    public MessageResponse logoutAll() {
+        long accountId = currentAccount.requireAuthenticatedAccountId();
         UserAccount account = accountRepository.findByIdWithLock(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", accountId));
 
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         account.setCredentialsVersion(account.getCredentialsVersion() + 1);
         accountRepository.save(account);
 
@@ -243,13 +242,12 @@ public class AuthService {
                 "Đăng xuất khỏi tất cả các thiết bị", now);
         auditLogRepository.save(audit);
 
-        if (response != null) clearRefreshCookie(response);
-        
-        return new MessageResponse("Đã đăng xuất khỏi tất cả thiết bị");
+        return new MessageResponse("Đã đăng xuất khỏi tất cả thiết bị", now);
     }
 
     @Transactional
-    public MessageResponse changePassword(Long accountId, ChangePasswordRequest request, HttpServletResponse response) {
+    public MessageResponse changePassword(ChangePasswordRequest request) {
+        long accountId = currentAccount.requireAuthenticatedAccountId();
         UserAccount account = accountRepository.findByIdWithLock(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", accountId));
 
@@ -257,7 +255,7 @@ public class AuthService {
             throw new BadCredentialsException("Mật khẩu hiện tại không chính xác");
         }
 
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         account.setPassword(passwordEncoder.encode(request.getNewPassword()));
         account.setCredentialsVersion(account.getCredentialsVersion() + 1);
         accountRepository.save(account);
@@ -268,14 +266,12 @@ public class AuthService {
                 "Đổi mật khẩu thành công", now);
         auditLogRepository.save(audit);
 
-        if (response != null) {
-            clearRefreshCookie(response);
-        }
-        return new MessageResponse("Đổi mật khẩu thành công. Vui lòng đăng nhập lại");
+        return new MessageResponse("Đổi mật khẩu thành công. Vui lòng đăng nhập lại", now);
     }
 
     @Transactional(readOnly = true)
-    public UserProfileResponse getCurrentUser(Long accountId) {
+    public UserProfileResponse getCurrentUser() {
+        long accountId = currentAccount.requireAuthenticatedAccountId();
         UserAccount account = accountRepository.findWithRolesById(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", accountId));
         return mapToProfile(account);
@@ -285,7 +281,8 @@ public class AuthService {
      * Trả về danh sách view và quyền đọc/ghi của tài khoản hiện tại để frontend điều hướng và ẩn/chặn thao tác.
      */
     @Transactional(readOnly = true)
-    public AuthCapabilitiesResponse getCurrentUserCapabilities(Long accountId) {
+    public AuthCapabilitiesResponse getCurrentUserCapabilities() {
+        long accountId = currentAccount.requireAuthenticatedAccountId();
         UserAccount account = accountRepository.findWithRolesById(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", accountId));
 
@@ -382,28 +379,6 @@ public class AuthService {
                 personSummary,
                 account.getCreatedAt()
         );
-    }
-
-    private void setRefreshCookie(HttpServletResponse response, String refreshToken, int maxAgeSeconds) {
-        ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, refreshToken)
-                .httpOnly(true)
-                .secure(false) // local test friendly
-                .sameSite("Lax")
-                .path("/")
-                .maxAge(maxAgeSeconds)
-                .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
-    }
-
-    private void clearRefreshCookie(HttpServletResponse response) {
-        ResponseCookie cookie = ResponseCookie.from(REFRESH_COOKIE_NAME, "")
-                .httpOnly(true)
-                .secure(false)
-                .sameSite("Lax")
-                .path("/")
-                .maxAge(0)
-                .build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 
     private String generateSecureToken() {

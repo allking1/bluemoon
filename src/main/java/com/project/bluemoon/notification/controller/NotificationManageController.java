@@ -10,7 +10,6 @@ import com.project.bluemoon.notification.entity.NotificationTargetType;
 import com.project.bluemoon.notification.service.NotificationManageService;
 import com.project.bluemoon.shared.api.PageResponse;
 import jakarta.validation.Valid;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,6 +20,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.net.URI;
 
 @RestController
 @RequestMapping("/api/v1/notifications")
@@ -35,7 +36,8 @@ public class NotificationManageController {
     @PostMapping
     public ResponseEntity<NotificationManageResponse> create(
             @Valid @RequestBody CreateNotificationRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(manageService.create(request));
+        NotificationManageResponse created = manageService.create(request);
+        return ResponseEntity.created(URI.create("/api/v1/notifications/" + created.messageId())).body(created);
     }
 
     @GetMapping

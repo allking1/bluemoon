@@ -1,6 +1,5 @@
 package com.project.bluemoon.identity.service;
 
-import com.project.bluemoon.identity.api.PersonSummary;
 import com.project.bluemoon.identity.dto.request.CreatePersonRequest;
 import com.project.bluemoon.identity.dto.request.UpdatePersonRequest;
 import com.project.bluemoon.identity.dto.response.PersonResponse;
@@ -10,9 +9,13 @@ import com.project.bluemoon.identity.entity.UserAccount;
 import com.project.bluemoon.identity.repository.AuditLogRepository;
 import com.project.bluemoon.identity.repository.PersonRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
+import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.shared.api.PageResponse;
+import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import com.project.bluemoon.shared.time.TimeConstants;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -21,30 +24,40 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
 import java.time.Instant;
-import java.util.Collection;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.Map;
-import java.util.Set;
+import java.time.LocalDate;
 
 @Service
 public class PersonService {
 
+    private static final String[] WRITE_ROLES = {"MANAGER", "ADMIN"};
+    private static final String[] READ_ROLES = {"MANAGER", "ADMIN", "ACCOUNTANT"};
+
     private final PersonRepository personRepository;
     private final UserAccountRepository accountRepository;
     private final AuditLogRepository auditLogRepository;
+    private final CurrentAccount currentAccount;
+    private final Clock clock;
 
+    @Autowired
     public PersonService(PersonRepository personRepository,
                          UserAccountRepository accountRepository,
-                         AuditLogRepository auditLogRepository) {
+                         AuditLogRepository auditLogRepository,
+                         CurrentAccount currentAccount,
+                         Clock clock) {
         this.personRepository = personRepository;
         this.accountRepository = accountRepository;
         this.auditLogRepository = auditLogRepository;
+        this.currentAccount = currentAccount;
+        this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
     @Transactional
-    public PersonResponse createPerson(CreatePersonRequest request, Long actorAccountId) {
+    public PersonResponse createPerson(CreatePersonRequest request) {
+        long actorAccountId = currentAccount.requireActive(WRITE_ROLES);
+        validateDateOfBirth(request.getDateOfBirth());
+
         String identityNumber = StringUtils.hasText(request.getIdentityNumber())
                 ? request.getIdentityNumber().trim()
                 : null;
@@ -54,6 +67,7 @@ public class PersonService {
                     "Số giấy tờ định danh đã tồn tại");
         }
 
+        Instant now = Instant.now(clock);
         Person person = new Person();
         person.setFullName(request.getFullName().trim());
         person.setDateOfBirth(request.getDateOfBirth());
@@ -61,7 +75,7 @@ public class PersonService {
         person.setIdentityNumber(identityNumber);
         person.setPhoneNumber(StringUtils.hasText(request.getPhoneNumber()) ? request.getPhoneNumber().trim() : null);
         person.setEmail(StringUtils.hasText(request.getEmail()) ? request.getEmail().trim() : null);
-        person.setCreatedAt(Instant.now());
+        person.setCreatedAt(now);
 
         Person saved;
         try {
@@ -71,13 +85,16 @@ public class PersonService {
                     "Số giấy tờ định danh đã tồn tại");
         }
 
-        recordAudit(actorAccountId, "CREATE_PERSON", saved.getId(), "Tạo mới hồ sơ người: " + saved.getFullName());
+        recordAudit(actorAccountId, "CREATE_PERSON", saved.getId(), "Tạo mới hồ sơ người: " + saved.getFullName(), now);
 
         return mapToResponse(saved);
     }
 
     @Transactional
-    public PersonResponse updatePerson(Long personId, UpdatePersonRequest request, Long actorAccountId) {
+    public PersonResponse updatePerson(Long personId, UpdatePersonRequest request) {
+        long actorAccountId = currentAccount.requireActive(WRITE_ROLES);
+        validateDateOfBirth(request.getDateOfBirth());
+
         Person person = personRepository.findById(personId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hồ sơ cư dân", "id", personId));
 
@@ -112,59 +129,15 @@ public class PersonService {
                     "Số giấy tờ định danh đã tồn tại");
         }
 
-        recordAudit(actorAccountId, "UPDATE_PERSON", saved.getId(), "Cập nhật hồ sơ người: " + saved.getFullName());
+        recordAudit(actorAccountId, "UPDATE_PERSON", saved.getId(),
+                "Cập nhật hồ sơ người: " + saved.getFullName(), Instant.now(clock));
 
         return mapToResponse(saved);
     }
 
     @Transactional(readOnly = true)
-    public boolean existsById(Long personId) {
-        if (personId == null || personId <= 0) {
-            return false;
-        }
-        return personRepository.existsById(personId);
-    }
-
-    @Transactional(readOnly = true)
-    public void requireExists(Long personId) {
-        if (!existsById(personId)) {
-            throw new ResourceNotFoundException("Hồ sơ cư dân", "id", personId);
-        }
-    }
-
-    @Transactional(readOnly = true)
-    public PersonSummary getSummary(long personId) {
-        if (personId <= 0) {
-            throw new ResourceNotFoundException("Hồ sơ cư dân", "id", personId);
-        }
-        Person person = personRepository.findById(personId)
-                .orElseThrow(() -> new ResourceNotFoundException("Hồ sơ cư dân", "id", personId));
-        return new PersonSummary(person.getId(), person.getFullName());
-    }
-
-    @Transactional(readOnly = true)
-    public Map<Long, PersonSummary> findSummariesByIds(Collection<Long> personIds) {
-        if (personIds == null || personIds.isEmpty()) {
-            return Map.of();
-        }
-        Set<Long> normalizedIds = new LinkedHashSet<>();
-        for (Long id : personIds) {
-            if (id != null && id > 0) {
-                normalizedIds.add(id);
-            }
-        }
-        if (normalizedIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<Long, PersonSummary> summaries = new LinkedHashMap<>();
-        for (Person person : personRepository.findAllById(normalizedIds)) {
-            summaries.put(person.getId(), new PersonSummary(person.getId(), person.getFullName()));
-        }
-        return Map.copyOf(summaries);
-    }
-
-    @Transactional(readOnly = true)
     public PersonResponse getPerson(Long personId) {
+        currentAccount.requireActive(READ_ROLES);
         Person person = personRepository.findById(personId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hồ sơ cư dân", "id", personId));
         return mapToResponse(person);
@@ -172,6 +145,7 @@ public class PersonService {
 
     @Transactional(readOnly = true)
     public PageResponse<PersonResponse> searchPersons(String fullName, String identityNumber, int page, int size) {
+        currentAccount.requireActive(READ_ROLES);
         Pageable pageable = IdentityPageRequests.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
         Page<Person> result;
         if (StringUtils.hasText(fullName) && StringUtils.hasText(identityNumber)) {
@@ -180,7 +154,7 @@ public class PersonService {
         } else if (StringUtils.hasText(fullName)) {
             result = personRepository.findByFullNameContainingIgnoreCase(fullName.trim(), pageable);
         } else if (StringUtils.hasText(identityNumber)) {
-            result = personRepository.findByIdentityNumber(identityNumber.trim(), pageable);
+            result = personRepository.findByIdentityNumberContaining(identityNumber.trim(), pageable);
         } else {
             result = personRepository.findAll(pageable);
         }
@@ -201,11 +175,21 @@ public class PersonService {
         );
     }
 
-    private void recordAudit(Long actorAccountId, String action, Long entityId, String reason) {
+    private void validateDateOfBirth(LocalDate dateOfBirth) {
+        if (dateOfBirth == null) {
+            return;
+        }
+        LocalDate today = LocalDate.now(clock.withZone(TimeConstants.BUSINESS_ZONE));
+        if (dateOfBirth.isAfter(today)) {
+            throw new BusinessException("INVALID_DATE_OF_BIRTH", "Ngày sinh không được ở tương lai");
+        }
+    }
+
+    private void recordAudit(Long actorAccountId, String action, Long entityId, String reason, Instant occurredAt) {
         UserAccount actor = actorAccountId != null
                 ? accountRepository.findById(actorAccountId).orElse(null)
                 : null;
-        AuditLog audit = new AuditLog(actor, action, "PERSON", entityId, reason);
+        AuditLog audit = new AuditLog(actor, action, "PERSON", entityId, reason, occurredAt);
         auditLogRepository.save(audit);
     }
 }

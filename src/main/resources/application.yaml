@@ -32,6 +32,9 @@ bluemoon:
     issuer: ${JWT_ISSUER}
     audience: ${JWT_AUDIENCE}
     expiration-minutes: ${JWT_EXPIRATION_MINUTES}
+  auth:
+    refresh-cookie-secure: ${AUTH_REFRESH_COOKIE_SECURE:false}
+    refresh-cookie-path: ${AUTH_REFRESH_COOKIE_PATH:/api/v1/auth}
   chatbot:
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-3-flash-preview}

@@ -5,6 +5,7 @@ import com.project.bluemoon.identity.entity.RoleCode;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -50,7 +51,19 @@ public class CurrentAccount {
         return getPrincipal().map(UserPrincipal::getId);
     }
 
-    private UserPrincipal requireAuthenticatedActivePrincipal() {
+    /**
+     * Yêu cầu phiên đã xác thực với tài khoản không bị vô hiệu hóa (chấp nhận cả ACTIVE và PENDING_VERIFICATION).
+     * Dùng cho các endpoint tự phục vụ như /auth/me, /auth/change-password, /auth/logout-all, /verification-requests.
+     */
+    public long requireAuthenticatedAccountId() {
+        UserPrincipal principal = requireAuthenticatedPrincipal();
+        if (principal.getStatus() == AccountStatus.DISABLED) {
+            throw new DisabledException("Tài khoản đã bị vô hiệu hóa");
+        }
+        return principal.getId();
+    }
+
+    private UserPrincipal requireAuthenticatedPrincipal() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null
                 || !authentication.isAuthenticated()
@@ -60,11 +73,16 @@ public class CurrentAccount {
         if (!(authentication.getPrincipal() instanceof UserPrincipal principal)) {
             throw new AccessDeniedException("Yêu cầu thông tin tài khoản hợp lệ");
         }
-        if (principal.getStatus() != AccountStatus.ACTIVE) {
-            throw new AccessDeniedException("Tài khoản chưa được kích hoạt");
-        }
         if (principal.getId() == null || principal.getId() <= 0) {
             throw new AccessDeniedException("Mã tài khoản không hợp lệ");
+        }
+        return principal;
+    }
+
+    private UserPrincipal requireAuthenticatedActivePrincipal() {
+        UserPrincipal principal = requireAuthenticatedPrincipal();
+        if (principal.getStatus() != AccountStatus.ACTIVE) {
+            throw new AccessDeniedException("Tài khoản chưa được kích hoạt");
         }
         return principal;
     }

@@ -12,8 +12,12 @@ public class MessageResponse {
     }
 
     public MessageResponse(String message) {
+        this(message, Instant.now());
+    }
+
+    public MessageResponse(String message, Instant timestamp) {
         this.message = message;
-        this.timestamp = Instant.now();
+        this.timestamp = timestamp != null ? timestamp : Instant.now();
     }
 
     public String getMessage() {

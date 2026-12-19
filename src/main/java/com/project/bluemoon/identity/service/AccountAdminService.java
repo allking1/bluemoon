@@ -6,10 +6,12 @@ import com.project.bluemoon.identity.repository.AppRoleRepository;
 import com.project.bluemoon.identity.repository.AuditLogRepository;
 import com.project.bluemoon.identity.repository.RefreshTokenRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
+import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.shared.api.PageResponse;
 import com.project.bluemoon.shared.exception.BusinessException;
 import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -17,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -32,17 +35,24 @@ public class AccountAdminService {
     private final RefreshTokenRepository refreshTokenRepository;
     private final AuditLogRepository auditLogRepository;
     private final AuthService authService;
+    private final CurrentAccount currentAccount;
+    private final Clock clock;
 
+    @Autowired
     public AccountAdminService(UserAccountRepository accountRepository,
                                AppRoleRepository appRoleRepository,
                                RefreshTokenRepository refreshTokenRepository,
                                AuditLogRepository auditLogRepository,
-                               AuthService authService) {
+                               AuthService authService,
+                               CurrentAccount currentAccount,
+                               Clock clock) {
         this.accountRepository = accountRepository;
         this.appRoleRepository = appRoleRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.auditLogRepository = auditLogRepository;
         this.authService = authService;
+        this.currentAccount = currentAccount;
+        this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
     /**
@@ -52,6 +62,7 @@ public class AccountAdminService {
     @Transactional(readOnly = true)
     public PageResponse<UserProfileResponse> listAccounts(
             String username, AccountStatus status, RoleCode role, int page, int size) {
+        currentAccount.requireActive("ADMIN");
         Pageable pageable = IdentityPageRequests.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
         String usernamePattern = toContainsLikePattern(username);
         Page<Long> idPage = accountRepository.searchIds(usernamePattern, status, role, pageable);
@@ -79,6 +90,7 @@ public class AccountAdminService {
 
     @Transactional(readOnly = true)
     public UserProfileResponse getAccount(Long targetAccountId) {
+        currentAccount.requireActive("ADMIN");
         UserAccount account = accountRepository.findWithRolesById(targetAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", targetAccountId));
         return authService.mapToProfile(account);
@@ -96,7 +108,8 @@ public class AccountAdminService {
     }
 
     @Transactional
-    public UserProfileResponse assignRole(Long targetAccountId, RoleCode roleCode, Long adminAccountId) {
+    public UserProfileResponse assignRole(Long targetAccountId, RoleCode roleCode) {
+        long adminAccountId = currentAccount.requireActive("ADMIN");
         if (targetAccountId.equals(adminAccountId)) {
             throw new BusinessException("SELF_MODIFICATION_BLOCKED", "Không được phép tự gán/sửa vai trò cho chính mình");
         }
@@ -119,8 +132,8 @@ public class AccountAdminService {
         AppRole role = appRoleRepository.findByRoleCode(roleCode)
                 .orElseGet(() -> appRoleRepository.save(new AppRole(roleCode, roleCode.name())));
 
-        Instant now = Instant.now();
-        targetAccount.addRole(role, adminAccount);
+        Instant now = Instant.now(clock);
+        targetAccount.addRole(role, adminAccount, now);
         targetAccount.setCredentialsVersion(targetAccount.getCredentialsVersion() + 1);
         UserAccount saved = accountRepository.save(targetAccount);
 
@@ -134,7 +147,8 @@ public class AccountAdminService {
     }
 
     @Transactional
-    public UserProfileResponse removeRole(Long targetAccountId, RoleCode roleCode, Long adminAccountId) {
+    public UserProfileResponse removeRole(Long targetAccountId, RoleCode roleCode) {
+        long adminAccountId = currentAccount.requireActive("ADMIN");
         if (targetAccountId.equals(adminAccountId)) {
             throw new BusinessException("SELF_MODIFICATION_BLOCKED", "Không được phép tự thu hồi vai trò của chính mình");
         }
@@ -152,7 +166,7 @@ public class AccountAdminService {
         AppRole role = appRoleRepository.findByRoleCode(roleCode)
                 .orElseThrow(() -> new ResourceNotFoundException("Vai trò", "code", roleCode));
 
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         targetAccount.removeRole(role);
         targetAccount.setCredentialsVersion(targetAccount.getCredentialsVersion() + 1);
         UserAccount saved = accountRepository.save(targetAccount);
@@ -167,7 +181,8 @@ public class AccountAdminService {
     }
 
     @Transactional
-    public UserProfileResponse disableAccount(Long targetAccountId, String reason, Long adminAccountId) {
+    public UserProfileResponse disableAccount(Long targetAccountId, String reason) {
+        long adminAccountId = currentAccount.requireActive("ADMIN");
         if (targetAccountId.equals(adminAccountId)) {
             throw new BusinessException("SELF_MODIFICATION_BLOCKED", "Không thể tự vô hiệu hóa tài khoản của chính mình");
         }
@@ -178,30 +193,31 @@ public class AccountAdminService {
         UserAccount adminAccount = accountRepository.findById(adminAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản quản trị", "id", adminAccountId));
 
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         targetAccount.setStatus(AccountStatus.DISABLED);
         targetAccount.setCredentialsVersion(targetAccount.getCredentialsVersion() + 1);
         UserAccount saved = accountRepository.save(targetAccount);
 
         refreshTokenRepository.revokeAllByAccountId(targetAccountId, "ACCOUNT_DISABLED", now);
 
+        String normalizedReason = StringUtils.hasText(reason) ? reason.trim() : "Không nêu lý do";
         AuditLog audit = new AuditLog(adminAccount, "DISABLE_ACCOUNT", "USER_ACCOUNT", targetAccountId,
-                "Vô hiệu hóa tài khoản: " + (reason != null ? reason : "Không nêu lý do"), now);
+                "Vô hiệu hóa tài khoản: " + normalizedReason, now);
         auditLogRepository.save(audit);
 
         return authService.mapToProfile(saved);
     }
 
     @Transactional
-    public UserProfileResponse enableAccount(Long targetAccountId, Long adminAccountId) {
+    public UserProfileResponse enableAccount(Long targetAccountId) {
+        long adminAccountId = currentAccount.requireActive("ADMIN");
         UserAccount targetAccount = accountRepository.findByIdWithLock(targetAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", targetAccountId));
 
         UserAccount adminAccount = accountRepository.findById(adminAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản quản trị", "id", adminAccountId));
 
-        Instant now = Instant.now();
-        // If account has person linked, activate; otherwise return to pending
+        Instant now = Instant.now(clock);
         if (targetAccount.getPerson() != null) {
             targetAccount.setStatus(AccountStatus.ACTIVE);
         } else {
