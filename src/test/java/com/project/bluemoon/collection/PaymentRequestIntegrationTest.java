@@ -406,6 +406,32 @@ class PaymentRequestIntegrationTest {
 
     @Test
     @Transactional
+    void contributionQrExpiresAtCampaignDeadlineAndCanBeReportedAfterManualClose() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+        String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
+        long personId = createPerson(manager, "QR deadline " + suffix);
+        String resident = createAccountAndLogin("USER", personId, suffix + "R");
+        LocalDate today = LocalDate.now(TimeConstants.BUSINESS_ZONE);
+        LocalDate endsOn = today.plusDays(1);
+        createHousehold(manager, "H-QRD-" + suffix, personId, today.minusDays(2).toString());
+        long campaign = createOpenCampaign(manager, "QRD-" + suffix, today, endsOn);
+        long qrId = createContributionQr(resident, campaign);
+        var qr = mvc.perform(get("/api/v1/payment-requests/{id}", qrId)
+                        .header("Authorization", "Bearer " + resident))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(endsOn.atStartOfDay(TimeConstants.BUSINESS_ZONE).toInstant(),
+                Instant.parse(mapper.readTree(qr.getResponse().getContentAsString()).path("expiresAt").asText()));
+        mvc.perform(post("/api/v1/contribution-campaigns/{id}/close", campaign)
+                        .header("Authorization", "Bearer " + manager))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/v1/payment-requests/{id}/submit", qrId)
+                        .header("Authorization", "Bearer " + resident))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUBMITTED"));
+    }
+
+    @Test
+    @Transactional
     void settlesPreviouslyCreatedQrAtClosureAndRejectsLateReceiptAndNewCollections() throws Exception {
         String suffix = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         String manager = createAccountAndLogin("MANAGER", null, suffix + "M");

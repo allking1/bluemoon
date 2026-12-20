@@ -243,6 +243,17 @@ public class PaymentRequestService {
         ContributionTarget target =
                 contributionTargetValidator.validateForCollection(campaignId, householdId, today);
         BigDecimal amount = request.amount().setScale(0, RoundingMode.UNNECESSARY);
+        int expHours = Math.max(1, properties.getExpirationHours());
+        Instant expiresAt = now.plus(Duration.ofHours(expHours));
+        if (target.campaignEndsOn() != null) {
+            Instant campaignEnd = target.campaignEndsOn().atStartOfDay(TimeConstants.BUSINESS_ZONE).toInstant();
+            if (expiresAt.isAfter(campaignEnd)) {
+                expiresAt = campaignEnd;
+            }
+        }
+        if (!expiresAt.isAfter(now)) {
+            throw new ConflictException("CAMPAIGN_NOT_ELIGIBLE_ON_DATE", "Contribution campaign has ended");
+        }
 
         String bankBin = properties.getBankBin();
         String bankName = properties.getBankName();
@@ -251,8 +262,6 @@ public class PaymentRequestService {
         String referenceCode = generateUniqueReferenceCode(today);
         String transferContent = buildAutoTransferContent(referenceCode, target.campaignCode());
         String payerNameSnapshot = collectionPersonLookup.resolvePayerNameSnapshot(personId);
-        int expHours = Math.max(1, properties.getExpirationHours());
-        Instant expiresAt = now.plus(Duration.ofHours(expHours));
         String qrPayload = VietQrPayloadBuilder.build(
                 bankBin, accountNo, amount, transferContent);
 
