@@ -3,7 +3,6 @@
 // Token:
 // - Access token chỉ giữ trong bộ nhớ, không ghi localStorage/sessionStorage.
 // - Refresh token nằm trong cookie HttpOnly do backend đặt; script trên trang không đọc được.
-//   Phần refreshToken trong body response được bỏ qua.
 import type { AuthResponse } from './auth'
 
 const API_BASE = '/api/v1'
@@ -39,15 +38,28 @@ export class ApiError extends Error {
 }
 
 let accessToken: string | null = null
+let authEpoch = 0
 let refreshInFlight: Promise<AuthResponse | null> | null = null
 let sessionExpiredHandler: (() => void) | null = null
+let refreshHandler: ((data: AuthResponse) => boolean) | null = null
 
 export function setAccessToken(token: string | null) {
+  if (token !== accessToken) {
+    authEpoch += 1
+  }
   accessToken = token
 }
 
 export function setSessionExpiredHandler(handler: (() => void) | null) {
   sessionExpiredHandler = handler
+}
+
+/**
+ * Callback khi refresh token thành công. Trả `false` để từ chối token mới (ví dụ phát hiện cookie
+ * đã bị tab khác đổi sang tài khoản khác) và hủy mọi retry tự động.
+ */
+export function setRefreshHandler(handler: ((data: AuthResponse) => boolean) | null) {
+  refreshHandler = handler
 }
 
 /**
@@ -72,17 +84,25 @@ function withRefreshLock(): Promise<AuthResponse | null> {
 }
 
 async function requestRefresh(): Promise<AuthResponse | null> {
+  const epochBefore = authEpoch
   try {
     const res = await fetch(`${API_BASE}/auth/refresh`, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
     })
+    if (epochBefore !== authEpoch) return null
     if (!res.ok) {
       accessToken = null
       return null
     }
     const data = (await res.json()) as AuthResponse
+    if (epochBefore !== authEpoch) return null
+    if (refreshHandler && !refreshHandler(data)) {
+      accessToken = null
+      authEpoch += 1
+      return null
+    }
     accessToken = data.accessToken
     return data
   } catch {
@@ -112,6 +132,7 @@ async function send(path: string, options: RequestOptions, accept: string, allow
   const headers = new Headers(extraHeaders)
   headers.set('Accept', accept)
   if (json !== undefined) headers.set('Content-Type', 'application/json')
+  const epochUsed = authEpoch
   const tokenUsed = accessToken
   if (tokenUsed) headers.set('Authorization', `Bearer ${tokenUsed}`)
 
@@ -128,10 +149,15 @@ async function send(path: string, options: RequestOptions, accept: string, allow
   }
 
   if (res.status === 401 && allowRefresh) {
-    // Một request khác đã refresh trong lúc request này đang chạy: chỉ cần gửi lại với token mới.
-    if (accessToken && accessToken !== tokenUsed) return send(path, options, accept, false)
+    // Nếu phiên đã đổi (logout/login tài khoản khác) trong lúc request đang chạy, tuyệt đối không retry bằng token mới.
+    if (epochUsed !== authEpoch) {
+      // Chỉ retry khi cùng một phiên được refresh (không do logout/switch user).
+      throw new ApiError(res.status, await readProblem(res))
+    }
     if (await refreshSession()) return send(path, options, accept, false)
-    sessionExpiredHandler?.()
+    if (epochUsed === authEpoch) {
+      sessionExpiredHandler?.()
+    }
   }
 
   if (!res.ok) throw new ApiError(res.status, await readProblem(res))

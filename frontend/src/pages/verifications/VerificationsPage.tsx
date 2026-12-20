@@ -134,7 +134,6 @@ export function VerificationsPage() {
                         onSort={(next) => { setPage(0); setSort(next) }}
                         filter={{ kind: 'text', value: usernameFilter, onChange: (v) => { setPage(0); setUsernameFilter(v) } }}
                       />
-                      <th scope="col">{t('profile.accountId')}</th>
                       <ColumnHeader
                         label={t('verification.submittedAt')}
                         columnKey="submittedAt"
@@ -154,7 +153,6 @@ export function VerificationsPage() {
                         <th scope="row">{request.claimedFullName}</th>
                         <td>{request.claimedUnitCode ?? '—'}</td>
                         <td>{request.username}</td>
-                        <td className="bm-tabular">#{request.accountId}</td>
                         <td className="bm-tabular">{formatDateTime(request.submittedAt)}</td>
                         <td className="bm-actions">
                           <button type="button" className="bm-btn bm-btn--link" onClick={() => setAction({ kind: 'approve', request })}>

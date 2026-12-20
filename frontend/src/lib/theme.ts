@@ -5,14 +5,14 @@ export type AppTheme = 'noel' | 'default'
 export const THEME_STORAGE_KEY = 'bluemoon.theme'
 
 export function getInitialTheme(): AppTheme {
-  if (typeof window === 'undefined') return 'noel'
+  if (typeof window === 'undefined') return 'default'
   try {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY)
     if (stored === 'default' || stored === 'noel') return stored
   } catch {
     // Ignore storage errors (private mode / blocked storage)
   }
-  return 'noel'
+  return 'default'
 }
 
 export function applyTheme(theme: AppTheme): void {

@@ -256,7 +256,7 @@ export function ParkingCardsPanel({
                           <td>{t(`parking.vehicles.${card.vehicleType}`)}</td>
                           <td>{card.cardNumber ?? '—'}</td>
                           {!resident && statusCell}
-                          <td>{card.validFrom ? `${formatDate(card.validFrom)} – ${formatDate(card.validTo)}` : '—'}</td>
+                          <td>{card.validFrom ? `${formatDate(card.validFrom)} – ${card.validTo ? formatDate(card.validTo) : t('period.present')}` : '—'}</td>
                           {!resident && <td><div className="bm-row">{actions}</div></td>}
                         </tr>
                       )

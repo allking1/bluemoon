@@ -23,7 +23,7 @@ export function PendingVerificationPage() {
   usePageTitle('auth.pending.title')
   const { state, logout } = useAuth()
   const username = state.status === 'authenticated' ? state.user.username : ''
-  const requests = useQuery(() => myVerificationRequests(), [])
+  const requests = useQuery(() => myVerificationRequests(), [username])
   const hasPending = requests.data?.some((request) => request.status === 'PENDING') ?? false
 
   return (

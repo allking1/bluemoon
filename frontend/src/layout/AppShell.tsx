@@ -20,16 +20,17 @@ const UNREAD_POLL_MS = 60_000
 export function AppShell() {
   const { t } = useTranslation()
   const { state, logout } = useAuth()
+  const username = state.status === 'authenticated' ? state.user.username : ''
   const isAdmin = state.status === 'authenticated' && state.user.roles.includes('ADMIN')
   // Số đơn xác minh đang chờ cho ADMIN: số việc cần làm nên dùng màu chính, không dùng đỏ (DESIGN.md 3.2).
   const pendingCount = useQuery(
     () => (isAdmin ? pendingVerifications(0, 1).then((page) => page.totalElements) : Promise.resolve(0)),
-    [isAdmin],
+    [username, isAdmin],
   )
   const reloadPendingCount = pendingCount.reload
   useEffect(() => onVerificationsChanged(reloadPendingCount), [reloadPendingCount])
   // Mọi tài khoản đang hoạt động đều có hộp thư (BM-022a).
-  const unread = useQuery(() => unreadNotificationCount().then((result) => result.unreadCount), [])
+  const unread = useQuery(() => unreadNotificationCount().then((result) => result.unreadCount), [username])
   const reloadUnread = unread.reload
   useEffect(() => {
     const timer = window.setInterval(reloadUnread, UNREAD_POLL_MS)

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import type { RoleCode } from '../api/auth'
 import { FullPageLoading } from '../components/FullPageLoading'
@@ -17,7 +17,8 @@ export function RequireAuth({ roles, children }: Props) {
 
   if (state.status === 'loading') return <FullPageLoading />
   if (state.status === 'anonymous') {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    const from = `${location.pathname}${location.search}`
+    return <Navigate to="/login" replace state={{ from }} />
   }
 
   const { user } = state
@@ -29,5 +30,6 @@ export function RequireAuth({ roles, children }: Props) {
   }
   if (roles && !roles.some((role) => user.roles.includes(role))) return <ForbiddenPage />
 
-  return children ?? <Outlet />
+  // Key theo username để đảm bảo mọi state/useQuery bên trong AppShell và các trang luôn reset khi đổi tài khoản.
+  return <Fragment key={user.username}>{children ?? <Outlet />}</Fragment>
 }

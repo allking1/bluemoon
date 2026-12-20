@@ -31,14 +31,22 @@ function trackErrors(page: Page) {
   return errors
 }
 
-test('defaults to Noel theme with snowfall overlay, toggles cleanly to classic and persists on reload', async ({
+test('defaults to classic C3 theme, toggles cleanly to Noel with snowfall overlay and persists on reload', async ({
   page,
 }) => {
   const errors = trackErrors(page)
 
   await page.goto('/login')
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'noel')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'default')
+  await expect(page.getByTestId('snowfall-canvas')).toHaveCount(0)
+  await expect(page.getByTestId('noel-decorations')).toHaveCount(0)
+  await maybeShot(page, '02-login-classic-desktop.png')
 
+  const toggle = page.getByTestId('theme-toggle')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await toggle.click()
+
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'noel')
   const canvas = page.getByTestId('snowfall-canvas')
   await expect(canvas).toBeVisible()
   await expect(canvas).toHaveCSS('pointer-events', 'none')
@@ -62,21 +70,18 @@ test('defaults to Noel theme with snowfall overlay, toggles cleanly to classic a
   await page.locator('#login-username').fill('check-input')
   await expect(page.locator('#login-username')).toHaveValue('check-input')
 
-  const toggle = page.getByTestId('theme-toggle')
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
-  await toggle.click()
-
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'default')
-  await expect(canvas).toHaveCount(0)
-  await expect(decor).toHaveCount(0)
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-  await maybeShot(page, '02-login-classic-desktop.png')
-
-  // Persistence across reload
+  // Persistence across reload (stays on Noel once opted in)
   await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'noel')
+  await expect(page.getByTestId('snowfall-canvas')).toBeVisible()
+  await expect(page.getByTestId('noel-decorations')).toBeVisible()
+
+  // Toggle back to classic default
+  await page.getByTestId('theme-toggle').click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'default')
   await expect(page.getByTestId('snowfall-canvas')).toHaveCount(0)
   await expect(page.getByTestId('noel-decorations')).toHaveCount(0)
+  await expect(page.getByTestId('theme-toggle')).toHaveAttribute('aria-pressed', 'false')
 
   // Toggle back to Noel and confirm gift box colors remain vibrant (not rendered black)
   await page.getByTestId('theme-toggle').click()
@@ -136,6 +141,8 @@ test('logs in as dev_manager and verifies Noel theme across core pages on deskto
   const errors = trackErrors(page)
 
   await page.goto('/login')
+  await page.getByTestId('theme-toggle').click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'noel')
   await page.locator('#login-username').fill(MANAGER_USERNAME)
   await page.locator('#login-password').fill(MANAGER_PASSWORD)
   await page.locator('form button[type="submit"]').click()
@@ -185,6 +192,7 @@ test('logs in as dev_manager and verifies Noel theme across core pages on deskto
 test('respects prefers-reduced-motion', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/login')
+  await page.getByTestId('theme-toggle').click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'noel')
   const canvas = page.getByTestId('snowfall-canvas')
   await expect(canvas).toBeVisible()

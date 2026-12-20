@@ -187,9 +187,7 @@ export function AccountsPage() {
                       const self = account.username === myUsername
                       return (
                         <tr key={account.accountId}>
-                          <th scope="row">
-                            {account.username} <span className="bm-muted bm-tabular">#{account.accountId}</span>
-                          </th>
+                          <th scope="row">{account.username}</th>
                           <td>{account.person?.fullName ?? '—'}</td>
                           <td>
                             <StatusBadge status={account.status} label={t(`enum.AccountStatus.${account.status}`)} />

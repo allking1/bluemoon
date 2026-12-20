@@ -19,6 +19,9 @@ function cached<T>(loader: (id: number) => Promise<T>) {
     invalidate(id: number) {
       store.delete(id)
     },
+    clear() {
+      store.clear()
+    },
   }
 }
 
@@ -28,3 +31,13 @@ export const unitLookup = cached<Unit>(getUnit)
 export const householdLookup = cached<Household>(getHousehold)
 export const feeTypeLookup = cached<FeeType>(getFeeType)
 export const campaignLookup = cached<Campaign>(getCampaign)
+
+/** Xóa toàn bộ cache tra cứu khi đăng xuất hoặc đổi tài khoản để tránh rò rỉ dữ liệu chéo. */
+export function clearAllLookups() {
+  personLookup.clear()
+  accountLookup.clear()
+  unitLookup.clear()
+  householdLookup.clear()
+  feeTypeLookup.clear()
+  campaignLookup.clear()
+}
