@@ -3,6 +3,9 @@
 # Cần deploy/certs/fullchain.pem và deploy/certs/privkey.pem, chứng chỉ phủ cả WEB_HOST và API_HOST
 # (xem README mục HTTPS). HTTP chỉ còn chuyển hướng sang HTTPS.
 services:
+  backend:
+    environment:
+      AUTH_REFRESH_COOKIE_SECURE: "true"
   proxy:
     volumes: !override
       - ./nginx/templates/https:/etc/nginx/templates:ro
