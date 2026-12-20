@@ -59,6 +59,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.LinkedHashSet;
@@ -149,16 +150,24 @@ public class PaymentService {
                     persistPaymentTransaction(actorId, idempotencyKey, requestHash, request, null));
             return new RecordOutcome(created, true);
         } catch (DataIntegrityViolationException ex) {
-            if (containsConstraint(ex, "uq_payment_idempotency")) {
-                return findExistingIdempotent(actorId, idempotencyKey, requestHash)
-                        .map(existing -> new RecordOutcome(existing, false))
-                        .orElseThrow(() -> ex);
+            // An enclosing transaction may still hold the failed Hibernate session.
+            if (!TransactionSynchronizationManager.isActualTransactionActive()
+                    && (containsConstraint(ex, "uq_payment_idempotency")
+                        || containsConstraint(ex, "uq_payment_active_bank_reference"))) {
+                Optional<PaymentResponse> replay = findExistingIdempotent(actorId, idempotencyKey, requestHash);
+                if (replay.isPresent()) {
+                    return new RecordOutcome(replay.get(), false);
+                }
             }
             throw paymentIntegrityConflict(ex);
         }
     }
 
     private static ConflictException paymentIntegrityConflict(DataIntegrityViolationException ex) {
+        if (containsConstraint(ex, "uq_payment_active_bank_reference")) {
+            return new ConflictException(CollectionErrors.BANK_REFERENCE_EXISTS,
+                    "Bank transaction reference has already been recorded on an active payment");
+        }
         if (containsConstraint(ex, "uq_receipt_payment_line")
                 || containsConstraint(ex, "uq_receipt_payment_contribution")) {
             return new ConflictException(CollectionErrors.DUPLICATE_RECEIPT_TARGET,

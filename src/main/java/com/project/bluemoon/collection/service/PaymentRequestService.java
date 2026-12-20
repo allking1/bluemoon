@@ -382,6 +382,14 @@ public class PaymentRequestService {
     }
 
     @Transactional(readOnly = true)
+    public PageResponse<PaymentRequestResponse> searchMine(
+            PaymentRequestStatus status, Long campaignId, int page, int size) {
+        CurrentAccount.ActiveAccount actor = currentAccount.requireActiveAccount("USER");
+        validatePage(page, size);
+        return searchInternal(status, null, requirePersonId(actor), campaignId, page, size);
+    }
+
+    @Transactional(readOnly = true)
     public PaymentRequestResponse get(long requestId) {
         CurrentAccount.ActiveAccount actor =
                 currentAccount.requireActiveAccount("MANAGER", "ACCOUNTANT", "USER");
@@ -405,8 +413,6 @@ public class PaymentRequestService {
         }
         Instant now = clock.instant();
         if (entity.isExpiredAt(now)) {
-            entity.expire();
-            requests.saveAndFlush(entity);
             throw new ConflictException(
                     CollectionErrors.PAYMENT_REQUEST_EXPIRED,
                     "Payment request has expired; please contact the accountant for a new QR");
@@ -524,7 +530,7 @@ public class PaymentRequestService {
             int size) {
         Instant now = clock.instant();
         Specification<PaymentRequestEntity> spec =
-                PaymentRequestSpecifications.matches(status, referenceCode, payerPersonId, campaignId);
+                PaymentRequestSpecifications.matches(status, referenceCode, payerPersonId, campaignId, now);
         Page<PaymentRequestEntity> pageResult = requests.findAll(
                 spec,
                 PageRequest.of(

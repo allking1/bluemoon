@@ -12,8 +12,11 @@
 | `GET /api/v1/payments` | `ACCOUNTANT`, `MANAGER` | `status`, `paymentMethod`, `payerPersonId`, `receivedFrom`, `receivedTo`, `paymentNumber`, `page`, `size` | Danh sách thanh toán phân trang `PageResponse<PaymentSummaryResponse>`. |
 | `GET /api/v1/payments/{paymentId}` | `ACCOUNTANT`, `MANAGER` | — | Chi tiết thanh toán kèm toàn bộ `receipts`. |
 | `GET /api/v1/payment-requests` | `ACCOUNTANT`, `MANAGER` | `status`, `referenceCode`, `payerPersonId`, `campaignId`, `page`, `size` | Danh sách yêu cầu QR. `campaignId` tìm các yêu cầu có ít nhất một dòng thuộc đợt. Kết hợp với `status` để lấy số yêu cầu theo trạng thái qua `totalElements`. Response kèm `approvedPaymentStatus` (`POSTED` / `VOIDED` / `null`, truy vấn theo lô) để hiển thị rõ khi phiếu thu liên kết đã bị `VOID` mà vẫn giữ lịch sử `APPROVED`. |
+| `GET /api/v1/payment-requests/my` | `USER` | `campaignId`, `status`, `page` (mặc định 0), `size` (mặc định 20) | `200 PageResponse<PaymentRequestResponse>`. Lấy `personId` từ phiên hiện tại và chỉ trả QR của người gọi, kể cả QR của đợt đã đóng. Trả 401 nếu chưa xác thực, 403 nếu sai quyền và 422 `INVALID_PAGE` nếu tham số phân trang không hợp lệ. |
 
 QR đóng góp tạo qua `POST /api/v1/payment-requests/by-campaign/{campaignId}` có `expiresAt` bằng mốc sớm hơn giữa hạn QR mặc định và 00:00 ngày `endsOn` theo `Asia/Ho_Chi_Minh` nếu đợt có ngày kết thúc. Nếu mốc hết hạn không còn ở tương lai, trả 409 `CAMPAIGN_NOT_ELIGIBLE_ON_DATE`. Cư dân vẫn có thể báo đã chuyển với QR còn hạn được tạo trước khi đóng đợt thủ công để kế toán đối soát tiền nhận trước giờ đóng.
+
+`expiresAt` chỉ làm yêu cầu `PENDING` chuyển sang trạng thái hiển thị `EXPIRED`. Yêu cầu `SUBMITTED` tiếp tục chờ đối soát sau mốc này và cư dân vẫn có thể cập nhật thông tin đã báo. Cả hai API danh sách lọc `PENDING` chỉ lấy yêu cầu còn hạn. Lọc `EXPIRED` lấy yêu cầu đã lưu với trạng thái đó và yêu cầu `PENDING` đã qua hạn. Các trạng thái khác dùng đúng trạng thái lưu.
 
 Khi duyệt yêu cầu QR (`POST /api/v1/payment-requests/{requestId}/approve`), toàn bộ bước khóa `payment_request FOR UPDATE`, ghi `payment`/`receipt` và chuyển trạng thái `APPROVED` chạy trong **một transaction `READ_COMMITTED` duy nhất**, đảm bảo mỗi yêu cầu QR chỉ sinh đúng 1 phiếu thu kể cả khi nhiều kế toán duyệt đồng thời. Thời điểm thực nhận `receivedAt` không được trước phút tạo QR (`createdAt` cắt theo phút, khớp độ chính xác `datetime-local`; vi phạm trả `422 INVALID_RECEIVED_AT`). Với QR đóng góp, đợt đã đóng vẫn xử lý được yêu cầu tạo trước lúc đóng nếu tiền được nhận chậm nhất tại thời điểm đóng; tạo QR mới và ghi thu trực tiếp vẫn yêu cầu đợt đang `OPEN`. [Hợp đồng Contribution](contribution.md#chữ-ký-và-kiểu-dữ-liệu-trong-comprojectbluemooncontributionapi)
 
@@ -23,3 +26,16 @@ Khi duyệt yêu cầu QR (`POST /api/v1/payment-requests/{requestId}/approve`),
 | --- | --- | --- |
 | `INVALID_PAGE`, `INVALID_IDEMPOTENCY_KEY`, `INVALID_PAYER_INFO`, `INVALID_PAYMENT_AMOUNT`, `PAYMENT_AMOUNT_MISMATCH`, `INVALID_BANK_REFERENCE`, `INVALID_RECEIVED_AT`, `INVALID_DATE_RANGE`, `INVALID_RECEIPT_TARGET` | `422` (`BusinessException`) | Dữ liệu thu tiền, `Idempotency-Key`, `bankReference` hoặc phân bổ không hợp lệ |
 | `IDEMPOTENCY_KEY_CONFLICT`, `DUPLICATE_RECEIPT_TARGET`, `PAYMENT_ALREADY_VOIDED`, `PAYMENT_CONSTRAINT` *(cùng các mã `409` chuyển tiếp từ `billing.api` / `contribution.api` như `PAYMENT_EXCEEDS_REMAINING_DEBT`, `CAMPAIGN_STATUS_NOT_OPEN`)* | `409` (`ConflictException`) | Trùng `Idempotency-Key` khác payload, vượt dư nợ, đã `VOID`, hoặc đợt/hộ không hợp lệ |
+| `BANK_REFERENCE_EXISTS` | `409` (`ConflictException`) | Ghi thu tay hoặc duyệt QR dùng mã giao dịch đã tồn tại trên phiếu `POSTED` qua `BANK_TRANSFER`. So sánh sau khi cắt khoảng trắng hai đầu và chuyển chữ hoa. Một giao dịch trả nhiều khoản dùng chung một phiếu thu. Sau khi `VOID` phiếu nhập sai có thể dùng lại mã giao dịch. |
+
+### Nâng cấp V16 lên V17
+
+Trước khi áp dụng V17 cho DB đã có phiếu thu, kiểm tra các nhóm `UPPER(TRIM(bank_reference))` trùng nhau trong các dòng `POSTED` qua `BANK_TRANSFER`. Đối chiếu từng nhóm với sao kê và chỉ `VOID` các phiếu xác định nhập sai qua luồng Collection. Nếu còn trùng, MySQL từ chối áp dụng ràng buộc và V17 không tự sửa phiếu thu. Sau khi đối chiếu xong, kiểm tra trạng thái schema và xử lý lần migrate thất bại theo quy trình Flyway trước khi chạy lại.
+
+```sql
+SELECT UPPER(TRIM(bank_reference)) AS matched_reference, COUNT(*) AS posted_count
+FROM payment
+WHERE status = 'POSTED' AND payment_method = 'BANK_TRANSFER'
+GROUP BY UPPER(TRIM(bank_reference))
+HAVING COUNT(*) > 1;
+```

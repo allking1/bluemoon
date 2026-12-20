@@ -13,6 +13,7 @@ public final class CollectionErrors {
     public static final String INVALID_PAYMENT_AMOUNT = "INVALID_PAYMENT_AMOUNT";
     public static final String PAYMENT_AMOUNT_MISMATCH = "PAYMENT_AMOUNT_MISMATCH";
     public static final String INVALID_BANK_REFERENCE = "INVALID_BANK_REFERENCE";
+    public static final String BANK_REFERENCE_EXISTS = "BANK_REFERENCE_EXISTS";
     public static final String INVALID_RECEIVED_AT = "INVALID_RECEIVED_AT";
     public static final String INVALID_DATE_RANGE = "INVALID_DATE_RANGE";
     public static final String INVALID_RECEIPT_TARGET = "INVALID_RECEIPT_TARGET";

@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.bluemoon.shared.time.TimeConstants;
+import jakarta.persistence.EntityManager;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.Instant;
@@ -19,6 +20,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -48,6 +50,7 @@ class PaymentRequestIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder passwordEncoder;
+    @Autowired EntityManager entityManager;
 
     private final List<Long> cleanupAccounts = new ArrayList<>();
     private final List<Long> cleanupPersons = new ArrayList<>();
@@ -640,7 +643,7 @@ class PaymentRequestIntegrationTest {
                 return mvc.perform(post("/api/v1/payment-requests/{id}/approve", reqId)
                                 .header("Authorization", "Bearer " + accountant1)
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"bankReference\":\"FT-A1\"}"))
+                                .content(mapper.writeValueAsString(Map.of("bankReference", "FT-A1-" + suffix))))
                         .andReturn();
             });
             Future<MvcResult> f2 = pool.submit(() -> {
@@ -649,7 +652,7 @@ class PaymentRequestIntegrationTest {
                 return mvc.perform(post("/api/v1/payment-requests/{id}/approve", reqId)
                                 .header("Authorization", "Bearer " + accountant2)
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"bankReference\":\"FT-A2\"}"))
+                                .content(mapper.writeValueAsString(Map.of("bankReference", "FT-A2-" + suffix))))
                         .andReturn();
             });
 
@@ -681,12 +684,143 @@ class PaymentRequestIntegrationTest {
         }
     }
 
+    @Test
+    void differentContributionQrsCannotPostTheSameBankReferenceUntilVoided() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
+        String accountant = createAccountAndLogin("ACCOUNTANT", null, suffix + "A");
+        long person = createPerson(manager, "Duplicate QR reference " + suffix);
+        String resident = createAccountAndLogin("USER", person, suffix + "R");
+        LocalDate today = LocalDate.now(TimeConstants.BUSINESS_ZONE);
+        long household = createHousehold(manager, "QR-DUP-" + suffix, person, today.minusDays(3).toString());
+        long campaign = createOpenCampaign(manager, "QR-DUP-" + suffix, today.minusDays(2), today.plusDays(2));
+        long first = createContributionQr(resident, campaign);
+        long second = createContributionQr(resident, campaign);
+        String reference = "BANK-" + suffix;
+
+        var approved = mvc.perform(post("/api/v1/payment-requests/{id}/approve", first)
+                        .header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("bankReference", reference))))
+                .andExpect(status().isOk()).andReturn();
+        long firstPayment = mapper.readTree(approved.getResponse().getContentAsString())
+                .path("approvedPaymentId").asLong();
+        cleanupPayments.add(firstPayment);
+
+        String duplicate = mapper.writeValueAsString(Map.of("bankReference", "  " + reference.toLowerCase(Locale.ROOT) + "  "));
+        mvc.perform(post("/api/v1/payment-requests/{id}/approve", second)
+                        .header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON).content(duplicate))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("BANK_REFERENCE_EXISTS"));
+        mvc.perform(get("/api/v1/payment-requests/{id}", second).header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"));
+        assertEquals(1, jdbc.queryForObject("""
+                SELECT COUNT(*) FROM payment p JOIN receipt r ON r.payment_id = p.payment_id
+                WHERE r.campaign_id = ? AND r.household_id = ? AND p.status = 'POSTED'
+                """, Integer.class, campaign, household));
+
+        mvc.perform(post("/api/v1/payments/{id}/void", firstPayment).header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Incorrect QR allocation\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("VOIDED"));
+        var replacement = mvc.perform(post("/api/v1/payment-requests/{id}/approve", second)
+                        .header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON).content(duplicate))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPROVED")).andReturn();
+        long replacementPayment = mapper.readTree(replacement.getResponse().getContentAsString())
+                .path("approvedPaymentId").asLong();
+        cleanupPayments.add(replacementPayment);
+        assertNotEquals(firstPayment, replacementPayment);
+    }
+
+    @Test
+    @Transactional
+    void submittedRequestOutlivesTheQrDeadlineAndPendingRequestsUseEffectiveStatus() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
+        String accountant = createAccountAndLogin("ACCOUNTANT", null, suffix + "A");
+        long person = createPerson(manager, "QR expiry " + suffix);
+        String resident = createAccountAndLogin("USER", person, suffix + "R");
+        LocalDate today = LocalDate.now(TimeConstants.BUSINESS_ZONE);
+        createHousehold(manager, "QR-EXP-" + suffix, person, today.minusDays(3).toString());
+        long campaign = createOpenCampaign(manager, "QR-EXP-" + suffix, today.minusDays(2), today.plusDays(2));
+        long submitted = createContributionQr(resident, campaign);
+        long expired = createContributionQr(resident, campaign);
+        long pending = createContributionQr(resident, campaign);
+        mvc.perform(post("/api/v1/payment-requests/{id}/submit", submitted).header("Authorization", "Bearer " + resident))
+                .andExpect(status().isOk());
+        Instant received = Instant.now().minus(110, ChronoUnit.MINUTES);
+        jdbc.update("""
+                UPDATE payment_request
+                SET created_at = UTC_TIMESTAMP(6) - INTERVAL 2 HOUR,
+                    expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 HOUR,
+                    submitted_at = CASE WHEN status = 'SUBMITTED'
+                        THEN UTC_TIMESTAMP(6) - INTERVAL 110 MINUTE ELSE NULL END
+                WHERE request_id IN (?, ?)
+                """, submitted, expired);
+        entityManager.clear();
+
+        for (var expected : Map.of("SUBMITTED", submitted, "EXPIRED", expired, "PENDING", pending).entrySet()) {
+            mvc.perform(get("/api/v1/payment-requests").header("Authorization", "Bearer " + accountant)
+                            .param("campaignId", String.valueOf(campaign)).param("status", expected.getKey()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                    .andExpect(jsonPath("$.items[0].id").value(expected.getValue()))
+                    .andExpect(jsonPath("$.items[0].status").value(expected.getKey()));
+        }
+        mvc.perform(post("/api/v1/payment-requests/{id}/submit", expired).header("Authorization", "Bearer " + resident))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("PAYMENT_REQUEST_EXPIRED"));
+        mvc.perform(post("/api/v1/payment-requests/{id}/submit", submitted).header("Authorization", "Bearer " + resident)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"Reconciled statement note\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SUBMITTED"))
+                .andExpect(jsonPath("$.residentNote").value("Reconciled statement note"));
+        mvc.perform(post("/api/v1/payment-requests/{id}/approve", submitted).header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("receivedAt", received.toString()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPROVED"));
+    }
+
+    @Test
+    @Transactional
+    void listsOnlyTheResidentsOwnQrsForTheRequestedCampaignEvenAfterClosing() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
+        long firstPerson = createPerson(manager, "First QR resident " + suffix);
+        long secondPerson = createPerson(manager, "Second QR resident " + suffix);
+        String first = createAccountAndLogin("USER", firstPerson, suffix + "R1");
+        String second = createAccountAndLogin("USER", secondPerson, suffix + "R2");
+        LocalDate today = LocalDate.now(TimeConstants.BUSINESS_ZONE);
+        createHousehold(manager, "QR-MY1-" + suffix, firstPerson, today.minusDays(3).toString());
+        createHousehold(manager, "QR-MY2-" + suffix, secondPerson, today.minusDays(3).toString());
+        long campaign = createOpenCampaign(manager, "QR-MY-" + suffix, today.minusDays(2), today.plusDays(2));
+        long elsewhere = createOpenCampaign(manager, "QR-ELSE-" + suffix, today.minusDays(2), today.plusDays(2));
+        long mine = createContributionQr(first, campaign);
+        long other = createContributionQr(second, campaign);
+        createContributionQr(first, elsewhere);
+        mvc.perform(post("/api/v1/contribution-campaigns/{id}/close", campaign)
+                        .header("Authorization", "Bearer " + manager))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/api/v1/payment-requests/my").header("Authorization", "Bearer " + first)
+                        .param("campaignId", String.valueOf(campaign)).param("status", "PENDING")
+                        .param("payerPersonId", String.valueOf(secondPerson)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(mine));
+        mvc.perform(get("/api/v1/payment-requests/{id}", mine).header("Authorization", "Bearer " + first))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/payment-requests/{id}", other).header("Authorization", "Bearer " + first))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/payment-requests/my").header("Authorization", "Bearer " + manager))
+                .andExpect(status().isForbidden());
+    }
+
     private long createContributionQr(String resident, long campaign) throws Exception {
         var result = mvc.perform(post("/api/v1/payment-requests/by-campaign/{id}", campaign)
                         .header("Authorization", "Bearer " + resident)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":50000}"))
                 .andExpect(status().isCreated()).andReturn();
-        return mapper.readTree(result.getResponse().getContentAsString()).path("id").asLong();
+        long requestId = mapper.readTree(result.getResponse().getContentAsString()).path("id").asLong();
+        cleanupRequests.add(requestId);
+        return requestId;
     }
 
     private void setupOwnershipAndResponsibility(

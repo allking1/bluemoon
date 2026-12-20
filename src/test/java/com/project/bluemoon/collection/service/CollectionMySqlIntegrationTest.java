@@ -14,7 +14,9 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -171,6 +173,33 @@ class CollectionMySqlIntegrationTest {
                         .content("{\"reason\":\"VOID lần 2\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value(CollectionErrors.PAYMENT_ALREADY_VOIDED));
+    }
+
+    @Test
+    void manualBankTransferRejectsADifferentPaymentWithTheSameReference() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        String manager = createActiveUserAndLogin("MANAGER", suffix);
+        String accountant = createActiveUserAndLogin("ACCOUNTANT", suffix);
+        long person = createPerson(manager, "Manual bank transfer " + suffix);
+        InvoiceLineFixture fixture = createIssuedInvoice(manager, accountant, person, "BT-" + suffix, "2026-07", 100000);
+        String reference = "FT-" + suffix;
+        var first = Map.of("payerPersonId", person, "totalAmount", 20000, "paymentMethod", "BANK_TRANSFER",
+                "bankReference", reference, "receipts", List.of(Map.of(
+                        "purposeType", "FEE", "invoiceLineId", fixture.lineId(), "amount", 20000)));
+        var duplicate = new HashMap<>(first);
+        duplicate.put("bankReference", " " + reference.toLowerCase(Locale.ROOT) + " ");
+        mvc.perform(post("/api/v1/payments").header("Authorization", "Bearer " + accountant)
+                        .header("Idempotency-Key", "manual-1-" + suffix).contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(first)))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/payments").header("Authorization", "Bearer " + accountant)
+                        .header("Idempotency-Key", "manual-1-" + suffix).contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(first)))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/v1/payments").header("Authorization", "Bearer " + accountant)
+                        .header("Idempotency-Key", "manual-2-" + suffix).contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(duplicate)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("BANK_REFERENCE_EXISTS"));
     }
 
     @Test

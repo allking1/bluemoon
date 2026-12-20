@@ -39,6 +39,15 @@ public class PaymentRequestController {
         return ResponseEntity.ok(service.search(status, referenceCode, payerPersonId, campaignId, page, size));
     }
 
+    @GetMapping("/my")
+    public ResponseEntity<PageResponse<PaymentRequestResponse>> searchMine(
+            @RequestParam(required = false) PaymentRequestStatus status,
+            @RequestParam(required = false) Long campaignId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(service.searchMine(status, campaignId, page, size));
+    }
+
     @GetMapping("/by-invoice/{invoiceId}")
     public ResponseEntity<PaymentRequestResponse> getLatestForInvoice(
             @PathVariable long invoiceId) {

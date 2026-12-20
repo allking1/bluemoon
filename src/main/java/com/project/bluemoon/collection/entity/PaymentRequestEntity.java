@@ -176,8 +176,7 @@ public class PaymentRequestEntity {
     }
 
     public boolean isExpiredAt(Instant now) {
-        return (status == PaymentRequestStatus.PENDING || status == PaymentRequestStatus.SUBMITTED)
-                && !expiresAt.isAfter(now);
+        return status == PaymentRequestStatus.PENDING && !expiresAt.isAfter(now);
     }
 
     public Long getId() {
