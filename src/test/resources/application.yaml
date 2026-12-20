@@ -19,6 +19,9 @@ spring:
     baseline-version: 0
 
 bluemoon:
+  auth:
+    rate-limit:
+      enabled: false
   jwt:
     secret: bluemoon-test-secret-key-must-be-at-least-256-bits-long-for-hmac-sha-256
     issuer: bluemoon-backend
