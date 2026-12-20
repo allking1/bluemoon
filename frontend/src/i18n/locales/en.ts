@@ -677,6 +677,7 @@ const en: Translation = {
   },
   myInvoices: {
     description: 'Your invoices.',
+    caption: 'Invoices matching the filters: {{total}}',
     empty: 'You have no invoices yet.',
     noPerson: 'Your account is not linked to a resident record yet, so invoices are not available.',
     payHint: 'Pay at the management office or by bank transfer; the accountant will record it and update the outstanding amount.',

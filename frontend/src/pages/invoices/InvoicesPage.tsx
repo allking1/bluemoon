@@ -338,6 +338,11 @@ export function InvoiceTable({
           </tr>
         </thead>
         <tbody>
+          {visibleItems.length === 0 && (
+            <tr>
+              <td colSpan={showUnit ? 8 : 7}>{t('table.noResults')}</td>
+            </tr>
+          )}
           {visibleItems.map((invoice) => (
             <tr key={invoice.id}>
               <th scope="row">

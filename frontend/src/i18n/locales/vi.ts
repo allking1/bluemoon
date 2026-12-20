@@ -677,6 +677,7 @@ const vi = {
   },
   myInvoices: {
     description: 'Danh sách hóa đơn của bạn.',
+    caption: 'Số hóa đơn khớp bộ lọc: {{total}}',
     empty: 'Bạn chưa có hóa đơn nào.',
     noPerson: 'Tài khoản chưa liên kết hồ sơ cư dân nên chưa xem được hóa đơn.',
     payHint: 'Thanh toán tại văn phòng ban quản lý hoặc chuyển khoản; kế toán sẽ ghi nhận và cập nhật số còn phải thu.',

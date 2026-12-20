@@ -7,7 +7,7 @@ import { Alert } from '../../components/Alert'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
-import { formatMonth } from '../../lib/format'
+import { formatDate, formatMonth } from '../../lib/format'
 import { matchesDateRange, matchesText, type SortState } from '../../lib/tableSort'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useHybridPagedTable } from '../../lib/useTableData'
@@ -81,7 +81,7 @@ export function MyInvoicesPage() {
         .join(', ')
       list.push({ id: 'status', label: `${t('invoices.status')}: ${label}`, onRemove: () => { setPage(0); setColFilters((c) => ({ ...c, statuses: [] })) } })
     }
-    if (colFilters.dueDate.from || colFilters.dueDate.to) list.push({ id: 'due', label: `${t('invoices.dueDate')}: ${colFilters.dueDate.from || '…'} – ${colFilters.dueDate.to || '…'}`, onRemove: () => { setPage(0); setColFilters((c) => ({ ...c, dueDate: { from: '', to: '' } })) } })
+    if (colFilters.dueDate.from || colFilters.dueDate.to) list.push({ id: 'due', label: `${t('invoices.dueDate')}: ${colFilters.dueDate.from ? formatDate(colFilters.dueDate.from) : '…'} – ${colFilters.dueDate.to ? formatDate(colFilters.dueDate.to) : '…'}`, onRemove: () => { setPage(0); setColFilters((c) => ({ ...c, dueDate: { from: '', to: '' } })) } })
     return list
   }, [colFilters, t])
 
@@ -100,12 +100,18 @@ export function MyInvoicesPage() {
               setColFilters(EMPTY_FILTERS)
             }}
           />
-          <QueryContent query={invoices} isEmpty={(data) => data.items.length === 0} empty={t('myInvoices.empty')}>
+          {/* Đang lọc mà không khớp: vẫn giữ bảng (tiêu đề cột, popover lọc) và báo "không khớp bộ lọc" trong bảng,
+              thay vì báo cư dân chưa có hóa đơn nào. */}
+          <QueryContent
+            query={invoices}
+            isEmpty={(data) => data.items.length === 0 && (chips.length === 0 || Boolean(invoices.hasMorePagesWhenEmpty))}
+            empty={t('myInvoices.empty')}
+          >
             {(data) => (
               <>
                 <InvoiceTable
                   items={data.items}
-                  caption={t('invoices.caption', { total: data.totalElements })}
+                  caption={t('myInvoices.caption', { total: data.totalElements })}
                   linkBase="/my-invoices"
                   allowedStatuses={RESIDENT_STATUSES}
                   sort={sort}
