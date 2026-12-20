@@ -32,7 +32,7 @@ Chờ `seed` chạy xong (lần đầu cần build image backend + frontend, sau
 ## 4. Lưu ý bảo mật & dữ liệu mẫu
 
 - **Chỉ dùng trên mạng LAN tin cậy:** demo chạy qua **HTTP không mã hóa** (không TLS) để máy LAN mở thẳng bằng IP mà không gặp cảnh báo chứng chỉ tự ký.
-- **Không nhập mật khẩu thật hoặc dữ liệu thật:** mọi tài khoản, CCCD (`099...`), số điện thoại (`0900...`), email (`@bluemoon.demo`), diện tích và **đơn giá phí** trong bộ seed đều là **dữ liệu giả minh họa** (ví dụ: Phí quản lý 7.000→7.500 đ/m² căn hộ, 10.000→11.000 đ/m² ki-ốt, 9.000→10.000 đ/m² penthouse; Phí vệ sinh 60.000 đ/căn; Phí gửi xe 120.000 đ/suất).
+- **Không nhập mật khẩu thật hoặc dữ liệu thật:** mọi tài khoản, CCCD (`099...`), số điện thoại (`0900...`), email (`@bluemoon.demo`), diện tích và **đơn giá phí** trong bộ seed đều là **dữ liệu giả minh họa** (ví dụ: Phí quản lý 7.000→7.500 đ/m² căn hộ, 10.000→11.000 đ/m² ki-ốt, 9.000→10.000 đ/m² penthouse; Phí vệ sinh 60.000 đ/căn; Phí gửi xe máy 70.000 đ/xe, ô tô 1.200.000 đ/xe).
 - **Không dùng cho môi trường thật:** production phải dùng [deploy/](../deploy/README.md).
 - **Chỉ demo trên máy cá nhân (không mở ra LAN):** đặt `WEB_BIND=127.0.0.1` trong `demo/.env` rồi chạy lại `docker compose up -d`.
 - **Chỉ có container `frontend` (Nginx) mở cổng ra host:** MySQL và backend nằm trên network nội bộ Docker; Nginx chặn `/swagger-ui` và `/v3/api-docs` (trả `404`), tắt `server_tokens` và thêm các header `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`.

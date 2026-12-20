@@ -46,6 +46,8 @@
 | `/api/v1/units/{unitId}/billing-responsibilities` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`) | Xem lịch sử hoặc người chịu phí tại ngày `effectiveOn` |
 | `/api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}` | `GET` | Account `ACTIVE` + (`ROLE_MANAGER` hoặc `ROLE_ACCOUNTANT`) | Xem chi tiết một kỳ chịu phí |
 | `/api/v1/units/{unitId}/billing-responsibilities/{responsibilityId}/close` | `POST` | Account `ACTIVE` + `ROLE_MANAGER` | Đóng kỳ chịu phí |
+| `/api/v1/units/my` | `GET` | Account `ACTIVE` + `ROLE_USER` | Danh sách căn hộ trong phạm vi hiệu lực của cư dân (`owners` ẩn nếu không phải chủ sở hữu) |
+| `/api/v1/units/my/{unitId}` | `GET` | Account `ACTIVE` + `ROLE_USER` | Chi tiết một căn hộ thuộc phạm vi hiệu lực của cư dân |
 
 > [!NOTE]
 > Quyền thao tác và trạng thái `ACTIVE` được service kiểm tra thống nhất thông qua bean `security.CurrentAccount` (`requireActiveManager()` cho API ghi và `requireActiveViewer()` cho API đọc). Client không cần truyền `accountId` người thao tác trong request body.

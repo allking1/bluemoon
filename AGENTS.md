@@ -86,5 +86,5 @@ Chi tiết và lý do: [architecture.md mục 3.1](docs/architecture.md#31-ranh-
 | Item và acceptance từng BM | `docs/backlog.md` (chỉ mục BM liên quan) |
 | Test, Definition of Done | `docs/testing.md` |
 | Contract API từng module | `docs/api/<module>.md` |
-| Schema tham khảo (chưa duyệt) | `database/schema_draft.sql` |
+| Schema tham khảo (nguồn chính) | `src/main/resources/db/migration/` (Flyway `V1`, `V3`–`V17`; đã gỡ `database/schema_draft.sql` theo [ADR-001](docs/decisions/ADR-001-full-audit-and-refactor.md)) |
 | Lệnh chạy | Windows `.\mvnw.cmd verify`, Linux/macOS `./mvnw verify`; cần JDK 25 và MySQL test (`TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD`) |

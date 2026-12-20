@@ -2,7 +2,7 @@
 
 **Một chức năng -> một người phụ trách -> một nhánh -> một Pull Request.** Ví dụ xuyên suốt: `BM-002 - Đăng nhập JWT`. Chức năng lớn phải chia nhỏ trước khi nhận; quy trình Git dưới đây áp dụng khi repo đã có `origin` và `main`.
 
-> **Giai đoạn tích hợp (từ 14/11/2026 đến khi nhánh `residency` merge vào `main`):** tạo nhánh từ `origin/residency` thay vì `main`, mở PR vào `residency`, theo [docs/conventions.md mục 10](docs/conventions.md#10-giai-đoạn-tích-hợp-trên-nhánh-residency). Ranh giới file mỗi người được sửa: [docs/conventions.md mục 8–9](docs/conventions.md).
+> **Quy trình hiện hành:** nhánh tích hợp `residency` đã merge vào `main`; tạo nhánh tính năng/refactor từ `origin/main` và mở PR vào `main`. Ranh giới file mỗi người được sửa: [docs/conventions.md mục 8–9](docs/conventions.md).
 
 ## 1. Nhận việc
 

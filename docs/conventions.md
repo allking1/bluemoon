@@ -32,13 +32,13 @@ Trong PR ghi lệnh đã chạy và kết quả thật (số test, pass/fail). K
 
   | Loại lỗi | Exception | Status |
   |---|---|---|
-  | Dữ liệu sai mà DTO không bắt được (ngày ở tương lai, `validTo <= validFrom`, page sai) | `BusinessException` | 400 |
+  | Dữ liệu sai mà DTO không bắt được (ngày ở tương lai, `validTo <= validFrom`, page sai) | `BusinessException` | 422 |
   | Vi phạm luật hoặc sai trạng thái (trùng mã, đã đóng, chồng lấn) | `ConflictException` | 409 |
   | Không tìm thấy | `ResourceNotFoundException` | 404 |
 
   Body JSON hỏng, tham số sai kiểu và lỗi UNIQUE/FK của DB do `GlobalExceptionHandler` xử lý chung; module không tự bắt chỉ để đổi status. Module chỉ bắt lỗi DB khi cần trả mã lỗi riêng (ví dụ `UNIT_CODE_ALREADY_EXISTS`).
 
-  **Code hiện tại chưa theo đúng bảng trên** (nhánh `residency`, commit `ce5c0f8`): handler trả `BusinessException` là 422, đặt mã lỗi ở khóa `errorCode`, không có `code` cho lỗi validation và 404, và trả 500 cho JSON hỏng hoặc tham số sai kiểu. Phuc sửa handler; trong lúc chuyển đổi, handler trả **cả** `code` và `errorCode` để test cũ không vỡ, khi mọi test đã đổi sang `$.code` thì mới bỏ `errorCode`.
+  **Cập nhật theo [ADR-001](decisions/ADR-001-full-audit-and-refactor.md) (`2026-12-20`):** nhóm chốt giữ **`422 Unprocessable Entity`** cho `BusinessException` (khớp code, toàn bộ `docs/api/*.md`, Frontend và bộ test). Trong thời gian chuyển đổi, `GlobalExceptionHandler` vẫn trả cả `code` và `errorCode` để tương thích test cũ; khi mọi test đã chuyển sang `$.code` mới bỏ `errorCode`. Các lỗi JSON hỏng, tham số sai kiểu, `ConstraintViolationException` và `HandlerMethodValidationException` đều trả `400`.
 - Mã lỗi riêng của module khai báo trong module (ví dụ một lớp hằng `ResidencyErrors`) và liệt kê trong `docs/api/<module>.md`. Không gom mã của mọi module vào một file chung.
 - Danh sách có phân trang trả về **`PageResponse` dùng chung** tại `shared/api/PageResponse`, không trả `Page` của Spring trực tiếp, không tạo record phân trang riêng.
 

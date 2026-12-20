@@ -96,12 +96,13 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 - **BM-023 (`Done` — `Ha Tien Khiem`, PR #11, #12, #19, #21, #24):**
   - Backend `/api/v1/chatbot/ask` (stateless, không đổi DB, tích hợp Gemini Free Tier, che PII CCCD/SĐT/email, rate limiter có dọn key inactive, kiến thức quy tắc V1 & Luật Nhà ở VN) và `ChatWidget` trên Web Frontend kèm nút mở rộng và cảnh báo AI.
   - Contract: [docs/api/chatbot.md](api/chatbot.md).
-- **BM-024 (In Progress):** Cư dân gửi và rút đơn, quản lý xử lý hoặc cấp thẻ tại quầy, kế toán tra cứu. Không đóng hộ còn thẻ hoạt động hoặc đơn chờ. Hộ có xe tại mốc ngày 01 phát sinh dòng phí theo bảng giá trên hóa đơn căn, giữ người chịu phí theo L-03. Đơn chờ/đơn bị từ chối/đã rút không phát sinh phí. Thiếu giá chỉ chặn căn khi số xe của loại phí lớn hơn 0. Cư dân và quản lý nhận thông báo sự kiện theo vai trò.
+- **BM-024 (In Progress):** Cư dân gửi và rút đơn, quản lý xử lý hoặc cấp thẻ tại quầy, kế toán tra cứu (`V14__create_parking_card.sql`, `V15__add_quantity_source_to_fee_type.sql`). Không đóng hộ còn thẻ hoạt động hoặc đơn chờ. Hộ có xe tại mốc ngày 01 phát sinh dòng phí theo bảng giá trên hóa đơn căn, giữ người chịu phí theo L-03. Đơn chờ/đơn bị từ chối/đã rút không phát sinh phí. Thiếu giá chỉ chặn căn khi số xe của loại phí lớn hơn 0. Cư dân và quản lý nhận thông báo sự kiện theo vai trò.
   - Hợp đồng [Residency](api/residency.md), [Billing](api/billing.md) và [Notification](api/notification.md).
+- **VietQR Payment Requests (`V16__create_payment_request.sql`, `V17__unique_active_bank_reference.sql`):** Đã triển khai trên `main`; cập nhật hardening theo [ADR-001](decisions/ADR-001-full-audit-and-refactor.md) (bắt buộc `bankReference` khi duyệt, khóa `lockOpenByInvoiceId`, dọn `PaymentRequestsTab`).
 
 ## 6. Kiểm chứng tích hợp mới nhất trên `main`
 
-- `TEST_DB_USERNAME=root TEST_DB_PASSWORD=toor sh ./mvnw verify` trên DB MySQL 8.4 trống `bluemoon_test` (Flyway 12 migrations `V1`, `V3`–`V13` + Hibernate `ddl-auto: validate`): **458/458 tests PASS** (`BUILD SUCCESS`, PR #25).
+- `TEST_DB_USERNAME=root TEST_DB_PASSWORD=toor sh ./mvnw verify` trên DB MySQL 8.4 trống `bluemoon_test` (Flyway 12 migrations `V1`, `V3`–`V13` + Hibernate `ddl-auto: validate`): **458/458 tests PASS** (`BUILD SUCCESS`, PR #25). *Lưu ý: repo hiện có 16 migrations (`V1`, `V3`–`V17`); cần chạy lại `mvnw verify` trên MySQL test trống sau đợt refactor [ADR-001](decisions/ADR-001-full-audit-and-refactor.md).*
 - Frontend: `npm run lint` (`oxlint`: 0 cảnh báo, 0 lỗi), `npm run build` (`tsc -b && vite build`) PASS; thêm Playwright E2E (PR #27).
 
 ## 7. Refine và cập nhật

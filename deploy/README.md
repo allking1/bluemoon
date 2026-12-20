@@ -83,7 +83,7 @@ Sau đó chạy kèm file TLS:
 docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
 ```
 
-HTTP sẽ chuyển hướng sang HTTPS. Cookie refresh hiện **chưa có cờ `Secure`**, vì `AuthService` đang viết cứng `secure(false)`. Khi chạy HTTPS, cookie vẫn chỉ đi qua HTTPS (HTTP đã chuyển hướng hết), nhưng nên đề nghị người làm `identity` cho cấu hình cờ này.
+HTTP sẽ chuyển hướng sang HTTPS. File `deploy/docker-compose.tls.yml` đặt `AUTH_REFRESH_COOKIE_SECURE=true` cho backend để cookie refresh luôn mang cờ `Secure` khi chạy HTTPS.
 
 ## Vận hành
 
@@ -116,8 +116,6 @@ So với cấu hình mặc định của backend, compose này còn:
 | Vấn đề | Ảnh hưởng | Cách deploy này xử lý tạm |
 |---|---|---|
 | Backend chưa cấu hình CORS (`security/SecurityConfig.java`) | Trình duyệt không gọi được `api.bluemoon.local` từ `bluemoon.local` | Web gọi API qua `bluemoon.local/api/` (cùng origin) |
-| Cookie refresh viết cứng `secure(false)` (`identity/service/AuthService.java`) | Cookie không có cờ `Secure` | Khi bật HTTPS, mọi request HTTP bị chuyển sang HTTPS |
-| Đường dẫn không tồn tại trả 500 thay vì 404 (`GlobalExceptionHandler` coi `NoResourceFoundException` là lỗi hệ thống) | Log có ERROR giả; client nhận 500 | `api.bluemoon.local` chỉ chuyển `/api/` và Swagger (khi bật) sang backend; đường dẫn khác nginx trả 404 |
 | Chưa có cơ chế tạo ADMIN đầu tiên (docs/development.md: bootstrap phải dùng cơ chế đã thống nhất) | Hệ thống mới không có ai duyệt tài khoản | `create-admin.sh` ghi thẳng một ADMIN vào DB; nhóm cần đồng ý cách này hoặc thay bằng cơ chế trong backend |
 
 ## Các file

@@ -17,7 +17,7 @@ Người dùng có tài khoản hợp lệ có thể đăng nhập, truy cập A
 
 | Backlog ID | Hành vi/kết quả | Acceptance / phụ thuộc | Ước lượng nhóm | Owner |
 |---|---|---|---|---|
-| BM-001 | Dựng nền chạy ứng dụng, Flyway migration (`V1`, `V3`), cấu hình môi trường `.env` và kiểm thử tự động | Phụ thuộc: chọn stack Spring Boot 4, JDK 25, Flyway; [backlog.md](../backlog.md#2-acceptance--bằng-chứng-kiểm-chứng-identity) | Chưa dùng story point | `Le Quang Phuc` |
+| BM-001 | Dựng nền chạy ứng dụng, Flyway migration (`V1`, `V3`), cấu hình môi trường `.env` và kiểm thử tự động | Phụ thuộc: chọn stack Spring Boot 4, JDK 25, Flyway; [backlog.md](../backlog.md#2-acceptance--bằng-chứng-kiểm-chứng-identity-bm-001bm-005) | Chưa dùng story point | `Le Quang Phuc` |
 | BM-002 | Đăng nhập bằng credential, mã hóa BCrypt, khóa tạm 15 phút sau 5 lần sai, cấp Access JWT `HS256` (15 phút) | O-01, O-02; [identity.md](../api/identity.md) | Chưa dùng story point | `Le Quang Phuc` |
 | BM-003 | Xoay vòng Refresh Token (`family_id`, hash SHA-256, hạn tuyệt đối 7 ngày), phát hiện tái sử dụng (`REUSE_DETECTED`), logout đơn phiên và `/logout-all` | O-02; [identity.md](../api/identity.md) | Chưa dùng story point | `Le Quang Phuc` |
 | BM-004 | Xem hồ sơ hiện tại (`/auth/me`) không lộ password hash; đổi mật khẩu tăng `credentials_version` và thu hồi phiên cũ | O-01, O-02; [identity.md](../api/identity.md) | Chưa dùng story point | `Le Quang Phuc` |
