@@ -100,8 +100,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                             }
                         }
                     }
-                } catch (Exception e) {
-                    log.debug("Failed to set user authentication: {}", e.getMessage());
+                } catch (IllegalArgumentException | io.jsonwebtoken.JwtException e) {
+                    log.debug("Failed to parse JWT claims: {}", e.getMessage());
                 }
             }
         }
