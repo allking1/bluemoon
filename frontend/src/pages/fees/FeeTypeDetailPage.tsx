@@ -88,9 +88,6 @@ function FeeTypeDetail({ id }: { id: number }) {
                 <dd className="bm-tabular">{formatDateTime(data.createdAt)}</dd>
               </div>
             </dl>
-            <div className="bm-card__body" style={{ paddingTop: 0 }}>
-              <p className="bm-hint">{t(`fees.methodHint.${data.calculationMethod}`)}</p>
-            </div>
           </section>
           <RatesSection feeType={data} canWrite={canWrite} />
           {editing && <FeeTypeFormDialog feeType={data} onClose={() => setEditing(false)} onSaved={() => feeType.reload()} />}

@@ -64,7 +64,7 @@ export function MyInvoicesPage() {
 
   return (
     <div>
-      <PageHeader title={t('nav.myInvoices')} description={t('myInvoices.description')} />
+      <PageHeader title={t('nav.myInvoices')} />
       {!linked ? (
         <Alert tone="info">{t('myInvoices.noPerson')}</Alert>
       ) : (
@@ -96,9 +96,6 @@ export function MyInvoicesPage() {
               )
             }
           </QueryContent>
-          <div className="bm-card__body">
-            <p className="bm-hint">{t('myInvoices.payHint')}</p>
-          </div>
         </section>
       )}
     </div>

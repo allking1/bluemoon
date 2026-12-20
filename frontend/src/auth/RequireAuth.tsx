@@ -17,7 +17,7 @@ export function RequireAuth({ roles, children }: Props) {
 
   if (state.status === 'loading') return <FullPageLoading />
   if (state.status === 'anonymous') {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    return <Navigate to="/login" replace />
   }
 
   const { user } = state

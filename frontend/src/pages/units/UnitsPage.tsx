@@ -150,7 +150,6 @@ export function UnitsPage() {
     <div>
       <PageHeader
         title={t('nav.units')}
-        description={t('units.description')}
         actions={
           canWrite && (
             <button type="button" className="bm-btn bm-btn--primary" onClick={() => setCreating(true)}>

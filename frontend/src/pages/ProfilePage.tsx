@@ -96,7 +96,6 @@ export function ProfilePage() {
                 ) : (
                   <p className="bm-muted">{t('profile.noPerson')}</p>
                 )}
-                <p className="bm-hint">{t('profile.editByManager')}</p>
               </div>
             </section>
           </>

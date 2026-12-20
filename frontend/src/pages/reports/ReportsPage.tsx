@@ -34,8 +34,7 @@ export function ReportsPage() {
   const [tab, setTab] = useState<TabId>('debt')
   return (
     <div className="bm-stack" style={{ gap: 20 }}>
-      <PageHeader title={t('nav.reports')} description={t('reports.description')} />
-      <Alert tone="info">{t('reports.clientSideNotice')}</Alert>
+      <PageHeader title={t('nav.reports')} />
       <Tabs<TabId>
         tabs={[
           { id: 'debt', label: t('reports.debtTab') },
@@ -136,7 +135,6 @@ function DebtReport() {
                   <dd className="bm-tabular">{Math.max(data.activeUnits - invoicedUnits, 0)}</dd>
                 </div>
               </dl>
-              <p className="bm-hint">{t('reports.debtNote')}</p>
               {owing.length === 0 ? (
                 <p className="bm-empty">{t('reports.noOwing')}</p>
               ) : (
@@ -258,7 +256,6 @@ function CollectionReport() {
                   </>
                 )}
               </dl>
-              <p className="bm-hint">{t('reports.voidNote')}</p>
               {!data.details && <Alert tone="info">{t('reports.tooManyForDetails', { limit: DETAIL_LIMIT })}</Alert>}
               {campaigns.size > 0 && <CampaignTotalsTable entries={[...campaigns.entries()]} />}
               {days.size > 0 && <DayTotalsTable entries={[...days.entries()]} page={dayPageIndex} pageSize={pageSize} onPage={(page) => setDayPage({ range, page })} />}

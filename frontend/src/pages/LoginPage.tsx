@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, Navigate, useLocation } from 'react-router'
+import { Link, Navigate } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { Alert } from '../components/Alert'
 import type { PlainKey } from '../i18n/keys'
@@ -16,7 +16,6 @@ export function LoginPage() {
   const { t } = useTranslation()
   usePageTitle('auth.login.title')
   const { state, login } = useAuth()
-  const location = useLocation()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
@@ -24,8 +23,8 @@ export function LoginPage() {
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  const from = (location.state as { from?: string } | null)?.from ?? '/'
-  if (state.status === 'authenticated') return <Navigate to={from} replace />
+  // Luôn về trang tổng quan của tài khoản vừa đăng nhập, không quay lại trang người trước đang xem dở.
+  if (state.status === 'authenticated') return <Navigate to="/" replace />
   const notice = state.status === 'anonymous' ? state.notice : undefined
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {

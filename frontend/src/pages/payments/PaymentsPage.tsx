@@ -169,7 +169,6 @@ export function PaymentsPage() {
     <div>
       <PageHeader
         title={t('nav.payments')}
-        description={t('payments.description')}
         actions={
           isAccountant && (
             <button type="button" className="bm-btn bm-btn--primary" onClick={() => setRecording(true)}>
