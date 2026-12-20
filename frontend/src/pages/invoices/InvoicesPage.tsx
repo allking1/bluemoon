@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
-import { exportInvoicesExcel, INVOICE_STATUSES, searchInvoices, type InvoiceStatus, type InvoiceSummary, type MonthlyGeneration } from '../../api/billing'
+import { exportInvoicesExcel, INVOICE_STATUSES, searchInvoices, type InvoicePaymentStatus, type InvoiceStatus, type InvoiceSummary, type MonthlyGeneration } from '../../api/billing'
 import { useIsAccountant } from '../../auth/useRoles'
 import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
 import { Alert } from '../../components/Alert'

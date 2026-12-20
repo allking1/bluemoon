@@ -207,7 +207,7 @@ export function PaymentRequestsTab({ onChanged }: { onChanged?: () => void }) {
                             </div>
                             {isVoided && (
                               <div style={{ marginTop: 4 }}>
-                                <Badge tone="warning" label={t('enum.PaymentStatus.VOIDED')} />
+                                <Badge tone="neutral" hollow label={t('enum.PaymentStatus.VOIDED')} />
                               </div>
                             )}
                           </td>
@@ -302,36 +302,8 @@ function DetailsDialog({
   const canRejectOrCancel = isAccountant && (req.status === 'PENDING' || req.status === 'SUBMITTED')
 
   return (
-    <Dialog
-      title={`${req.referenceCode} — ${req.payerNameSnapshot}`}
-      onClose={onClose}
-      footer={
-        <div className="bm-row" style={{ gap: 8 }}>
-          <button type="button" className="bm-btn bm-btn--secondary" onClick={() => onAction('qr')}>
-            {t('paymentRequests.viewQr')}
-          </button>
-          {canRejectOrCancel && (
-            <>
-              <button type="button" className="bm-btn bm-btn--secondary" onClick={() => onAction('reject')}>
-                {t('paymentRequests.reject')}
-              </button>
-              <button type="button" className="bm-btn bm-btn--link" onClick={() => onAction('cancel')}>
-                {t('paymentRequests.cancelBtn')}
-              </button>
-            </>
-          )}
-          {canApprove && (
-            <button type="button" className="bm-btn bm-btn--primary" onClick={() => onAction('approve')}>
-              {t('paymentRequests.approve')}
-            </button>
-          )}
-          <button type="button" className="bm-btn bm-btn--secondary" onClick={onClose}>
-            {t('common.close')}
-          </button>
-        </div>
-      }
-    >
-      <div className="bm-stack" style={{ gap: 14 }}>
+    <Dialog title={`${req.referenceCode} — ${req.payerNameSnapshot}`} wide onClose={onClose}>
+      <div className="bm-dialog__body bm-stack" style={{ gap: 14 }}>
         {req.status === 'APPROVED' && req.approvedPaymentStatus === 'VOIDED' && (
           <Alert tone="warning">{t('paymentRequests.approvedPaymentVoided')}</Alert>
         )}
@@ -362,7 +334,7 @@ function DetailsDialog({
           )}
           {req.residentNote && (
             <div>
-              <dt>{t('paymentRequests.noteLabel')}</dt>
+              <dt>{t('paymentRequests.note')}</dt>
               <dd>{req.residentNote}</dd>
             </div>
           )}
@@ -393,6 +365,29 @@ function DetailsDialog({
               </li>
             ))}
           </ul>
+        </div>
+        <div className="bm-dialog__actions">
+          <button type="button" className="bm-btn bm-btn--secondary" onClick={() => onAction('qr')}>
+            {t('paymentRequests.viewQr')}
+          </button>
+          {canRejectOrCancel && (
+            <>
+              <button type="button" className="bm-btn bm-btn--secondary" onClick={() => onAction('reject')}>
+                {t('paymentRequests.reject')}
+              </button>
+              <button type="button" className="bm-btn bm-btn--link" onClick={() => onAction('cancel')}>
+                {t('paymentRequests.cancelBtn')}
+              </button>
+            </>
+          )}
+          {canApprove && (
+            <button type="button" className="bm-btn bm-btn--primary" onClick={() => onAction('approve')}>
+              {t('paymentRequests.approve')}
+            </button>
+          )}
+          <button type="button" className="bm-btn bm-btn--secondary" onClick={onClose}>
+            {t('common.close')}
+          </button>
         </div>
       </div>
     </Dialog>
