@@ -22,15 +22,18 @@ import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -111,9 +114,18 @@ public class NotificationManageService {
             NotificationTargetType targetType,
             int page,
             int size) {
-        currentAccount.requireActive(MANAGE_ROLES);
+        CurrentAccount.ActiveAccount actor = currentAccount.requireActiveAccount(MANAGE_ROLES);
+        Set<NotificationCategory> allowedSystemCategories = allowedSystemCategoriesFor(actor);
+        boolean allowParkingSystem = actor.hasRole("MANAGER");
         Pageable pageable = NotificationPageRequests.of(page, size, MANAGE_SORT);
-        Page<Long> idPage = messageRepository.searchIds(status, category, sourceType, targetType, pageable);
+        Page<Long> idPage = messageRepository.searchIds(
+                status,
+                category,
+                sourceType,
+                targetType,
+                allowedSystemCategories,
+                allowParkingSystem,
+                pageable);
         if (idPage.isEmpty()) {
             return new PageResponse<>(
                     List.of(),
@@ -140,6 +152,7 @@ public class NotificationManageService {
 
         List<NotificationManageResponse> items = ids.stream()
                 .map(messagesById::get)
+                .filter(Objects::nonNull)
                 .map(msg -> {
                     List<String> targets = List.copyOf(targetsByMsgId.getOrDefault(msg.getId(), List.of()));
                     MessageDeliverySummaryProjection summary = summaryByMsgId.get(msg.getId());
@@ -164,10 +177,43 @@ public class NotificationManageService {
 
     @Transactional(readOnly = true)
     public NotificationManageResponse get(long messageId) {
-        currentAccount.requireActive(MANAGE_ROLES);
+        CurrentAccount.ActiveAccount actor = currentAccount.requireActiveAccount(MANAGE_ROLES);
         NotificationMessage message = messageRepository.findById(messageId)
                 .orElseThrow(() -> new ResourceNotFoundException("Notification", "id", messageId));
+        if (!canViewSystemMessage(actor, message)) {
+            throw new AccessDeniedException("Bạn không có quyền xem thông báo hệ thống này");
+        }
         return loadSingleResponse(message);
+    }
+
+    private Set<NotificationCategory> allowedSystemCategoriesFor(CurrentAccount.ActiveAccount actor) {
+        EnumSet<NotificationCategory> allowed = EnumSet.noneOf(NotificationCategory.class);
+        if (actor.hasRole("ADMIN")) {
+            allowed.add(NotificationCategory.VERIFICATION);
+        }
+        if (actor.hasRole("MANAGER")) {
+            allowed.add(NotificationCategory.GENERAL);
+            allowed.add(NotificationCategory.MAINTENANCE);
+            allowed.add(NotificationCategory.BILLING);
+            allowed.add(NotificationCategory.PAYMENT);
+            allowed.add(NotificationCategory.CONTRIBUTION);
+        }
+        if (actor.hasRole("ACCOUNTANT")) {
+            allowed.add(NotificationCategory.BILLING);
+            allowed.add(NotificationCategory.PAYMENT);
+            allowed.add(NotificationCategory.CONTRIBUTION);
+        }
+        return allowed;
+    }
+
+    private boolean canViewSystemMessage(CurrentAccount.ActiveAccount actor, NotificationMessage message) {
+        if (message.getSourceType() != NotificationSourceType.SYSTEM) {
+            return true;
+        }
+        if ("PARKING_CARD".equals(message.getReferenceType()) && !actor.hasRole("MANAGER")) {
+            return false;
+        }
+        return allowedSystemCategoriesFor(actor).contains(message.getCategory());
     }
 
     @Transactional
