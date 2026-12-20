@@ -175,10 +175,11 @@ public class HouseholdOccupancyService {
             throw new ConflictException(
                     "INVALID_OCCUPANCY_DATE", "Leave date must be after occupancy start date");
         }
-        requireNoCardsLosingResidence(
-                parkingCards.findByHouseholdIdAndStatusAndValidFromGreaterThanEqualOrderByIdAsc(
-                        householdId, ParkingCardStatus.ACTIVE, request.validTo()));
         Instant now = clock.instant();
+        LocalDate today = LocalDate.ofInstant(now, TimeConstants.BUSINESS_ZONE);
+        LocalDate cardStartCutoff = request.validTo().isAfter(today) ? request.validTo() : null;
+        requireNoCardsLosingResidence(
+                parkingCards.findCardsBlockingLeave(householdId, ParkingCardStatus.ACTIVE, cardStartCutoff));
         occupancy.end(request.validTo(), actorId, now);
         occupancies.flush();
         HouseholdOccupancyChange change = changes.saveAndFlush(new HouseholdOccupancyChange(

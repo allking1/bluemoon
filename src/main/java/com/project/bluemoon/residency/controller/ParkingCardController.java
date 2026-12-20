@@ -8,6 +8,9 @@ import com.project.bluemoon.residency.service.ParkingCardService;
 import com.project.bluemoon.shared.api.PageResponse;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.time.LocalDate;
+import java.util.List;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,8 +45,13 @@ public class ParkingCardController {
             @RequestParam(required = false) Long householdId, @RequestParam(required = false) ParkingCardStatus status,
             @RequestParam(required = false) ParkingVehicleType vehicleType, @RequestParam(required = false) String licensePlate,
             @RequestParam(required = false) String cardNumber, @RequestParam(required = false) Long unitId,
+            @RequestParam(required = false) List<ParkingCardStatus> statuses,
+            @RequestParam(required = false) List<ParkingVehicleType> vehicleTypes,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate validFromFrom,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate validFromTo,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return ResponseEntity.ok(cards.search(householdId, status, vehicleType, licensePlate, cardNumber, unitId, page, size));
+        return ResponseEntity.ok(cards.search(householdId, status, vehicleType, licensePlate, cardNumber, unitId,
+                statuses, vehicleTypes, validFromFrom, validFromTo, page, size));
     }
 
     @GetMapping("/parking-cards/{cardId}")

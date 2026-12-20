@@ -51,8 +51,14 @@ public interface ParkingCardRepository extends JpaRepository<ParkingCard, Long> 
                                                       @Param("status") ParkingCardStatus status,
                                                       @Param("from") LocalDate from);
 
-    List<ParkingCard> findByHouseholdIdAndStatusAndValidFromGreaterThanEqualOrderByIdAsc(
-            long householdId, ParkingCardStatus status, LocalDate validFrom);
+    @Query("""
+            select p from ParkingCard p
+            where p.householdId = :householdId and p.status = :status
+              and (:from is null or p.validFrom >= :from)
+            order by p.id asc
+            """)
+    List<ParkingCard> findCardsBlockingLeave(@Param("householdId") long householdId,
+            @Param("status") ParkingCardStatus status, @Param("from") LocalDate from);
 
     @Query("""
             select p from ParkingCard p
@@ -71,8 +77,10 @@ public interface ParkingCardRepository extends JpaRepository<ParkingCard, Long> 
     @Query("""
             select p from ParkingCard p
             where (:householdId is null or p.householdId = :householdId)
-              and (:status is null or p.status = :status)
-              and (:vehicleType is null or p.vehicleType = :vehicleType)
+              and p.status in :statuses
+              and p.vehicleType in :vehicleTypes
+              and (:validFromFrom is null or p.validFrom >= :validFromFrom)
+              and (:validFromTo is null or p.validFrom <= :validFromTo)
               and (:plate is null or locate(:plate, p.licensePlate) > 0)
               and (:number is null or locate(:number, upper(p.cardNumber)) > 0)
               and (:unitId is null or exists (
@@ -80,10 +88,11 @@ public interface ParkingCardRepository extends JpaRepository<ParkingCard, Long> 
                 where o.household.id = p.householdId and o.unitId = :unitId
                   and o.validFrom <= :today and (o.validTo is null or o.validTo > :today)))
             """)
-    Page<ParkingCard> search(@Param("householdId") Long householdId, @Param("status") ParkingCardStatus status,
-                             @Param("vehicleType") ParkingVehicleType vehicleType, @Param("plate") String plate,
+    Page<ParkingCard> search(@Param("householdId") Long householdId, @Param("statuses") List<ParkingCardStatus> statuses,
+                             @Param("vehicleTypes") List<ParkingVehicleType> vehicleTypes, @Param("plate") String plate,
                              @Param("number") String number, @Param("unitId") Long unitId,
-                             @Param("today") LocalDate today, Pageable pageable);
+                             @Param("today") LocalDate today, @Param("validFromFrom") LocalDate validFromFrom,
+                             @Param("validFromTo") LocalDate validFromTo, Pageable pageable);
 
     interface VehicleCount {
         Long getUnitId();

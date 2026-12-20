@@ -538,7 +538,7 @@ Contract Java nội bộ cho phép các module tầng cao hơn (như `notificati
 |---|---|---|---|
 | POST /parking-cards/requests | USER | `vehicleType`, `licensePlate`, `vehicleDescription?` | 201, thẻ PENDING |
 | GET /parking-cards/my | USER | `page`, `size` | 200, trang thẻ của hộ hiện tại hoặc trang rỗng nếu chưa thuộc hộ |
-| GET /parking-cards | MANAGER, ACCOUNTANT | `status?`, `householdId?`, `unitId?`, `vehicleType?`, `licensePlate?`, `cardNumber?`, `page`, `size` | 200, trang thẻ; lọc căn theo cư trú hôm nay |
+| GET /parking-cards | MANAGER, ACCOUNTANT | `status?`, `statuses?`, `householdId?`, `unitId?`, `vehicleType?`, `vehicleTypes?`, `validFromFrom?`, `validFromTo?`, `licensePlate?`, `cardNumber?`, `page`, `size` | 200, trang thẻ; lọc căn theo cư trú hôm nay |
 | GET /parking-cards/{cardId} | MANAGER, ACCOUNTANT hoặc USER cùng hộ | — | 200, chi tiết |
 | POST /parking-cards/{cardId}/cancel | USER đứng đơn, còn thuộc hộ | — | 200, thẻ CANCELLED |
 | POST /parking-cards/{cardId}/approve | MANAGER | `cardNumber`, `validFrom?`, `reviewReason?` | 200, thẻ ACTIVE |
@@ -552,7 +552,11 @@ Khi gửi đơn, hộ phải có cư trú chính hiệu lực tại `APARTMENT` 
 
 Khi duyệt hoặc cấp tại quầy, khoảng `[validFrom, +∞)` của thẻ mới không được giao với khoảng hiệu lực của thẻ khác cùng biển số ở trạng thái `ACTIVE` hoặc `REVOKED`. Nếu chồng lấn, trả 409 `PARKING_CARD_PERIOD_OVERLAP`. Thẻ mới có thể bắt đầu đúng ngày `validTo` của thẻ cũ. Thẻ từng bị vô hiệu hóa ngay tại ngày bắt đầu (`validFrom = validTo`) có khoảng rỗng và không cản cấp lại.
 
-`page` và `size` mặc định lần lượt là 0 và 20. Tham số ngoài phạm vi trả 422 `INVALID_PAGE` (tối đa 100 thẻ mỗi trang). Đóng hộ tại `closedOn` bị chặn 409 `HOUSEHOLD_HAS_OPEN_PARKING_CARDS` nếu còn thẻ `ACTIVE`, đơn `PENDING`, hoặc thẻ `REVOKED` có khoảng hiệu lực khác rỗng kéo dài qua `closedOn` (`validTo > validFrom` và `validTo > closedOn`). Hủy lịch nhận căn hoặc ghi nhận rời căn làm thẻ `ACTIVE` mất cư trú tại `validFrom` trả 409 `OCCUPANCY_HAS_PARKING_CARDS` kèm số thẻ và biển số cần xử lý trước.
+`statuses` và `vehicleTypes` nhận danh sách phân cách bằng dấu phẩy. Khi danh sách tương ứng có giá trị, ưu tiên danh sách thay cho tham số đơn. `validFromFrom` và `validFromTo` dùng định dạng `YYYY-MM-DD` và bao gồm hai mốc. Nếu ngày đầu sau ngày cuối, trả 422 `INVALID_DATE_RANGE`. Áp dụng toàn bộ bộ lọc trước phân trang.
+
+`page` và `size` mặc định lần lượt là 0 và 20. Tham số ngoài phạm vi trả 422 `INVALID_PAGE` (tối đa 100 thẻ mỗi trang). Đóng hộ tại `closedOn` bị chặn 409 `HOUSEHOLD_HAS_OPEN_PARKING_CARDS` nếu còn thẻ `ACTIVE`, đơn `PENDING`, hoặc thẻ `REVOKED` có khoảng hiệu lực khác rỗng kéo dài qua `closedOn` (`validTo > validFrom` và `validTo > closedOn`).
+
+Rời căn hôm nay hoặc lùi ngày yêu cầu xử lý trước mọi thẻ `ACTIVE` của hộ. Khi lên lịch rời căn tương lai, chặn thẻ `ACTIVE` có `validFrom >= validTo` của kỳ cư trú. Hủy lịch nhận căn vẫn bị chặn nếu làm thẻ `ACTIVE` mất cư trú tại ngày bắt đầu. Các trường hợp bị chặn trả 409 `OCCUPANCY_HAS_PARKING_CARDS` kèm số thẻ và biển số.
 
 Khoảng hiệu lực của các thẻ cùng số thẻ vật lý không được chồng lấn, kể cả khi thẻ cũ đã chuyển sang `REVOKED`. Có thể cấp lại số thẻ từ đúng ngày `validTo` của thẻ cũ. Trùng nhau trả 409 `PARKING_CARD_NUMBER_EXISTS`.
 

@@ -177,10 +177,25 @@ public class ParkingCardService {
     @Transactional(readOnly = true)
     public PageResponse<ParkingCardResponse> search(Long householdId, ParkingCardStatus status,
                                                      ParkingVehicleType type, String plate, String number,
-                                                     Long unitId, int page, int size) {
+                                                     Long unitId, List<ParkingCardStatus> statuses,
+                                                     List<ParkingVehicleType> vehicleTypes, LocalDate validFromFrom,
+                                                     LocalDate validFromTo, int page, int size) {
         currentAccount.requireActiveViewer();
-        return PageResponse.from(cards.search(householdId, status, type, uppercase(plate),
-                uppercase(number), unitId, today(), pageRequest(page, size)), ParkingCardService::response);
+        if (validFromFrom != null && validFromTo != null && validFromFrom.isAfter(validFromTo)) {
+            throw new BusinessException("INVALID_DATE_RANGE", "The first date must be on or before the last date");
+        }
+        List<ParkingCardStatus> selectedStatuses = searchValues(statuses, status, ParkingCardStatus.values());
+        List<ParkingVehicleType> selectedTypes = searchValues(vehicleTypes, type, ParkingVehicleType.values());
+        return PageResponse.from(cards.search(householdId, selectedStatuses, selectedTypes, uppercase(plate),
+                uppercase(number), unitId, today(), validFromFrom, validFromTo, pageRequest(page, size)),
+                ParkingCardService::response);
+    }
+
+    private static <T> List<T> searchValues(List<T> values, T single, T[] allValues) {
+        if (values != null && !values.isEmpty()) {
+            return values;
+        }
+        return single == null ? List.of(allValues) : List.of(single);
     }
 
     @Transactional(readOnly = true)

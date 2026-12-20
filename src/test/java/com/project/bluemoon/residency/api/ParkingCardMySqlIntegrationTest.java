@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -263,6 +264,62 @@ class ParkingCardMySqlIntegrationTest {
         assertEquals(cardStart.toString(), cancelled.path("validTo").asText());
         send(cancelPath, manager, Map.of(), 200);
         send(base + "/close", manager, Map.of("closedOn", fixtures.today()), 200);
+    }
+
+    @Test
+    void leavingTodayRequiresRevokingCardsAlreadyInUse() throws Exception {
+        var resident = fixtures.createActiveAccount("USER", "leave-with-parking");
+        LocalDate today = fixtures.today();
+        long household = createHousehold(resident.personId(), "LEAVE", today.minusDays(7));
+        long occupancy = moveIn(household, newUnit("LEAVE"), today.minusDays(6));
+        String base = "/api/v1/households/" + household;
+        String cardNumber = "CARD-" + suffix;
+        String plate = "CAR-" + suffix;
+        long card = send(base + "/parking-cards", manager, Map.of("vehicleType", "CAR", "licensePlate", plate,
+                "cardNumber", cardNumber, "validFrom", today.minusDays(4)), 201).path("cardId").asLong();
+        String leave = base + "/occupancies/" + occupancy + "/leave";
+        JsonNode blocked = send(leave, manager, Map.of("validTo", today), 409);
+        assertEquals("OCCUPANCY_HAS_PARKING_CARDS", blocked.path("errorCode").asText());
+        assertTrue(blocked.path("detail").asText().contains(
+                (cardNumber + " (" + plate + ")").toUpperCase(Locale.ROOT)));
+        revoke(card, today);
+        send(leave, manager, Map.of("validTo", today), 200);
+    }
+
+    @Test
+    void parkingSearchFiltersBeforePagingAndRetainsSingleValueParameters() throws Exception {
+        var resident = fixtures.createActiveAccount("USER", "parking-search");
+        LocalDate today = fixtures.today();
+        long household = createHousehold(resident.personId(), "SEARCH", today.minusDays(7));
+        moveIn(household, newUnit("SEARCH"), today.minusDays(6));
+        String issue = "/api/v1/households/" + household + "/parking-cards";
+        long car = send(issue, manager, Map.of("vehicleType", "CAR", "licensePlate", "CA-" + suffix,
+                "cardNumber", "CA-" + suffix, "validFrom", today.minusDays(3)), 201).path("cardId").asLong();
+        long motorbike = send(issue, manager, Map.of("vehicleType", "MOTORBIKE", "licensePlate", "MB-" + suffix,
+                "cardNumber", "MB-" + suffix, "validFrom", today.minusDays(1)), 201).path("cardId").asLong();
+        revoke(motorbike, today);
+        send(issue, manager, Map.of("vehicleType", "CAR", "licensePlate", "OUT-" + suffix,
+                "cardNumber", "OUT-" + suffix, "validFrom", today), 201);
+
+        mvc.perform(get("/api/v1/parking-cards").header("Authorization", "Bearer " + manager)
+                        .param("householdId", Long.toString(household)).param("size", "1")
+                        .param("statuses", "ACTIVE,REVOKED").param("vehicleTypes", "CAR", "MOTORBIKE")
+                        .param("validFromFrom", today.minusDays(3).toString())
+                        .param("validFromTo", today.minusDays(1).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.items[0].cardId").value(motorbike));
+        mvc.perform(get("/api/v1/parking-cards").header("Authorization", "Bearer " + manager)
+                        .param("householdId", Long.toString(household)).param("status", "ACTIVE")
+                        .param("vehicleType", "CAR").param("validFromTo", today.minusDays(1).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].cardId").value(car));
+        mvc.perform(get("/api/v1/parking-cards").header("Authorization", "Bearer " + manager)
+                        .param("validFromFrom", today.toString()).param("validFromTo", today.minusDays(1).toString()))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_DATE_RANGE"));
     }
 
     @Test
