@@ -76,6 +76,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
@@ -334,7 +335,7 @@ public class InvoiceService {
     }
 
     private UnitGenerationOutcome runInNewUnitTx(java.util.function.Supplier<UnitGenerationOutcome> action) {
-        if (newUnitTx == null) {
+        if (newUnitTx == null || TransactionSynchronizationManager.isActualTransactionActive()) {
             return action.get();
         }
         return newUnitTx.execute(status -> action.get());
