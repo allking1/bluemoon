@@ -171,6 +171,17 @@ export function ParkingCardsPanel({
     return card.status === 'ACTIVE' ? ['revoke'] : []
   }
 
+  const statusColumn = (
+    <ColumnHeader
+      label={t('parking.status')}
+      columnKey="status"
+      sortMode="status"
+      sort={sort}
+      onSort={(next) => { setPage(0); setSort(next) }}
+      filter={{ kind: 'options', options: statusOptions, selected: statusMulti, onChange: updateStatusMulti }}
+    />
+  )
+
   return (
     <div className="bm-stack">
       {householdId === undefined
@@ -182,7 +193,7 @@ export function ParkingCardsPanel({
           {(result) => (
             <>
               <div className="bm-table-wrap">
-                <table className="bm-table">
+                <table className={resident ? 'bm-table bm-parking-table--resident' : 'bm-table'}>
                   <thead><tr>
                     <ColumnHeader
                       label={t('parking.plate')}
@@ -192,6 +203,7 @@ export function ParkingCardsPanel({
                       onSort={(next) => { setPage(0); setSort(next) }}
                       filter={{ kind: 'text', value: filters.licensePlate, onChange: updatePlate }}
                     />
+                    {resident && statusColumn}
                     {showHousehold && <th scope="col">{t('parking.household')}</th>}
                     <ColumnHeader
                       label={t('parking.vehicleType')}
@@ -209,14 +221,7 @@ export function ParkingCardsPanel({
                       onSort={(next) => { setPage(0); setSort(next) }}
                       filter={{ kind: 'text', value: filters.cardNumber, onChange: updateCardNumber }}
                     />
-                    <ColumnHeader
-                      label={t('parking.status')}
-                      columnKey="status"
-                      sortMode="status"
-                      sort={sort}
-                      onSort={(next) => { setPage(0); setSort(next) }}
-                      filter={{ kind: 'options', options: statusOptions, selected: statusMulti, onChange: updateStatusMulti }}
-                    />
+                    {!resident && statusColumn}
                     <ColumnHeader
                       label={t('parking.period')}
                       columnKey="validFrom"
@@ -225,28 +230,37 @@ export function ParkingCardsPanel({
                       onSort={(next) => { setPage(0); setSort(next) }}
                       filter={{ kind: 'dateRange', from: validRange.from, to: validRange.to, onChange: (from, to) => { setPage(0); setValidRange({ from, to }) } }}
                     />
-                    <th scope="col">{t('common.actions')}</th>
+                    {!resident && <th scope="col">{t('common.actions')}</th>}
                   </tr></thead>
                   <tbody>
-                    {result.items.map((card) => (
-                      <tr key={card.cardId}>
-                        <th scope="row">{card.licensePlate}
-                          {card.vehicleDescription && <div className="bm-muted">{card.vehicleDescription}</div>}
-                        </th>
-                        {showHousehold && <td><HouseholdRef id={card.householdId} fallback={`#${card.householdId}`} /></td>}
-                        <td>{t(`parking.vehicles.${card.vehicleType}`)}</td>
-                        <td>{card.cardNumber ?? '—'}</td>
-                        <td><ParkingCardStatusBadge card={card} today={today} />
+                    {result.items.map((card) => {
+                      const actions = rowActions(card, accountId).map((action) => (
+                        <button key={action} type="button" className="bm-btn bm-btn--link"
+                          onClick={() => setDialog({ action, card })}>{t(`parking.${action}`)}</button>
+                      ))
+                      const statusCell = (
+                        <td>
+                          <ParkingCardStatusBadge card={card} today={today} />
                           {(card.revokeReason ?? card.reviewReason) &&
                             <div className="bm-muted">{card.revokeReason ?? card.reviewReason}</div>}
+                          {resident && actions.length > 0 && <div>{actions}</div>}
                         </td>
-                        <td>{card.validFrom ? `${formatDate(card.validFrom)} – ${formatDate(card.validTo)}` : '—'}</td>
-                        <td><div className="bm-row">{rowActions(card, accountId).map((action) => (
-                          <button key={action} type="button" className="bm-btn bm-btn--link"
-                            onClick={() => setDialog({ action, card })}>{t(`parking.${action}`)}</button>
-                        ))}</div></td>
-                      </tr>
-                    ))}
+                      )
+                      return (
+                        <tr key={card.cardId}>
+                          <th scope="row">{card.licensePlate}
+                            {card.vehicleDescription && <div className="bm-muted">{card.vehicleDescription}</div>}
+                          </th>
+                          {resident && statusCell}
+                          {showHousehold && <td><HouseholdRef id={card.householdId} fallback={`#${card.householdId}`} /></td>}
+                          <td>{t(`parking.vehicles.${card.vehicleType}`)}</td>
+                          <td>{card.cardNumber ?? '—'}</td>
+                          {!resident && statusCell}
+                          <td>{card.validFrom ? `${formatDate(card.validFrom)} – ${formatDate(card.validTo)}` : '—'}</td>
+                          {!resident && <td><div className="bm-row">{actions}</div></td>}
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

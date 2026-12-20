@@ -215,6 +215,8 @@ a:hover { color: var(--bm-primary-hover); }
   background: var(--bm-surface-subtle); border-bottom: 1px solid var(--bm-border); white-space: nowrap;
 }
 .bm-table tbody th .bm-hint { font-weight: 400; }
+.bm-parking-table--resident tbody th[scope="row"] { max-width: 9rem; overflow-wrap: anywhere; }
+.bm-parking-table--resident tbody td:nth-child(2) { max-width: 10rem; overflow-wrap: anywhere; }
 .bm-table tbody td, .bm-table tbody th { border-bottom: 1px solid var(--bm-divider); }
 .bm-table tbody tr:last-child td, .bm-table tbody tr:last-child th { border-bottom: 0; }
 .bm-table th:first-child, .bm-table td:first-child { padding-left: 16px; }
