@@ -1,6 +1,7 @@
 package com.project.bluemoon.property.service;
 
 import com.project.bluemoon.shared.api.PageResponse;
+import com.project.bluemoon.property.api.UnitDetailSnapshot;
 import com.project.bluemoon.property.api.UnitSummary;
 import com.project.bluemoon.property.dto.request.SaveDraftUnitRequest;
 import com.project.bluemoon.property.dto.request.UpdateUnitRequest;
@@ -76,6 +77,9 @@ public class UnitService {
         return toSummary(unit);
     }
 
+    /**
+     * Contract cho notification/residency: trả danh sách unitId đang ACTIVE thuộc các tầng yêu cầu.
+     */
     @Transactional(readOnly = true)
     public List<Long> findActiveUnitIdsByFloors(Collection<Integer> floorNumbers){
         if (floorNumbers == null || floorNumbers.isEmpty()) {
@@ -93,7 +97,7 @@ public class UnitService {
         return units.findIdsByStatusAndFloorNumberIn(UnitStatus.ACTIVE, floors);
     }
     /**
-     * Contract cho notification: trả danh sách unitId đang ACTIVE thuộc các tầng yêu cầu.
+     * Contract cho notification/residency: lọc các unitId hợp lệ tồn tại và đang ACTIVE.
      */
     @Transactional(readOnly = true)
     public Set<Long> filterActiveUnitIds(Collection<Long> unitIds) {
@@ -112,8 +116,34 @@ public class UnitService {
         return Set.copyOf(units.findIdsByStatusAndIdIn(UnitStatus.ACTIVE, normalizedIds));
     }
     /**
-     * Contract cho notification: lọc các unitId hợp lệ tồn tại và đang ACTIVE.
+     * Contract cho residency: trả danh sách chi tiết căn hộ đang ACTIVE theo tập ID (không khóa dòng).
      */
+    @Transactional(readOnly = true)
+    public List<UnitDetailSnapshot> findActiveUnitDetailsByIds(Collection<Long> unitIds) {
+        if (unitIds == null || unitIds.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> normalizedIds = new LinkedHashSet<>();
+        for (Long id : unitIds) {
+            if (id != null && id > 0) {
+                normalizedIds.add(id);
+            }
+        }
+        if (normalizedIds.isEmpty()) {
+            return List.of();
+        }
+        return units.findAllByStatusAndIdInOrderByIdAsc(UnitStatus.ACTIVE, normalizedIds).stream()
+                .map(u -> new UnitDetailSnapshot(
+                        u.getId(),
+                        u.getUnitCode(),
+                        u.getFloorNumber(),
+                        com.project.bluemoon.property.api.UnitType.valueOf(u.getUnitType().name()),
+                        u.getBillableAreaM2(),
+                        com.project.bluemoon.property.api.UnitStatus.valueOf(u.getStatus().name()),
+                        u.getActivatedAt()))
+                .toList();
+    }
+
     @Transactional(readOnly = true)
     public UnitResponse get(long id) {
         currentAccount.requireActiveViewer();

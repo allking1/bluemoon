@@ -1,4 +1,4 @@
-package com.project.bluemoon.property.dto.response;
+package com.project.bluemoon.residency.dto.response;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

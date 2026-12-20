@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 @Component
 class UnitLookupImpl implements UnitLookup {
@@ -39,5 +40,26 @@ class UnitLookupImpl implements UnitLookup {
             Collection<Long> unitIds, LocalDate effectiveDate) {
         return unitOwnershipService.findActiveOwnerAndBillingPersonIdsByUnitIds(
                 unitIds, effectiveDate);
+    }
+
+    @Override
+    public Set<Long> findEffectiveUnitIdsByOwnerPersonId(long personId, LocalDate effectiveDate) {
+        return unitOwnershipService.findEffectiveUnitIdsByOwnerPersonId(personId, effectiveDate);
+    }
+
+    @Override
+    public Set<Long> findEffectiveUnitIdsByBillingPersonId(long personId, LocalDate effectiveDate) {
+        return unitOwnershipService.findEffectiveUnitIdsByBillingPersonId(personId, effectiveDate);
+    }
+
+    @Override
+    public List<UnitDetailSnapshot> findActiveUnitDetailsByIds(Collection<Long> unitIds) {
+        return unitService.findActiveUnitDetailsByIds(unitIds);
+    }
+
+    @Override
+    public Map<Long, List<UnitOwnershipSnapshot>> findEffectiveOwnershipsByUnitIds(
+            Collection<Long> unitIds, LocalDate effectiveDate) {
+        return unitOwnershipService.findEffectiveOwnershipsByUnitIds(unitIds, effectiveDate);
     }
 }
