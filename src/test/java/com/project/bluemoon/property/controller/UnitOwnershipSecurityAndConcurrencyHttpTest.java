@@ -316,6 +316,6 @@ class UnitOwnershipSecurityAndConcurrencyHttpTest {
         acc.addRole(roles.findByRoleCode(role).orElseThrow(), null);
         UserAccount saved = accounts.saveAndFlush(acc);
         accountIds.add(saved.getId());
-        return authService.login(new LoginRequest(saved.getUsername(), pw), null).getAccessToken();
+        return authService.login(new LoginRequest(saved.getUsername(), pw)).response().getAccessToken();
     }
 }

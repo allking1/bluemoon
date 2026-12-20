@@ -119,7 +119,8 @@ class UnitSecurityHttpTest {
 
     private String login(Credentials credentials) {
         return authService.login(new LoginRequest(
-                credentials.account().getUsername(), credentials.password()), null)
+                credentials.account().getUsername(), credentials.password()))
+                .response()
                 .getAccessToken();
     }
 
