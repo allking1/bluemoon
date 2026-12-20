@@ -803,3 +803,8 @@ body:has(.bm-chat) .bm-noel-gifts-right {
 .bm-month-field__sep {
   font-weight: 700; color: var(--bm-text-muted);
 }
+
+/* Icon của mục menu */
+.bm-nav-link__label { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.bm-nav-icon { flex: 0 0 auto; opacity: 0.8; }
+.bm-nav-link[aria-current='page'] .bm-nav-icon, .bm-nav-link:hover .bm-nav-icon { opacity: 1; }

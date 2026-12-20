@@ -123,7 +123,6 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
     <div>
       <PageHeader
         title={t(isResidentView ? 'myCampaigns.title' : 'nav.campaigns')}
-        description={t(isResidentView ? 'myCampaigns.description' : 'campaigns.description')}
         actions={
           canWrite && (
             <button type="button" className="bm-btn bm-btn--primary" onClick={() => setCreating(true)}>
@@ -226,11 +225,6 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
             </>
           )}
         </QueryContent>
-        {isResidentView && (
-          <div className="bm-card__body">
-            <p className="bm-hint">{t('myCampaigns.voluntaryHint')}</p>
-          </div>
-        )}
       </section>
       {creating && <CampaignFormDialog onClose={() => setCreating(false)} onSaved={(campaign) => navigate(`/campaigns/${campaign.campaignId}`)} />}
       {contributing && <CampaignContributeQrDialog campaign={contributing} onClose={() => setContributing(null)} />}

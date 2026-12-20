@@ -82,7 +82,6 @@ export function HistoryTab({ household, writable, onChanged }: Props) {
 
   return (
     <div className="bm-stack" style={{ gap: 20 }}>
-      {writable && <p className="bm-hint">{t('history.cancelRule')}</p>}
       <section className="bm-card" aria-labelledby="member-changes">
         <div className="bm-card__header">
           <h2 id="member-changes" className="bm-card__title">

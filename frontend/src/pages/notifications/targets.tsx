@@ -61,9 +61,6 @@ export function FloorTargets({ value, onChange, error }: { value: number[]; onCh
   return (
     <fieldset className="bm-stack" style={{ border: 0, padding: 0, margin: 0, gap: 10 }}>
       <legend className="bm-label">{t('notifications.floors')}</legend>
-      <p className="bm-hint" style={{ margin: 0 }}>
-        {t('notifications.floorsPickHint')}
-      </p>
       <div className="bm-row" style={{ gap: 8, alignItems: 'flex-end' }}>
         <label className="bm-stack" style={{ gap: 4 }}>
           <span className="bm-hint">{t('notifications.floorFrom')}</span>
@@ -234,9 +231,6 @@ export function HouseholdTargets({ value, onChange, error }: { value: number[]; 
           {busy ? t('common.loading') : t('common.search')}
         </button>
       </div>
-      <p className="bm-hint" style={{ margin: 0 }}>
-        {t('notifications.householdSearchHint')}
-      </p>
       {households.error ? <Alert tone="danger">{errorMessage(households.error)}</Alert> : null}
       {searchError && <Alert tone="danger">{searchError}</Alert>}
       {hits !== null &&
@@ -337,9 +331,6 @@ export function AccountTargets({ value, onChange, error }: { value: number[]; on
           }}
         />
       </label>
-      <p className="bm-hint" style={{ margin: 0 }}>
-        {t('notifications.accountSearchHint', { count: accounts.data.length })}
-      </p>
       {needle &&
         (hits.length === 0 ? (
           <p className="bm-muted" style={{ margin: 0 }}>

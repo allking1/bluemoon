@@ -2,12 +2,10 @@ import type { ReactNode } from 'react'
 
 export function PageHeader({
   title,
-  description,
   breadcrumb,
   actions,
 }: {
   title: ReactNode
-  description?: ReactNode
   breadcrumb?: ReactNode
   actions?: ReactNode
 }) {
@@ -17,7 +15,6 @@ export function PageHeader({
       <div className="bm-page-header">
         <div className="bm-page-header__text">
           <h1 className="bm-page-title">{title}</h1>
-          {description && <p className="bm-muted">{description}</p>}
         </div>
         {actions && <div className="bm-row">{actions}</div>}
       </div>

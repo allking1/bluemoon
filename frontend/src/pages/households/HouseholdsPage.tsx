@@ -113,7 +113,6 @@ export function HouseholdsPage() {
     <div>
       <PageHeader
         title={t('nav.households')}
-        description={t('households.description')}
         actions={
           canWrite && (
             <button type="button" className="bm-btn bm-btn--primary" onClick={() => setCreating(true)}>

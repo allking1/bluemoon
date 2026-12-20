@@ -32,7 +32,8 @@ export function ResidentOverview({ linked }: { linked: boolean }) {
       total: Number(sumWholeVnd(owing.map((invoice) => String(invoice.remainingAmount)))),
       count: owing.length,
       overdue: owing.filter((invoice) => invoice.dueDate < today).length,
-      nextDue: dueDates.find((date) => date >= today) ?? null,
+      // Hạn sắp tới gần nhất; nếu chỉ còn hóa đơn đã quá hạn thì hiện hạn quá lâu nhất.
+      nextDue: dueDates.find((date) => date >= today) ?? dueDates[0] ?? null,
       complete: all.complete,
     }
   }, [linked])
@@ -76,7 +77,6 @@ export function ResidentOverview({ linked }: { linked: boolean }) {
                 </Link>
               </div>
               {!debt.data.complete && <p className="bm-hint">{t('home.resident.partial')}</p>}
-              <p className="bm-hint">{t('myInvoices.payHint')}</p>
             </div>
           )}
         </section>

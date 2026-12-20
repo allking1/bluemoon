@@ -123,7 +123,6 @@ export function FeeTypesPage() {
     <div>
       <PageHeader
         title={t('nav.feeTypes')}
-        description={t('fees.description')}
         actions={
           canWrite && (
             <button type="button" className="bm-btn bm-btn--primary" onClick={() => setCreating(true)}>

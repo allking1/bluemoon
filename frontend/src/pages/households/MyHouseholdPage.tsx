@@ -36,7 +36,7 @@ export function MyHouseholdPage() {
 
   return (
     <div className="bm-stack" style={{ gap: 20 }}>
-      <PageHeader title={t('nav.myHousehold')} description={t('myHousehold.description')} />
+      <PageHeader title={t('nav.myHousehold')} />
       <QueryContent query={query}>
         {(data) => {
           const household = data.household ?? null
@@ -174,9 +174,6 @@ export function MyHouseholdPage() {
                       })}
                     </tbody>
                   </table>
-                </div>
-                <div className="bm-card__body">
-                  <p className="bm-hint">{t('myHousehold.editByManager')}</p>
                 </div>
               </section>
             </div>

@@ -62,7 +62,6 @@ export function InboxPage() {
     <div>
       <PageHeader
         title={t('nav.notifications')}
-        description={t('inbox.description')}
         actions={
           <button type="button" className="bm-btn bm-btn--secondary" disabled={busy} onClick={() => void run(markAllNotificationsRead)}>
             {t('inbox.markAllRead')}
