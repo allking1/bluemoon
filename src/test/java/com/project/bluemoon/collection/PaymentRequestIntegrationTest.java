@@ -476,7 +476,8 @@ class PaymentRequestIntegrationTest {
         var approved = mvc.perform(post("/api/v1/payment-requests/{id}/approve", timely)
                         .header("Authorization", "Bearer " + accountant)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(mapper.writeValueAsString(Map.of("receivedAt", closedAt.toString()))))
+                        .content(mapper.writeValueAsString(Map.of("receivedAt", closedAt.toString(),
+                                "bankReference", "FT-CLOSED-ON-TIME-" + suffix))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED")).andReturn();
         long paymentId = mapper.readTree(approved.getResponse().getContentAsString()).path("approvedPaymentId").asLong();
@@ -490,7 +491,8 @@ class PaymentRequestIntegrationTest {
         mvc.perform(post("/api/v1/payment-requests/{id}/approve", late)
                         .header("Authorization", "Bearer " + accountant)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(mapper.writeValueAsString(Map.of("receivedAt", closedAt.plusNanos(1_000).toString()))))
+                        .content(mapper.writeValueAsString(Map.of("receivedAt", closedAt.plusNanos(1_000).toString(),
+                                "bankReference", "FT-CLOSED-LATE-" + suffix))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.errorCode").value("CAMPAIGN_CLOSED_BEFORE_RECEIPT"));
         mvc.perform(get("/api/v1/payment-requests/{id}", late).header("Authorization", "Bearer " + accountant))
@@ -543,6 +545,7 @@ class PaymentRequestIntegrationTest {
                         .header("Authorization", "Bearer " + accountant)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of(
+                                "bankReference", "FT-QR-MINUTE-" + suffix,
                                 "receivedAt", campCreatedAt.minus(6, ChronoUnit.HOURS).toString()))))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.errorCode").value("INVALID_RECEIVED_AT"));
@@ -552,6 +555,7 @@ class PaymentRequestIntegrationTest {
                         .header("Authorization", "Bearer " + accountant)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of(
+                                "bankReference", "FT-QR-MINUTE-" + suffix,
                                 "receivedAt", campCreatedAt.truncatedTo(ChronoUnit.MINUTES).toString()))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("APPROVED"))
@@ -600,6 +604,7 @@ class PaymentRequestIntegrationTest {
                         .header("Authorization", "Bearer " + accountant)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of(
+                                "bankReference", "FT-INVOICE-EARLY-" + suffix,
                                 "receivedAt", invCreatedAt.minus(2, ChronoUnit.HOURS).toString()))))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.errorCode").value("INVALID_RECEIVED_AT"));
@@ -775,8 +780,97 @@ class PaymentRequestIntegrationTest {
                 .andExpect(jsonPath("$.residentNote").value("Reconciled statement note"));
         mvc.perform(post("/api/v1/payment-requests/{id}/approve", submitted).header("Authorization", "Bearer " + accountant)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(mapper.writeValueAsString(Map.of("receivedAt", received.toString()))))
+                        .content(mapper.writeValueAsString(Map.of("receivedAt", received.toString(),
+                                "bankReference", "FT-SUBMITTED-" + suffix))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPROVED"));
+    }
+
+    @Test
+    @Transactional
+    void approvalNeedsAStatementReferenceAndCanReuseTheResidentsReference() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
+        String accountant = createAccountAndLogin("ACCOUNTANT", null, suffix + "A");
+        long person = createPerson(manager, "QR statement " + suffix);
+        String resident = createAccountAndLogin("USER", person, suffix + "R");
+        LocalDate today = LocalDate.now(TimeConstants.BUSINESS_ZONE);
+        createHousehold(manager, "QR-REF-" + suffix, person, today.minusDays(3).toString());
+        long campaign = createOpenCampaign(manager, "QR-REF-" + suffix, today.minusDays(2), today.plusDays(2));
+        long requestId = createContributionQr(resident, campaign);
+        String approve = "/api/v1/payment-requests/{id}/approve";
+
+        mvc.perform(post(approve, requestId).header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"bankReference\":\"   \"}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_BANK_REFERENCE"));
+        mvc.perform(get("/api/v1/payment-requests/{id}", requestId).header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.approvedPaymentId").isEmpty());
+
+        String reference = "FT-STATEMENT-" + suffix;
+        mvc.perform(post("/api/v1/payment-requests/{id}/submit", requestId)
+                        .header("Authorization", "Bearer " + resident).contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("bankReference", reference))))
+                .andExpect(status().isOk());
+        var approved = mvc.perform(post(approve, requestId).header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPROVED")).andReturn();
+        long paymentId = mapper.readTree(approved.getResponse().getContentAsString()).path("approvedPaymentId").asLong();
+        mvc.perform(get("/api/v1/payments/{id}", paymentId).header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.bankReference").value(reference));
+    }
+
+    @Test
+    @Transactional
+    void expiredRequestsNeedAnExplicitReceiptTimeAtOrBeforeTheDeadline() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
+        String accountant = createAccountAndLogin("ACCOUNTANT", null, suffix + "A");
+        long person = createPerson(manager, "QR late reconciliation " + suffix);
+        String resident = createAccountAndLogin("USER", person, suffix + "R");
+        LocalDate today = LocalDate.now(TimeConstants.BUSINESS_ZONE);
+        createHousehold(manager, "QR-LATE-" + suffix, person, today.minusDays(3).toString());
+        long campaign = createOpenCampaign(manager, "QR-LATE-" + suffix, today.minusDays(2), today.plusDays(2));
+        long pending = createContributionQr(resident, campaign);
+        long stored = createContributionQr(resident, campaign);
+        jdbc.update("""
+                UPDATE payment_request
+                SET created_at = UTC_TIMESTAMP(6) - INTERVAL 2 HOUR,
+                    expires_at = UTC_TIMESTAMP(6) - INTERVAL 1 HOUR,
+                    status = CASE WHEN request_id = ? THEN 'EXPIRED' ELSE status END
+                WHERE request_id IN (?, ?)
+                """, stored, pending, stored);
+        entityManager.clear();
+        String approve = "/api/v1/payment-requests/{id}/approve";
+        String reference = "FT-EXPIRING-" + suffix;
+        var detail = mvc.perform(get("/api/v1/payment-requests/{id}", pending)
+                        .header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("EXPIRED")).andReturn();
+        Instant expiresAt = Instant.parse(mapper.readTree(detail.getResponse().getContentAsString())
+                .path("expiresAt").asText());
+        for (var data : List.of(
+                Map.of("bankReference", reference),
+                Map.of("bankReference", reference, "receivedAt", expiresAt.plusSeconds(1).toString()))) {
+            mvc.perform(post(approve, pending).header("Authorization", "Bearer " + accountant)
+                            .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(data)))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.errorCode").value("PAYMENT_REQUEST_EXPIRED"));
+        }
+        mvc.perform(get("/api/v1/payment-requests/{id}", pending).header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.approvedPaymentId").isEmpty());
+        var approved = mvc.perform(post(approve, pending).header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("bankReference", reference,
+                                "receivedAt", expiresAt.toString()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPROVED")).andReturn();
+        long paymentId = mapper.readTree(approved.getResponse().getContentAsString()).path("approvedPaymentId").asLong();
+        mvc.perform(get("/api/v1/payments/{id}", paymentId).header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.bankReference").value(reference))
+                .andExpect(jsonPath("$.receipts[0].campaignId").value(campaign));
+        mvc.perform(post(approve, stored).header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("bankReference", reference + "-STORED",
+                                "receivedAt", expiresAt.minusSeconds(60).toString()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.approvedPaymentId").isNumber());
     }
 
     @Test

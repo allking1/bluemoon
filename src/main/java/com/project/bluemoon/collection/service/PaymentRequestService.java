@@ -467,19 +467,30 @@ public class PaymentRequestService {
         if (locked.getStatus() == PaymentRequestStatus.APPROVED) {
             return toResponse(locked, now);
         }
-        if (!OPEN_STATUSES.contains(locked.getStatus())) {
+        boolean storedExpired = locked.getStatus() == PaymentRequestStatus.EXPIRED;
+        if (!OPEN_STATUSES.contains(locked.getStatus()) && !storedExpired) {
             throw new ConflictException(CollectionErrors.PAYMENT_REQUEST_STATUS_INVALID,
-                    "Only PENDING or SUBMITTED payment requests can be approved");
+                    "Only PENDING, SUBMITTED or EXPIRED payment requests can be approved");
         }
 
-        Instant receivedAt = request != null && request.receivedAt() != null ? request.receivedAt() : now;
+        Instant reportedReceivedAt = request == null ? null : request.receivedAt();
+        if ((storedExpired || locked.isExpiredAt(now))
+                && (reportedReceivedAt == null || reportedReceivedAt.isAfter(locked.getExpiresAt()))) {
+            throw new ConflictException(CollectionErrors.PAYMENT_REQUEST_EXPIRED,
+                    "Payment request expired before the transfer was received");
+        }
+        Instant receivedAt = reportedReceivedAt == null ? now : reportedReceivedAt;
         // The accountant's input records whole minutes, so the creation minute is valid.
         if (receivedAt.isBefore(locked.getCreatedAt().truncatedTo(ChronoUnit.MINUTES))) {
             throw new BusinessException(CollectionErrors.INVALID_RECEIVED_AT,
                     "Received time cannot precede the payment request creation time");
         }
         String bankRef = firstNonBlank(request != null ? request.bankReference() : null,
-                locked.getResidentBankRef(), locked.getReferenceCode());
+                locked.getResidentBankRef());
+        if (bankRef.isBlank()) {
+            throw new BusinessException(CollectionErrors.INVALID_BANK_REFERENCE,
+                    "Bank transaction reference from statement is required");
+        }
         List<ReceiptAllocationRequest> receipts = locked.getItems().stream()
                 .map(item -> new ReceiptAllocationRequest(
                         item.getPurposeType(), item.getInvoiceLineId(), item.getCampaignId(),
