@@ -25,7 +25,7 @@ Sau khi hoàn thành Sprint 1–4 cùng `BM-024` (thẻ gửi xe) và luồng Vi
 | 4 | Phân quyền `SYSTEM` notification | **Lọc theo ma trận `role ↔ category / referenceType`**: `ADMIN` chỉ xem `VERIFICATION`; `ACCOUNTANT` xem `BILLING`/`PAYMENT`/`CONTRIBUTION`; `MANAGER` xem `GENERAL`/`MAINTENANCE`/`BILLING`/`PAYMENT`/`CONTRIBUTION` (chỉ `MANAGER` xem `PARKING_CARD`). `MANUAL` giữ quyền chung | Khớp sát `docs/domain.md` mục 5 mà không phải thêm endpoint mới trong V1 |
 | 5 | `database/schema_draft.sql` | **Xóa hẳn** và cập nhật `AGENTS.md:89` trỏ thẳng tới `src/main/resources/db/migration/` | Schema cũ 20 bảng vs 29 bảng thật (thiếu 10 bảng, còn `residency_event` đã bỏ), dễ gây hiểu nhầm |
 | 6 | Phá vòng `property` ↔ `residency` | **Chuyển `MyUnitController`, `MyUnitService`, `MyUnitResponse`, `MyUnitOwnerView` từ `property` sang `residency`**; mở rộng `property.api.UnitLookup` (`UnitDetailSnapshot`, `UnitOwnershipSnapshot`, batch ownership query hết N+1). **Giữ nguyên URL `/api/v1/units/my` và `/api/v1/units/my/{unitId}`** | Đúng thứ tự tầng `residency -> property.api`, không đổi REST contract |
-| 7 | `generateMonthlyBatch` & `onInvoiceIssued` | **Mỗi căn chạy trong transaction `REQUIRES_NEW` riêng** (1 căn xung đột/lỗi chỉ skip, không rollback cả lô); `InvoicePaymentRequestEventListener.onInvoiceIssued` chuyển sang `AFTER_COMMIT` + `REQUIRES_NEW` | Cô lập lỗi giữa phát hành hóa đơn và tạo mã VietQR, idempotent hơn khi retry đồng thời |
+| 7 | `generateMonthlyBatch` & `onInvoiceIssued` | **Mỗi căn chạy trong transaction `REQUIRES_NEW` riêng khi không nằm trong outer TX** (1 căn xung đột/lỗi chỉ skip, không rollback cả lô; nếu caller đã mở TX như test `@Transactional` thì chạy trong TX hiện có để tránh tự block khóa MySQL). `InvoicePaymentRequestEventListener.onInvoiceIssued` giữ đồng bộ cùng TX phát hành (nhờ mỗi căn đã tách TX riêng) để QR luôn nguyên tử với việc phát hành hóa đơn; `onInvoiceCancelled` giữ `AFTER_COMMIT` + `REQUIRES_NEW` | Cô lập lỗi theo từng căn khi chạy lô, không làm mất QR khi phát hành và giữ nguyên tính nguyên tử cho caller |
 | 8 | Đồng bộ đa tab & cache Frontend | Thêm `BroadcastChannel('bluemoon-auth')` (+ fallback `storage`), `authEpoch` + `setRefreshHandler` trong `client.ts`, `clearAllLookups()`, `key={user.username}` trên `RequireAuth`, validate `from` cùng user cũ, cảnh báo `logoutFailed`/`accountSwitched` | Xử lý triệt để rò rỉ/nhầm lẫn trạng thái và thông báo khi đổi tài khoản trên cùng máy tính |
 | 9 | Làm sạch `AuthService` & rate limit | Gỡ `@Deprecated AuthService.login(LoginRequest, HttpServletResponse)`; thêm dummy BCrypt check; thêm `AuthRateLimiter` cấu hình qua env (mặc định 30/min per user, 60/min per IP cho login; 15/min per IP cho register) | Gỡ phụ thuộc HTTP khỏi Service, giảm timing side-channel và chống brute-force / spam đăng ký |
 | 10 | Bảo vệ `ADMIN` cuối cùng | Khóa bi quan danh sách `ADMIN ACTIVE` theo thứ tự `id ASC` trong `AccountAdminService.removeRole` và `disableAccount` | Ngăn 2 `ADMIN` đồng thời tước quyền / vô hiệu hóa nhau làm mất sạch quyền quản trị |
@@ -40,39 +40,30 @@ Sau khi hoàn thành Sprint 1–4 cùng `BM-024` (thẻ gửi xe) và luồng Vi
 4. **Chuẩn hóa `READ_COMMITTED` + retry deadlock** cho `HouseholdService.transferHead` / `cancelHeadTransfer`, và migration mới (`V18+`) dọn `active_license_plate` dư thừa + bổ sung CHECK lifecycle (`V6`/`V7`/`V16`).
 5. **Chống tạo trùng QR khi chưa có bản ghi mở nào:** `lockOpenByInvoiceId` đã khóa các bản ghi đang mở; muốn chặn cả trường hợp 0 bản ghi mở cần denormalize `invoice_id` hoặc bảng khóa phụ trong migration mới.
 6. **Chặn giả mạo `ASSISTANT` history trong `chatbot` ở mức mật mã:** hiện đã kiểm tra bắt đầu bằng `USER` và luân phiên; nếu cần bảo đảm tuyệt đối cần ký HMAC hoặc lưu history server-side.
-7. **Đồng bộ thêm các tài liệu phụ** (`docs/development.md`, `docs/architecture.md`, `frontend/README.md`, `frontend/DESIGN.md`, banner lưu trữ `docs/reviews/BM-*.md`).
+7. **Chạy E2E Playwright (`npm run test:e2e`) và kiểm tra thủ công 2 tab đổi tài khoản** (cần stack dev đang chạy).
 
 ## Hệ quả và cách kiểm chứng
 
-### Đã kiểm chứng thật trong sandbox (2026-12-20)
-* `npm.cmd run lint` (`oxlint`, 124 files): **0 warnings, 0 errors**.
-* `.\mvnw.cmd -q test-compile`: **exit 0** (compile toàn bộ main + test Java).
-* Unit tests không cần Mockito dynamic attach / MySQL:
-  * `GlobalExceptionHandlerTest`: **7/7 PASS**
-  * `InvoiceExcelExporterTest`: **5/5 PASS**
-  * `ChatInputSanitizerTest`: **2/2 PASS**
-  * `NotificationTargetValidatorTest`: **2/2 PASS**
-  * `JwtTokenProviderTest`: **4/4 PASS**
+### Đã kiểm chứng thật (2026-12-20)
+* **Backend (`.\mvnw.cmd verify` trên container `mysql:8.4` trống `bluemoon_test`, Flyway `V1`, `V3`–`V17`, Hibernate `ddl-auto: validate`):** **`499/499` tests PASS** (`0 Failures, 0 Errors, 0 Skipped`, `BUILD SUCCESS`, repackage jar thành công).
+* **Frontend:** `npm install` sạch (`0 vulnerabilities`), `npm.cmd run lint` (`oxlint`, 124 files): **0 warnings, 0 errors**, `npm.cmd run build` (`tsc -b && vite build`): **PASS** (`289ms`).
+* **Lưu ý `PaymentRequestIntegrationTest`:** đã cập nhật test `approvalNeedsAStatementReferenceAndCanReuseTheResidentsReference` để xác nhận bỏ trống `bankReference` khi `residentBankRef` tồn tại trả `422 INVALID_BANK_REFERENCE` và gửi `bankReference` rõ ràng trả `200 APPROVED`.
+* **Lưu ý `src/test/resources/application.yaml`:** đã đặt `bluemoon.auth.rate-limit.enabled: false` cho môi trường test (production mặc định `true`).
 
-### Cần thành viên nhóm chạy ở máy local / CI để chốt PR
-1. Frontend: `cd frontend && npm install && npm run build && npm run test:e2e` (sandbox thiếu `node_modules/qrcode` nên `tsc -b` chỉ báo 2 lỗi sẵn có ở `QrCodeImage.tsx:2,15`).
-2. Backend: chạy `.\mvnw.cmd verify` với `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD` trỏ tới MySQL test trống (sandbox không có MySQL test và bị treo khi Mockito self-attach trên JDK 25).
-3. **Lưu ý khi test `PaymentRequestIntegrationTest`:** kiểm tra lại các case gọi `POST /api/v1/payment-requests/{id}/approve` không truyền `bankReference` — theo quyết định #3 nay sẽ trả `422 INVALID_BANK_REFERENCE`.
-4. Kiểm thử thủ công kịch bản **2 tab đổi tài khoản** (Tab 1 `PENDING`/`ADMIN`, Tab 2 đăng nhập `USER`/`ACCOUNTANT`) và kiểm tra filter/sort trên `/my-invoices`.
+### Cần chạy bổ sung khi dựng dev stack / trước khi merge PR
+* `npm run test:e2e` (cần stack dev `localhost:5173` + backend chạy) và test thủ công kịch bản **2 tab đổi tài khoản** + filter/sort trên `/my-invoices`.
 
 ## Tài liệu đã cập nhật
 
 * [AGENTS.md](../../AGENTS.md)
 * [CONTRIBUTING.md](../../CONTRIBUTING.md)
 * [README.md](../../README.md)
-* [docs/conventions.md](../conventions.md)
-* [docs/roadmap.md](../roadmap.md)
-* [docs/backlog.md](../backlog.md)
-* [docs/api/billing.md](../api/billing.md)
-* [docs/api/collection.md](../api/collection.md)
-* [docs/api/property.md](../api/property.md)
-* [docs/api/residency.md](../api/residency.md)
+* [docs/architecture.md](../architecture.md), [docs/development.md](../development.md), [src/main/java/com/project/bluemoon/README.md](../../src/main/java/com/project/bluemoon/README.md)
+* [docs/conventions.md](../conventions.md), [docs/roadmap.md](../roadmap.md), [docs/backlog.md](../backlog.md)
+* [docs/api/billing.md](../api/billing.md), [collection.md](../api/collection.md), [property.md](../api/property.md), [residency.md](../api/residency.md)
 * [docs/sprints/sprint-01.md](../sprints/sprint-01.md), [sprint-05.md](../sprints/sprint-05.md)
+* [docs/reviews/BM-*.md](../reviews/) *(thêm banner lưu trữ)*
+* [frontend/README.md](../../frontend/README.md), [frontend/DESIGN.md](../../frontend/DESIGN.md)
 * [deploy/README.md](../../deploy/README.md), [demo/README.md](../../demo/README.md)
 
 ## Thay thế

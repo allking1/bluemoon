@@ -1,6 +1,6 @@
 # Kiến trúc backend
 
-**Trạng thái:** BASELINE kỹ thuật v0.2; chi tiết schema/contract còn refine theo [domain.md](domain.md). Đã có code cho `identity`, `property`, `residency` trên nhánh tích hợp `residency` (chưa merge vào `main`). Xem [sơ đồ package](../src/main/java/com/project/bluemoon/README.md).
+**Trạng thái:** BASELINE kỹ thuật v0.3 (cập nhật theo [ADR-001](decisions/ADR-001-full-audit-and-refactor.md)); chi tiết schema/contract theo [domain.md](domain.md). Đã triển khai `identity`, `property`, `residency`, `billing`, `contribution`, `collection`, `notification`, `chatbot` trên `main` (`reporting/` đang là khung chờ Sprint 5). Xem [sơ đồ package](../src/main/java/com/project/bluemoon/README.md).
 
 ## 1. Các quyết định nền
 
@@ -56,7 +56,7 @@ src/test/java/com/project/bluemoon/
 src/test/resources/           # fixture/config cho môi trường test
 ```
 
-Theo yêu cầu chuẩn bị khung cho nhóm, bảy module đã có `controller`, `service`, `repository`, `entity`, `dto/request`, `dto/response`; thư mục rỗng được giữ bằng `.gitkeep`. Thư mục `api/` của mỗi module và `shared/api/` là cấu trúc đích theo mục 3.1, chưa có trong code. Schema/ERD được viết cùng thiết kế chức năng trong `docs/`; SQL thực thi chỉ có một nguồn tại `src/main/resources/db/migration/`, không tạo thư mục SQL song song ở root.
+Đã triển khai 8 module nghiệp vụ (`identity`, `property`, `residency`, `billing`, `contribution`, `collection`, `notification`, `chatbot`) cùng `shared/api/PageResponse` và các package `api/` cho giao tiếp liên module. Riêng `reporting/` giữ 6 file `.gitkeep` cho khung thư mục Sprint 5. Schema/migration thực thi chỉ có một nguồn duy nhất tại `src/main/resources/db/migration/` (Flyway `V1`, `V3`–`V17`).
 
 ## 3. Trách nhiệm và hướng phụ thuộc
 
@@ -94,11 +94,13 @@ Mục này biến "dependency liên module" ở trên thành luật kiểm tra �
 | 0 | `shared` | Không import module nghiệp vụ nào |
 | 1 | `identity` + `security` (cùng người sở hữu, coi như một khối) | `shared` |
 | 2 | `property` | `shared`, `security.CurrentAccount`, `identity.api` |
-| 3 | `residency` | như tầng 2, thêm `property.api` |
-| 4 | `billing` | như tầng 2, thêm `property.api`, `residency.api` |
-| 5 | `contribution` | như tầng 2, thêm `residency.api`; không gọi `collection` |
-| 6 | `collection` | như tầng 2, thêm `billing.api`, `contribution.api` |
+| 3 | `residency` | như tầng 2, thêm `property.api` (gồm `MyUnitController`/`MyUnitService` phục vụ `/api/v1/units/my` theo [ADR-001](decisions/ADR-001-full-audit-and-refactor.md)) |
+| 3.5 | `notification` | như tầng 3 (`identity.api`, `property.api`, `residency.api`); cung cấp `notification.api` cho `billing`, `contribution`, `collection` |
+| 4 | `billing` | như tầng 2, thêm `property.api`, `residency.api`, `notification.api` |
+| 5 | `contribution` | như tầng 2, thêm `residency.api`, `notification.api`; không gọi `collection` |
+| 6 | `collection` | như tầng 2, thêm `billing.api`, `contribution.api`, `residency.api`, `notification.api` |
 | 7 | `reporting` | các tầng dưới qua `api` hoặc read-model repository riêng; không module nào import `reporting` |
+| — | `chatbot` | độc lập, chỉ dùng `shared` và `security.CurrentAccount` |
 
 `config` chỉ chứa cấu hình kỹ thuật; module nghiệp vụ không import `config`.
 
@@ -130,23 +132,13 @@ property/
 | Phân trang | `shared/api/PageResponse<T>` | Service trả `PageResponse`, không trả `Page` của Spring, không tạo record phân trang riêng |
 | Thời gian | `shared/time`: bean `Clock` (đã có, `TimeConfiguration`) và hằng múi giờ `Asia/Ho_Chi_Minh` (chưa có) | Inject `Clock`; không gọi `Instant.now()`/`LocalDate.now()` mà không truyền `Clock`; không tự khai báo `ZoneId` riêng |
 | Quyền | `security/CurrentAccount`: kiểm tra account ACTIVE + role, trả account id | Gọi trong service ở mọi API nghiệp vụ; không tự đọc `SecurityContextHolder`/`UserPrincipal` |
-| Hạ tầng test | `src/test/resources/application.yaml` (đã có, còn dùng H2) và base test chung trong `src/test/java/.../shared` (chưa có, ví dụ `IntegrationTestBase`) | Kế thừa base khi đã có; fixture đặt ở `src/test/resources/<module>/` |
+| Hạ tầng test | `src/test/resources/application.yaml` (MySQL + Flyway `ddl-auto: validate`) | Chạy với `TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD`; fixture đặt ở `src/test/resources/<module>/` |
 
 - `shared` không chứa entity, DTO hoặc rule nghiệp vụ.
 - Sửa `shared`/`security` chỉ theo kiểu **thêm**: không đổi hoặc xóa chữ ký đang dùng. Muốn bỏ thì đánh dấu `@Deprecated`, đợi mọi module chuyển xong mới xóa.
 - Mỗi thay đổi `shared`/`security` là một commit riêng (`refactor(shared): ...`), báo nhóm trước khi push.
 
-**Phần code hiện tại chưa theo mục này** (kiểm tra trên `residency` tại commit `ce5c0f8`, 14/11/2026). Code mới phải theo luật ngay; phần cũ do người sở hữu chuyển dần, theo thứ tự: bên cung cấp thêm bản mới trước, bên dùng đổi sau, cuối cùng mới xóa bản cũ.
-
-| Chỗ vi phạm | Chuyển thành | Người làm |
-|---|---|---|
-| `PageResponse` nằm ở `property/dto/response`; `HouseholdService`, `HouseholdOccupancyService` và 3 controller residency import nó | `shared/api/PageResponse` | Phuc tạo; property và residency đổi import; thanhnguyen4079 xóa bản cũ |
-| identity trả `Page<...>` ở `PersonController`, `VerificationController` | `PageResponse` | Phuc |
-| Kiểm tra ACTIVE + role có 3 bản: `property/service/SecurityPropertyActor` (kèm interface `PropertyActor`), `requireManagerAccountId` trong `HouseholdService` và trong `HouseholdOccupancyService` | `security/CurrentAccount` | Phuc tạo; property và residency thay bản riêng |
-| property, residency import `security.UserPrincipal`; residency import `security.SecurityUtils` | `security/CurrentAccount` | Như dòng trên |
-| property, residency import `identity.entity.AccountStatus` và `identity.service.PersonService` | `identity.api` (ví dụ kiểm tra Person tồn tại) | Phuc tạo; property và residency đổi |
-| residency import `property.entity.UnitStatus`, `property.entity.UnitType`, `property.service.UnitService`, `property.dto.response.UnitSummaryResponse` | `property.api` | thanhnguyen4079 tạo; residency đổi |
-| `UnitOwnershipService`, `HouseholdService`, `HouseholdOccupancyService` mỗi lớp tự khai báo `ZoneId BUSINESS_ZONE` | Hằng trong `shared/time` | Phuc tạo; property và residency đổi |
+**Nợ kiến trúc còn theo dõi sau [ADR-001](decisions/ADR-001-full-audit-and-refactor.md):** các mục vi phạm năm `2026-11-14` (`PageResponse`, `CurrentAccount`, `property.api`, `identity.api`, `TimeConstants`, `property -> residency`) đều đã xử lý xong. Riêng vòng phụ thuộc ngang `security ↔ identity` (do `CurrentAccount.hasRole(RoleCode)` được dùng rộng rãi) được ghi nhận trong ADR-001 để refactor ở đợt sau.
 
 ## 4. Persistence và database migration
 
@@ -176,7 +168,7 @@ property/
 - Không giả định toàn bộ SQL file được rollback khi lỗi: MySQL có DDL gây implicit commit. Nếu migration thất bại, kiểm tra trạng thái thực tế và lập cách sửa tiến/khôi phục; không mặc định chạy lại, `clean`, `repair` hoặc xóa schema history.
 - Chạy chuỗi migration trên MySQL từ DB trống; nếu có version trước, kiểm tra thêm đường nâng cấp với dữ liệu giả đại diện. Xác nhận dữ liệu, constraint/index cần thiết và JPA mapping sau nâng cấp. Chạy migrate lần nữa không được làm phát sinh thay đổi/trùng dữ liệu; không cần thêm `IF NOT EXISTS` để che schema sai.
 - PR ghi version/file migration, tác động dữ liệu, điều kiện triển khai và bằng chứng test; không cần migration thì ghi lý do. Đây là điều kiện Done, không phải việc để sau khi merge.
-- Flyway phải được thiết lập trong BM-001 trước chức năng có DB. Dùng `ddl-auto=validate`, `open-in-view=false` (đã cấu hình trong `src/main/resources/application.yaml` trên nhánh `residency`); không để Hibernate tự tạo/cập nhật schema hoặc dùng `schema.sql`/`data.sql` làm nguồn khởi tạo song song. Test hiện còn chạy H2 `create-drop`, phải chuyển sang MySQL + Flyway theo `docs/conventions.md` mục 1.
+- Flyway đã được thiết lập từ BM-001 (hiện có 16 migration `V1`, `V3`–`V17`). Dùng `ddl-auto: validate`, `open-in-view: false` trong `src/main/resources/application.yaml` và MySQL + Flyway cho bộ test theo `docs/conventions.md` mục 1; không dùng `schema.sql`/`data.sql` làm nguồn khởi tạo song song.
 
 ### Tính nhất quán nghiệp vụ
 

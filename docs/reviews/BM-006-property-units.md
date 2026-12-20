@@ -1,3 +1,6 @@
+> [!NOTE]
+> **LƯU TRỮ (ARCHIVED):** Tài liệu review/bàn giao lịch sử trước khi merge vào `main`. Trạng thái chính thức hiện tại xem tại [docs/backlog.md](../backlog.md) và [ADR-001](../decisions/ADR-001-full-audit-and-refactor.md).
+
 # BM-006 - Nền dữ liệu và API unit
 
 **Nhánh tích hợp:** `residency` *(nhánh tổng hợp Đợt 1 `fix/property`)*

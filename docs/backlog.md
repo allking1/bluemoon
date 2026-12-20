@@ -102,7 +102,7 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
 
 ## 6. Kiểm chứng tích hợp mới nhất trên `main`
 
-- `TEST_DB_USERNAME=root TEST_DB_PASSWORD=toor sh ./mvnw verify` trên DB MySQL 8.4 trống `bluemoon_test` (Flyway 12 migrations `V1`, `V3`–`V13` + Hibernate `ddl-auto: validate`): **458/458 tests PASS** (`BUILD SUCCESS`, PR #25). *Lưu ý: repo hiện có 16 migrations (`V1`, `V3`–`V17`); cần chạy lại `mvnw verify` trên MySQL test trống sau đợt refactor [ADR-001](decisions/ADR-001-full-audit-and-refactor.md).*
+- `.\mvnw.cmd verify` trên DB MySQL 8.4 trống `bluemoon_test` (Flyway 16 migrations `V1`, `V3`–`V17` + Hibernate `ddl-auto: validate`): **499/499 tests PASS** (`BUILD SUCCESS`, nhánh `refactor/full-audit-hardening`, [ADR-001](decisions/ADR-001-full-audit-and-refactor.md)).
 - Frontend: `npm run lint` (`oxlint`: 0 cảnh báo, 0 lỗi), `npm run build` (`tsc -b && vite build`) PASS; thêm Playwright E2E (PR #27).
 
 ## 7. Refine và cập nhật

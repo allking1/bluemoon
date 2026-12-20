@@ -280,6 +280,9 @@ Rút ra từ luật trong docs/domain.md. Chưa chốt, chưa có mockup:
 - Hiển thị mã enum, `detail` tiếng Anh, stack trace hay tên bảng/cột cho người dùng.
 - Dark mode trong V1 (chưa có nhu cầu).
 
+> [!NOTE]
+> **Ngoại lệ giao diện theo mùa (`data-theme="noel"`):** Hệ thống cung cấp theme Noel tùy chọn qua `ThemeToggle` (có hiệu ứng tuyết rơi, viền lễ hội `--bm-noel-*`), **không bật mặc định**. Theo [ADR-001](../docs/decisions/ADR-001-full-audit-and-refactor.md), theme mặc định luôn là **`default` (C3 · Ban ngày)** để đảm bảo đúng quy tắc màu ở mục 3.2.
+
 ## 12. Đa ngôn ngữ (i18n)
 
 Yêu cầu có i18n từ đầu: **CONFIRMED** 2026-11-26. Chi tiết kỹ thuật dưới đây đã áp dụng trong khung frontend; vẫn **PROPOSED** cho tới khi nhóm review.
