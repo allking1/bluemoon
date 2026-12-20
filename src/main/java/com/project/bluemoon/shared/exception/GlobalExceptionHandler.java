@@ -1,5 +1,6 @@
 package com.project.bluemoon.shared.exception;
 
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,12 +21,13 @@ import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestControllerAdvice
@@ -57,9 +59,9 @@ public class GlobalExceptionHandler {
         problem.setProperty("errorCode", "VALIDATION_FAILED");
         problem.setProperty("timestamp", now());
 
-        Map<String, String> errors = new HashMap<>();
+        Map<String, String> errors = new LinkedHashMap<>();
         for (FieldError fe : ex.getBindingResult().getFieldErrors()) {
-            errors.put(fe.getField(), fe.getDefaultMessage());
+            errors.putIfAbsent(fe.getField(), fe.getDefaultMessage());
         }
         problem.setProperty("errors", errors);
         return problem;
@@ -155,6 +157,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
     public ProblemDetail handleOptimisticLockingFailure(ObjectOptimisticLockingFailureException ex) {
+        log.warn("Optimistic locking conflict: {}", ex.getMessage(), ex);
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.CONFLICT, "Dữ liệu đã bị thay đổi bởi thao tác khác. Vui lòng tải lại và thử lại");
         problem.setTitle("Conflict");
@@ -166,11 +169,38 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleDataIntegrityViolation(DataIntegrityViolationException ex) {
+        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage(), ex);
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.CONFLICT, "Dữ liệu bị trùng lặp hoặc vi phạm ràng buộc toàn vẹn dữ liệu");
         problem.setTitle("Conflict");
         problem.setProperty("code", ConflictCodes.DUPLICATE_RESOURCE);
         problem.setProperty("errorCode", ConflictCodes.DUPLICATE_RESOURCE);
+        problem.setProperty("timestamp", now());
+        return problem;
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ProblemDetail handleConstraintViolation(ConstraintViolationException ex) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        ex.getConstraintViolations().forEach(violation ->
+                errors.putIfAbsent(violation.getPropertyPath().toString(), violation.getMessage()));
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, "Dữ liệu yêu cầu không hợp lệ");
+        problem.setTitle("Validation Failed");
+        problem.setProperty("code", "VALIDATION_FAILED");
+        problem.setProperty("errorCode", "VALIDATION_FAILED");
+        problem.setProperty("errors", errors);
+        problem.setProperty("timestamp", now());
+        return problem;
+    }
+
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ProblemDetail handleHandlerMethodValidation(HandlerMethodValidationException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, "Dữ liệu yêu cầu không hợp lệ");
+        problem.setTitle("Validation Failed");
+        problem.setProperty("code", "VALIDATION_FAILED");
+        problem.setProperty("errorCode", "VALIDATION_FAILED");
         problem.setProperty("timestamp", now());
         return problem;
     }
@@ -256,8 +286,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(AuthenticationException.class)
     public ProblemDetail handleAuthenticationException(AuthenticationException ex) {
+        log.debug("Authentication failed: {}", ex.getMessage());
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
-                HttpStatus.UNAUTHORIZED, ex.getMessage() != null ? ex.getMessage() : "Yêu cầu xác thực không hợp lệ");
+                HttpStatus.UNAUTHORIZED, "Yêu cầu xác thực không hợp lệ");
         problem.setTitle("Authentication Failed");
         problem.setProperty("code", "UNAUTHORIZED");
         problem.setProperty("errorCode", "UNAUTHORIZED");
