@@ -114,9 +114,13 @@ Chốt và cập nhật đáp án tại đây/ADR khi giao story; chỉ dừng p
 
 Để đối soát QR đã phát hành khi đợt còn mở, kế toán có thể ghi nhận sau khi đợt đóng nếu thời điểm thực nhận chậm nhất tại lúc đóng và ngày thực nhận vẫn thuộc kỳ hiệu lực của đợt và hộ.
 
+Khi duyệt QR, kế toán đối chiếu mã giao dịch từ sao kê. Với QR đã hết hạn mà cư dân chưa báo chuyển, kế toán phải nhập thời điểm thực nhận từ sao kê và chỉ duyệt nếu tiền về trước hoặc đúng hạn QR. Yêu cầu đã báo chuyển tiếp tục chờ đối soát sau hạn QR.
+
 **BM-024 (CONFIRMED) — Thẻ và phí gửi xe:** Người dùng đang là thành viên hiệu lực của hộ `ACTIVE` có cư trú chính tại `APARTMENT` hoặc `PENTHOUSE` có thể xin cấp thẻ. Quản lý duyệt, từ chối, cấp tại quầy hoặc vô hiệu hóa. Thẻ được giữ để đối chiếu lịch sử. Đơn chờ và thẻ đang hoạt động giữ chỗ biển số. Số thẻ đang hoạt động là duy nhất. Các thẻ cùng biển số không được có khoảng hiệu lực chồng lấn, kể cả thẻ đã vô hiệu hóa. Phải xử lý hết đơn chờ và thẻ hoạt động trước khi đóng hộ. Hệ thống thông báo trong ứng dụng khi gửi đơn và khi quản lý ra quyết định.
 
 Phí xe được lập theo số thẻ đã duyệt và nơi cư trú chính của hộ tại ngày 01 của kỳ. Hiệu lực dùng `[validFrom, validTo)` và tính trọn tháng theo L-04. Đơn giá cấu hình trong `fee_type`/`fee_rate` (bảng giá mẫu 70.000 đ/xe máy và 1.200.000 đ/ô tô mỗi tháng tại căn hộ/penthouse). Căn có số lượng 0 không sinh dòng phí cho loại xe đó. Có xe mà chưa có đơn giá hiệu lực thì áp dụng L-09. Giữ người chịu phí, quyền xem và khả năng sửa nháp theo L-03/L-07/L-08.
+
+Biển số được so sánh sau khi bỏ dấu gạch ngang, dấu chấm và khoảng trắng, rồi chuyển thành chữ hoa.
 
 Hủy lịch nhận căn hoặc ghi nhận rời căn phải giữ cư trú chính tại ngày bắt đầu của các thẻ đang `ACTIVE`. Mỗi biển số và mỗi số thẻ vật lý chỉ được dùng cho một thẻ hiệu lực tại cùng một ngày, kể cả khi thẻ cũ đã được hẹn ngày vô hiệu hóa.
 

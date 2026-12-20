@@ -20,6 +20,10 @@ QR đóng góp tạo qua `POST /api/v1/payment-requests/by-campaign/{campaignId}
 
 Khi duyệt yêu cầu QR (`POST /api/v1/payment-requests/{requestId}/approve`), toàn bộ bước khóa `payment_request FOR UPDATE`, ghi `payment`/`receipt` và chuyển trạng thái `APPROVED` chạy trong **một transaction `READ_COMMITTED` duy nhất**, đảm bảo mỗi yêu cầu QR chỉ sinh đúng 1 phiếu thu kể cả khi nhiều kế toán duyệt đồng thời. Thời điểm thực nhận `receivedAt` không được trước phút tạo QR (`createdAt` cắt theo phút, khớp độ chính xác `datetime-local`; vi phạm trả `422 INVALID_RECEIVED_AT`). Với QR đóng góp, đợt đã đóng vẫn xử lý được yêu cầu tạo trước lúc đóng nếu tiền được nhận chậm nhất tại thời điểm đóng; tạo QR mới và ghi thu trực tiếp vẫn yêu cầu đợt đang `OPEN`. [Hợp đồng Contribution](contribution.md#chữ-ký-và-kiểu-dữ-liệu-trong-comprojectbluemooncontributionapi)
 
+Kế toán có thể duyệt yêu cầu `PENDING`, `SUBMITTED` hoặc `EXPIRED`. Khi QR chưa được báo chuyển và đã hết hạn, bắt buộc truyền `receivedAt` từ sao kê và thời điểm này phải không sau `expiresAt`. Thiếu thời điểm hoặc nhận tiền sau hạn trả 409 `PAYMENT_REQUEST_EXPIRED`. Với `SUBMITTED`, vẫn áp dụng quy tắc hiện hành về thời điểm tạo QR và kỳ hiệu lực của đợt đóng góp, không áp dụng giới hạn `expiresAt` ở bước duyệt.
+
+Khi duyệt, `bankReference` phải là mã giao dịch từ sao kê. Kế toán có thể giữ mã cư dân đã khai sau khi đối chiếu. Nếu cả mã truyền lên và mã cư dân đều trống, trả 422 `INVALID_BANK_REFERENCE`. Mã QR nội bộ `referenceCode` chỉ dùng để đối soát yêu cầu.
+
 ## 2. Mã lỗi nghiệp vụ (`CollectionErrors`)
 
 | Mã lỗi | HTTP Status | Ý nghĩa |
