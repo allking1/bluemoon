@@ -226,8 +226,6 @@ const vi = {
   },
   home: {
     greeting: 'Xin chào, {{name}}',
-    intro: 'Chọn một mục ở menu bên trái để bắt đầu.',
-    yourRoles: 'Vai trò của bạn',
     statsTitle: 'Số liệu nhanh',
     resident: {
       debtTitle: 'Hóa đơn của bạn',
@@ -265,7 +263,6 @@ const vi = {
     createdAt: 'Tạo lúc',
     person: 'Hồ sơ cư dân',
     noPerson: 'Tài khoản chưa được liên kết với hồ sơ cư dân.',
-    editByManager: 'Thông tin hồ sơ do ban quản lý cập nhật. Nếu có sai sót, vui lòng liên hệ ban quản lý.',
     security: 'Bảo mật',
     securityHint: 'Đổi mật khẩu hoặc đăng xuất mọi thiết bị đều kết thúc phiên hiện tại; bạn sẽ cần đăng nhập lại.',
     changePassword: 'Đổi mật khẩu',
@@ -286,7 +283,7 @@ const vi = {
     email: 'Email',
   },
   persons: {
-    description: 'Quản lý hồ sơ định danh cư dân và người liên quan.',
+
     caption: 'Danh sách hồ sơ cư dân',
     empty: 'Không có hồ sơ nào khớp bộ lọc.',
     create: 'Thêm hồ sơ',
@@ -295,7 +292,7 @@ const vi = {
     identityHint: 'Không trùng với hồ sơ khác. Tìm trước khi tạo để tránh tạo trùng người.',
   },
   verification: {
-    description: 'Đối chiếu và duyệt đơn xác minh cư dân.',
+
     caption: 'Đơn đang chờ duyệt',
     empty: 'Không có đơn nào đang chờ duyệt.',
     claimedFullName: 'Họ tên tự khai',
@@ -318,7 +315,7 @@ const vi = {
     approveEffect: 'Khi duyệt, tài khoản được liên kết với hồ sơ đã chọn, chuyển sang hoạt động và có vai trò Cư dân. Cư dân cần đăng nhập lại.',
   },
   accounts: {
-    description: 'Quản lý tài khoản, vai trò và trạng thái hoạt động.',
+
     caption: 'Số tài khoản khớp bộ lọc: {{total}}',
     empty: 'Không có tài khoản nào khớp bộ lọc.',
     self: 'Tài khoản của bạn',
@@ -333,7 +330,7 @@ const vi = {
     reloginNotice: 'Mọi thay đổi vai trò hoặc trạng thái đều buộc tài khoản đó đăng nhập lại.',
   },
   units: {
-    description: 'Quản lý căn hộ, penthouse và ki-ốt.',
+
     caption: 'Số căn khớp bộ lọc: {{total}}',
     empty: 'Không có căn nào khớp bộ lọc.',
     create: 'Tạo căn',
@@ -437,7 +434,7 @@ const vi = {
     closeHint: 'Ngày đầu tiên người này không còn chịu phí; không được sau hôm nay.',
   },
   households: {
-    description: 'Hộ gia đình, thành viên và nơi ở chính. Chủ hộ không đồng nghĩa với chủ sở hữu.',
+
     caption: 'Số hộ khớp bộ lọc: {{total}}',
     empty: 'Không có hộ nào khớp bộ lọc.',
     create: 'Tạo hộ',
@@ -520,10 +517,9 @@ const vi = {
     cancel: 'Hủy lịch',
     cancelTitle: 'Hủy lịch biến động',
     cancelEffect: 'Hủy lịch "{{type}}" ngày {{date}}. Dữ liệu được khôi phục như trước khi đặt lịch; sự kiện đặt và hủy vẫn được lưu.',
-    cancelRule: 'Chỉ hủy được lịch chưa tới ngày hiệu lực, và phải hủy theo thứ tự ngược: hủy bước sau trước.',
   },
   fees: {
-    description: 'Danh mục loại phí và đơn giá theo loại căn, có thời gian áp dụng. Ban quản lý cấu hình; kế toán dùng khi lập hóa đơn.',
+
     caption: 'Số loại phí khớp bộ lọc: {{total}}',
     empty: 'Không có loại phí nào khớp bộ lọc.',
     create: 'Thêm loại phí',
@@ -575,7 +571,6 @@ const vi = {
     exportExcel: 'Tải phiếu báo phí (Excel)',
     exportSummary: 'Xuất Excel',
     exporting: 'Đang tạo file…',
-    description: 'Quản lý hóa đơn theo kỳ tháng.',
     caption: 'Số hóa đơn: {{total}}',
     captionMonth: 'Hóa đơn kỳ {{month}}: {{total}}',
     empty: 'Không có hóa đơn nào khớp bộ lọc.',
@@ -599,7 +594,6 @@ const vi = {
     revision: 'Lần lập',
     replacesLink: 'xem bản bị thay thế',
     issuedAt: 'Phát hành lúc',
-    snapshotNote: 'Mã căn, loại căn, diện tích và tên người chịu phí là bản chụp lúc lập hóa đơn; thay đổi sau đó không làm đổi hóa đơn.',
     lines: 'Dòng phí',
     linesHint: 'Mỗi loại phí một dòng. Phí theo diện tích và phí cố định do hệ thống tự tính từ đơn giá hiệu lực ngày 01 của kỳ.',
     lineNumber: 'Dòng {{number}}',
@@ -663,7 +657,7 @@ const vi = {
     otherRevisions: 'Các lần lập khác của căn trong kỳ',
   },
   myHousehold: {
-    description: 'Thông tin hộ gia đình, thành viên hiện tại và căn hộ đang cư trú của bạn.',
+
     notInHouseholdTitle: 'Chưa thuộc hộ gia đình nào',
     notInHouseholdBody: 'Hiện tại tài khoản của bạn chưa thuộc hộ gia đình nào đang hoạt động. Nếu thông tin cư trú chưa được cập nhật, vui lòng liên hệ ban quản lý.',
     myRole: 'Vai trò của bạn',
@@ -673,17 +667,14 @@ const vi = {
     membersTitle: 'Thành viên hiện tại',
     membersCaption: 'Số thành viên đang hiệu lực trong hộ: {{total}}',
     youTag: 'Bạn',
-    editByManager: 'Thông tin hộ gia đình và cư trú do ban quản lý cập nhật. Nếu có sai sót, vui lòng liên hệ ban quản lý.',
   },
   myInvoices: {
-    description: 'Danh sách hóa đơn của bạn.',
     caption: 'Số hóa đơn khớp bộ lọc: {{total}}',
     empty: 'Bạn chưa có hóa đơn nào.',
     noPerson: 'Tài khoản chưa liên kết hồ sơ cư dân nên chưa xem được hóa đơn.',
-    payHint: 'Thanh toán tại văn phòng ban quản lý hoặc chuyển khoản; kế toán sẽ ghi nhận và cập nhật số còn phải thu.',
   },
   payments: {
-    description: 'Ghi nhận thanh toán, quản lý phiếu thu và duyệt chuyển khoản VietQR.',
+
     tabsLabel: 'Danh mục thu tiền',
     tabReceipts: 'Phiếu thu đã ghi',
     tabQr: 'Chờ duyệt VietQR',
@@ -745,7 +736,7 @@ const vi = {
     voidedNotice: 'Khoản thu đã bị hủy lúc {{time}}. Lý do: {{reason}}',
   },
   campaigns: {
-    description: 'Quản lý các đợt đóng góp tự nguyện theo hộ.',
+
     caption: 'Số đợt khớp bộ lọc: {{total}}',
     empty: 'Không có đợt nào khớp bộ lọc.',
     campaignNumber: 'Đợt #{{id}}',
@@ -778,21 +769,16 @@ const vi = {
     closeQrUnavailable: 'Chưa tải được số yêu cầu chuyển khoản chờ của đợt.',
     closeOutstandingQr: 'Đợt có {{submitted}} yêu cầu đã báo chuyển và {{pending}} mã QR chờ chuyển. Sau khi đóng, kế toán vẫn có thể đối soát khoản nhận chậm nhất tại thời điểm đóng.',
     recordContribution: 'Ghi nhận đóng góp',
-    voluntaryNote: 'Đóng góp là tự nguyện. QR đã tạo khi đợt còn mở vẫn có thể đối soát sau khi đóng nếu tiền được nhận đúng hạn.',
-    totalsPending: 'Tổng đã thu theo đợt xem ở mục Báo cáo › Thu tiền.',
   },
   myCampaigns: {
     title: 'Đợt đóng góp tự nguyện',
-    description: 'Theo dõi các đợt đóng góp tự nguyện đang mở và đã đóng tại chung cư.',
     empty: 'Chưa có đợt đóng góp nào khớp bộ lọc.',
-    voluntaryHint: 'Đóng góp là hoàn toàn tự nguyện; hộ không tham gia không phát sinh công nợ.',
-    openContributeHint: 'Đợt đang tiếp nhận đóng góp tự nguyện. Bạn có thể đóng góp trực tiếp tại văn phòng ban quản lý hoặc chuyển khoản theo hướng dẫn (ghi rõ mã hộ và mã đợt) để kế toán lập biên nhận.',
     scheduledNotice: 'Đợt đã mở thông báo. Bắt đầu tiếp nhận đóng góp từ ngày {{date}}.',
     endedNotice: 'Đợt đã hết thời gian tiếp nhận đóng góp. Ngày nhận cuối cùng là {{date}}.',
     closedNotice: 'Đợt đóng góp này đã đóng và ngừng tiếp nhận khoản đóng mới.',
   },
   notifications: {
-    description: 'Soạn và phát hành thông báo trong ứng dụng.',
+
     caption: 'Số thông báo: {{total}}',
     empty: 'Chưa có thông báo nào.',
     create: 'Soạn thông báo',
@@ -810,7 +796,6 @@ const vi = {
     targetLocked: 'Bản nháp này dùng kiểu gửi mà tài khoản của bạn không tra cứu được (theo căn, theo hộ hoặc tài khoản cụ thể), nên không đổi được danh sách đối tượng; nhờ người có quyền chỉnh, hoặc chọn kiểu gửi khác.',
     accountSearch: 'Tìm tài khoản',
     accountSearchPlaceholder: 'Tên đăng nhập, họ tên hoặc vai trò',
-    accountSearchHint: 'Lọc trong {{count}} tài khoản đang hoạt động theo tên đăng nhập, họ tên hoặc vai trò (vd bm_citizen, Nguyễn An, Kế toán).',
     accountNoResult: 'Không có tài khoản đang hoạt động nào khớp.',
     accountResults: 'Khớp {{count}} tài khoản',
     accountNoPerson: 'chưa liên kết hồ sơ',
@@ -825,7 +810,6 @@ const vi = {
     roles: 'Vai trò nhận',
     floors: 'Tầng',
     floorsNone: 'Chưa có căn nào đang hoạt động nên chưa có tầng để chọn.',
-    floorsPickHint: 'Chỉ hiện các tầng đang có căn hoạt động. Bấm để chọn hoặc bỏ từng tầng, hoặc chọn theo khoảng.',
     floorFrom: 'Từ tầng',
     floorTo: 'Đến tầng',
     floorAddRange: 'Chọn khoảng',
@@ -838,7 +822,6 @@ const vi = {
     floorSummary: 'Đã chọn {{floors}} tầng · {{units}} căn đang hoạt động.',
     householdSearch: 'Tìm hộ',
     householdSearchPlaceholder: 'Mã hộ, họ tên chủ hộ hoặc mã căn',
-    householdSearchHint: 'Tìm theo mã hộ, họ tên chủ hộ hoặc mã căn đang ở (vd HO-12, Nguyễn An, A-101). Chỉ hộ đang hoạt động.',
     householdNoResult: 'Không tìm thấy hộ đang hoạt động nào.',
     householdResults: 'Tìm thấy {{count}} hộ',
     householdAddAll: 'Thêm cả {{count}} hộ',
@@ -868,7 +851,7 @@ const vi = {
     readOf: '{{read}} / {{total}} người nhận',
   },
   inbox: {
-    description: 'Thông báo gửi tới bạn, mới nhất ở trên.',
+
     all: 'Tất cả',
     unread: 'Chưa đọc',
     filterLabel: 'Lọc thông báo',
@@ -880,8 +863,7 @@ const vi = {
     system: 'Tự động',
   },
   reports: {
-    description: 'Tổng hợp công nợ, số thu và đóng góp.',
-    clientSideNotice: 'Số liệu được cộng trực tiếp từ danh sách hóa đơn và khoản thu; bấm vào từng dòng để xem chứng từ gốc.',
+
     truncated: 'Dữ liệu quá nhiều nên chỉ cộng được một phần. Hãy thu hẹp khoảng thời gian.',
     debtTab: 'Công nợ theo kỳ',
     debtTitle: 'Công nợ kỳ {{month}}',
@@ -894,7 +876,6 @@ const vi = {
     draftCount: 'Còn nháp',
     cancelledCount: 'Đã hủy',
     unitsWithoutInvoice: 'Căn hoạt động chưa có hóa đơn',
-    debtNote: 'Chỉ hóa đơn đã phát hành được tính vào phải thu; hóa đơn nháp và đã hủy không tính.',
     owingCaption: 'Căn còn nợ ({{count}}), nợ nhiều nhất ở trên',
     noOwing: 'Không có căn nào còn nợ trong kỳ này.',
     collectionTab: 'Thu tiền',
@@ -904,7 +885,6 @@ const vi = {
     voidedCount: 'Khoản đã hủy (không tính)',
     feeTotal: 'Thu phí',
     contributionTotal: 'Thu đóng góp',
-    voidNote: 'Khoản thu đã hủy (VOID) không được cộng vào tổng.',
     tooManyForDetails: 'Có hơn {{limit}} khoản thu nên không tách được phần phí và đóng góp. Hãy thu hẹp khoảng thời gian.',
     byCampaign: 'Đóng góp theo đợt',
     byDay: 'Tiền thu theo ngày',
@@ -934,7 +914,7 @@ const vi = {
     tooLong: 'Câu hỏi tối đa {{max}} ký tự.',
   },
   myUnits: {
-    description: 'Thông tin các căn hộ đang liên kết với hồ sơ của bạn. Chỉ chủ sở hữu hiện hành mới xem được danh sách chủ sở hữu.',
+
     noPerson: 'Tài khoản chưa gắn hồ sơ cư dân đã xác minh nên chưa hiển thị căn hộ.',
     empty: 'Hiện chưa có căn hộ hoạt động nào gắn với hồ sơ của bạn.',
     floor: 'Tầng {{floor}}',
@@ -949,7 +929,6 @@ const vi = {
     share: 'Tỷ lệ sở hữu',
     validFrom: 'Từ ngày',
     validTo: 'Đến ngày',
-    ownersHiddenHint: 'Vì lý do bảo mật, thông tin chủ sở hữu chỉ hiển thị cho chủ sở hữu hiện hành của căn hộ.',
   },
   paymentRequests: {
     dialogTitleQr: 'Mã VietQR thanh toán {{code}}',

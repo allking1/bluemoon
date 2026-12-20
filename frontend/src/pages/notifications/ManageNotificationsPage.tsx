@@ -149,7 +149,6 @@ export function ManageNotificationsPage() {
     <div>
       <PageHeader
         title={t('nav.manageNotifications')}
-        description={t('notifications.description')}
         actions={
           <button type="button" className="bm-btn bm-btn--primary" onClick={() => setDialog({ kind: 'create' })}>
             {t('notifications.create')}

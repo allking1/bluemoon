@@ -129,7 +129,7 @@ export function AccountsPage() {
 
   return (
     <div>
-      <PageHeader title={t('nav.accounts')} description={t('accounts.description')} />
+      <PageHeader title={t('nav.accounts')} />
       <section className="bm-card">
         <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent query={accounts} isEmpty={(data) => data.items.length === 0} empty={t('accounts.empty')}>

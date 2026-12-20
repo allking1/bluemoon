@@ -7,6 +7,7 @@ import { itemsForRoles, NAV_GROUP_LABELS, type NavGroup } from '../app/navigatio
 import { useAuth } from '../auth/useAuth'
 import { AccountMenu } from '../components/AccountMenu'
 import { ChatWidget } from '../components/ChatWidget'
+import { NavIcon } from '../components/NavIcon'
 import { BellIcon, MoonIcon } from '../components/icons'
 import { LoadingRows } from '../components/QueryStates'
 import { onNotificationsChanged, onVerificationsChanged } from '../lib/events'
@@ -98,7 +99,10 @@ export function AppShell() {
                   {groupItems.map((item) => (
                     <li key={item.path}>
                       <NavLink to={item.path} end={item.end} className="bm-nav-link">
-                        {t(item.labelKey)}
+                        <span className="bm-nav-link__label">
+                          <NavIcon path={item.path} />
+                          {t(item.labelKey)}
+                        </span>
                         {item.path === '/verifications' && (pendingCount.data ?? 0) > 0 && (
                           <span className="bm-count">
                             {pendingCount.data}

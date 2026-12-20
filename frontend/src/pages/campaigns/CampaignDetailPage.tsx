@@ -61,14 +61,15 @@ function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }
         const period = periodState(data.startsOn, data.endsOn ?? null)
         const ended = period === 'ended'
         const receiving = data.status === 'OPEN' && period === 'current'
-        let residentNotice: string = t('myCampaigns.closedNotice')
+        // Chỉ báo khi đợt không nhận đóng góp (đã đóng, chưa bắt đầu, đã hết hạn).
+        let residentNotice: string | null = t('myCampaigns.closedNotice')
         if (data.status === 'OPEN') {
           if (period === 'scheduled') {
             residentNotice = t('myCampaigns.scheduledNotice', { date: formatDate(data.startsOn) })
           } else if (ended && data.endsOn) {
             residentNotice = t('myCampaigns.endedNotice', { date: formatDate(lastEffectiveDay(data.endsOn)) })
           } else {
-            residentNotice = t('myCampaigns.openContributeHint')
+            residentNotice = null
           }
         }
         return (
@@ -153,16 +154,9 @@ function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }
               </dl>
               <div className="bm-card__body bm-stack" style={{ paddingTop: 0 }}>
                 {data.description && <p className="bm-pre">{data.description}</p>}
-                <p className="bm-hint">{t('campaigns.voluntaryNote')}</p>
               </div>
             </section>
-            {isResidentView ? (
-              <Alert tone="info">
-                {residentNotice}
-              </Alert>
-            ) : (
-              <Alert tone="info">{t('campaigns.totalsPending')}</Alert>
-            )}
+            {isResidentView && residentNotice && <Alert tone="info">{residentNotice}</Alert>}
             {isResidentView && (
               <section className="bm-card" aria-labelledby="my-contribution-requests">
                 <div className="bm-card__header">

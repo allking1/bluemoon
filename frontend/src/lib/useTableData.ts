@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MAX_PAGE_SIZE, type Paged } from '../api/page'
 import { usePageSize } from './pageSize'
 import { sortItems, type SortState } from './tableSort'
-import type { QueryState } from './useQuery'
+import { useRefreshOnFocus, type QueryState } from './useQuery'
 
 const HYBRID_FETCH_SIZE = MAX_PAGE_SIZE
 const HYBRID_MAX_RECORDS = 500
@@ -98,6 +98,7 @@ export function useHybridPagedTable<T>(options: HybridOptions<T>): QueryState<Pa
   }, [fetchKey, needAll, page, pageSize, maxClientRecords])
 
   const reload = useCallback(() => setNonce((v) => v + 1), [])
+  useRefreshOnFocus(reload)
   const settled = result.key === fetchKey
 
   const data = useMemo<Paged<T> | undefined>(() => {

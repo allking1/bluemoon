@@ -24,7 +24,7 @@ export function MyUnitsPage() {
 
   return (
     <div>
-      <PageHeader title={t('nav.myUnits')} description={t('myUnits.description')} />
+      <PageHeader title={t('nav.myUnits')} />
       {!linked ? (
         <Alert tone="info">{t('myUnits.noPerson')}</Alert>
       ) : (
@@ -95,9 +95,7 @@ export function MyUnitsPage() {
                           </table>
                         </div>
                       </div>
-                    ) : (
-                      <Alert tone="info">{t('myUnits.ownersHiddenHint')}</Alert>
-                    )}
+                    ) : null}
                   </div>
                 </section>
               ))}

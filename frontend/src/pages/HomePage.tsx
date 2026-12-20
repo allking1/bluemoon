@@ -59,7 +59,6 @@ export function HomePage() {
   return (
     <div className="bm-stack" style={{ gap: 20 }}>
       <h1 className="bm-page-title">{t('home.greeting', { name: user.person?.fullName ?? user.username })}</h1>
-      <p className="bm-muted">{t('home.intro')}</p>
       {!hasAnyRole(roles, ['ADMIN', 'MANAGER', 'ACCOUNTANT']) && user.roles.includes('USER') && <ResidentOverview linked={user.person !== null} />}
       {visible.length > 0 && (
         <section aria-labelledby="home-stats">
@@ -82,18 +81,6 @@ export function HomePage() {
           </div>
         </section>
       )}
-      <section className="bm-card" style={{ padding: 20 }} aria-labelledby="home-roles">
-        <h2 id="home-roles" className="bm-sidebar__group" style={{ padding: 0, marginBottom: 10 }}>
-          {t('home.yourRoles')}
-        </h2>
-        <div className="bm-row">
-          {user.roles.map((role) => (
-            <span key={role} className="bm-chip">
-              {t(`enum.RoleCode.${role}`)}
-            </span>
-          ))}
-        </div>
-      </section>
     </div>
   )
 }

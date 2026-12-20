@@ -144,7 +144,6 @@ export function InvoicesPage() {
     <div>
       <PageHeader
         title={t('nav.invoices')}
-        description={t('invoices.description')}
         actions={
           <>
             <button

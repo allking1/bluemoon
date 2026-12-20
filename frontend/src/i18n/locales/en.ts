@@ -226,8 +226,6 @@ const en: Translation = {
   },
   home: {
     greeting: 'Hello, {{name}}',
-    intro: 'Choose an item from the menu to get started.',
-    yourRoles: 'Your roles',
     statsTitle: 'Quick figures',
     resident: {
       debtTitle: 'Your invoices',
@@ -265,7 +263,6 @@ const en: Translation = {
     createdAt: 'Created',
     person: 'Resident record',
     noPerson: 'This account is not linked to a resident record yet.',
-    editByManager: 'Resident details are maintained by the management board. Please contact them if something is wrong.',
     security: 'Security',
     securityHint: 'Changing your password or signing out everywhere ends this session; you will need to sign in again.',
     changePassword: 'Change password',
@@ -286,7 +283,7 @@ const en: Translation = {
     email: 'Email',
   },
   persons: {
-    description: 'Manage resident and contact profiles.',
+
     caption: 'Resident records',
     empty: 'No records match the filters.',
     create: 'Add record',
@@ -295,7 +292,7 @@ const en: Translation = {
     identityHint: 'Must not duplicate another record. Search first to avoid creating the same person twice.',
   },
   verification: {
-    description: 'Review and approve resident verification requests.',
+
     caption: 'Requests awaiting review',
     empty: 'No requests are awaiting review.',
     claimedFullName: 'Name as submitted',
@@ -318,7 +315,7 @@ const en: Translation = {
     approveEffect: 'On approval the account is linked to the chosen record, becomes active and gets the Resident role. The resident must sign in again.',
   },
   accounts: {
-    description: 'Manage accounts, roles, and status.',
+
     caption: 'Accounts matching the filters: {{total}}',
     empty: 'No account matches the filters.',
     self: 'Your account',
@@ -333,7 +330,7 @@ const en: Translation = {
     reloginNotice: 'Any role or status change forces that account to sign in again.',
   },
   units: {
-    description: 'Manage apartments, penthouses, and kiosks.',
+
     caption: 'Units matching the filters: {{total}}',
     empty: 'No units match the filters.',
     create: 'Create unit',
@@ -437,7 +434,7 @@ const en: Translation = {
     closeHint: 'The first day this person is no longer billed; cannot be after today.',
   },
   households: {
-    description: 'Households, their members and main residence. Head of household is not the same as owner.',
+
     caption: 'Households matching the filters: {{total}}',
     empty: 'No households match the filters.',
     create: 'Create household',
@@ -520,10 +517,9 @@ const en: Translation = {
     cancel: 'Cancel schedule',
     cancelTitle: 'Cancel scheduled change',
     cancelEffect: 'Cancel "{{type}}" scheduled for {{date}}. Data returns to how it was before scheduling; the schedule and its cancellation are kept on record.',
-    cancelRule: 'Only changes that have not taken effect can be cancelled, and in reverse order: cancel later steps first.',
   },
   fees: {
-    description: 'Fee types and their rates per unit type, with effective periods. Managers configure them; accountants use them when invoicing.',
+
     caption: 'Fee types matching the filters: {{total}}',
     empty: 'No fee type matches the filters.',
     create: 'Add fee type',
@@ -575,7 +571,6 @@ const en: Translation = {
     exportExcel: 'Download fee notice (Excel)',
     exportSummary: 'Export to Excel',
     exporting: 'Creating file…',
-    description: 'Manage monthly invoices.',
     caption: 'Invoices: {{total}}',
     captionMonth: 'Invoices for {{month}}: {{total}}',
     empty: 'No invoice matches the filters.',
@@ -599,7 +594,6 @@ const en: Translation = {
     revision: 'Revision',
     replacesLink: 'see replaced invoice',
     issuedAt: 'Issued',
-    snapshotNote: 'Unit code, unit type, area and billed person are snapshots taken when the invoice was created; later changes do not alter it.',
     lines: 'Fee lines',
     linesHint: 'One line per fee type. Area-based and fixed fees are calculated by the system from the rate effective on the 1st of the month.',
     lineNumber: 'Line {{number}}',
@@ -663,7 +657,7 @@ const en: Translation = {
     otherRevisions: 'Other revisions for this unit and month',
   },
   myHousehold: {
-    description: 'Your current household details, active members and residence.',
+
     notInHouseholdTitle: 'Not in an active household',
     notInHouseholdBody: 'Your account is not currently linked to an active household. Please contact the management board if your residency record needs updating.',
     myRole: 'Your role',
@@ -673,17 +667,14 @@ const en: Translation = {
     membersTitle: 'Current members',
     membersCaption: 'Current household members: {{total}}',
     youTag: 'You',
-    editByManager: 'Household and residency records are maintained by the management board. Please contact them if something is wrong.',
   },
   myInvoices: {
-    description: 'Your invoices.',
     caption: 'Invoices matching the filters: {{total}}',
     empty: 'You have no invoices yet.',
     noPerson: 'Your account is not linked to a resident record yet, so invoices are not available.',
-    payHint: 'Pay at the management office or by bank transfer; the accountant will record it and update the outstanding amount.',
   },
   payments: {
-    description: 'Record payments, manage receipts, and review VietQR transfers.',
+
     tabsLabel: 'Payment sections',
     tabReceipts: 'Recorded receipts',
     tabQr: 'VietQR approvals',
@@ -745,7 +736,7 @@ const en: Translation = {
     voidedNotice: 'Payment voided on {{time}}. Reason: {{reason}}',
   },
   campaigns: {
-    description: 'Manage voluntary contribution campaigns.',
+
     caption: 'Campaigns matching the filters: {{total}}',
     empty: 'No campaign matches the filters.',
     campaignNumber: 'Campaign #{{id}}',
@@ -778,21 +769,16 @@ const en: Translation = {
     closeQrUnavailable: 'The number of outstanding transfer requests could not be loaded.',
     closeOutstandingQr: 'This campaign has {{submitted}} reported transfers and {{pending}} QR codes awaiting transfer. After closing, accounting can still reconcile payments received at or before closure.',
     recordContribution: 'Record contribution',
-    voluntaryNote: 'Contributions are voluntary. A QR request created while the campaign was open can be reconciled after closure if funds arrived on time.',
-    totalsPending: 'Totals collected per campaign are under Reports › Payments.',
   },
   myCampaigns: {
     title: 'Voluntary contribution campaigns',
-    description: 'View open and closed voluntary contribution campaigns in the building.',
     empty: 'No contribution campaign matches the filters.',
-    voluntaryHint: 'Contributions are completely voluntary; households that do not contribute incur no debt.',
-    openContributeHint: 'This campaign is open for voluntary contributions. You may contribute at the management office or by bank transfer (noting your household code and campaign code) so the accountant can issue a receipt.',
     scheduledNotice: 'This campaign has been announced. It starts accepting contributions on {{date}}.',
     endedNotice: 'The contribution window has ended. The last day to contribute was {{date}}.',
     closedNotice: 'This campaign is closed and no longer accepts contributions.',
   },
   notifications: {
-    description: 'Compose and publish in-app notifications.',
+
     caption: 'Notifications: {{total}}',
     empty: 'No notifications yet.',
     create: 'Write notification',
@@ -810,7 +796,6 @@ const en: Translation = {
     targetLocked: 'This draft uses a target type your account cannot look up (by unit, by household or specific accounts), so you cannot change the target list; ask someone with access, or choose another target type.',
     accountSearch: 'Find accounts',
     accountSearchPlaceholder: 'Username, full name or role',
-    accountSearchHint: 'Filters {{count}} active accounts by username, full name or role (e.g. bm_citizen, Nguyen An, Accountant).',
     accountNoResult: 'No active account matches.',
     accountResults: '{{count}} account(s) match',
     accountNoPerson: 'no linked profile',
@@ -825,7 +810,6 @@ const en: Translation = {
     roles: 'Roles',
     floors: 'Floors',
     floorsNone: 'No active units yet, so there are no floors to choose.',
-    floorsPickHint: 'Only floors that have active units are shown. Click to select or clear a floor, or select a range.',
     floorFrom: 'From floor',
     floorTo: 'To floor',
     floorAddRange: 'Select range',
@@ -838,7 +822,6 @@ const en: Translation = {
     floorSummary: '{{floors}} floor(s) selected · {{units}} active unit(s).',
     householdSearch: 'Find households',
     householdSearchPlaceholder: 'Household code, head name or unit code',
-    householdSearchHint: 'Search by household code, head of household name or current unit code (e.g. HO-12, Nguyen An, A-101). Active households only.',
     householdNoResult: 'No active household found.',
     householdResults: '{{count}} household(s) found',
     householdAddAll: 'Add all {{count}}',
@@ -868,7 +851,7 @@ const en: Translation = {
     readOf: '{{read}} / {{total}} recipients',
   },
   inbox: {
-    description: 'Notifications sent to you, newest first.',
+
     all: 'All',
     unread: 'Unread',
     filterLabel: 'Filter notifications',
@@ -880,8 +863,7 @@ const en: Translation = {
     system: 'Automatic',
   },
   reports: {
-    description: 'Summary of receivables, collections, and contributions.',
-    clientSideNotice: 'Figures are summed directly from the invoice and payment lists; open any row to see the source record.',
+
     truncated: 'There is too much data, so only part of it was summed. Narrow the period.',
     debtTab: 'Outstanding by month',
     debtTitle: 'Outstanding for {{month}}',
@@ -894,7 +876,6 @@ const en: Translation = {
     draftCount: 'Drafts',
     cancelledCount: 'Cancelled',
     unitsWithoutInvoice: 'Active units without an invoice',
-    debtNote: 'Only issued invoices count towards the amount invoiced; drafts and cancelled invoices are excluded.',
     owingCaption: 'Units still owing ({{count}}), largest first',
     noOwing: 'No unit owes anything for this month.',
     collectionTab: 'Payments',
@@ -904,7 +885,6 @@ const en: Translation = {
     voidedCount: 'Voided (excluded)',
     feeTotal: 'Fees',
     contributionTotal: 'Contributions',
-    voidNote: 'Voided payments are not included in the totals.',
     tooManyForDetails: 'There are more than {{limit}} payments, so fees and contributions cannot be split. Narrow the period.',
     byCampaign: 'Contributions by campaign',
     byDay: 'Collected by day',
@@ -934,7 +914,7 @@ const en: Translation = {
     tooLong: 'Questions must be at most {{max}} characters.',
   },
   myUnits: {
-    description: 'Active units linked to your profile. Owner details are shown only to current owners.',
+
     noPerson: 'Your account is not linked to a verified resident profile yet.',
     empty: 'No active units are linked to your profile.',
     floor: 'Floor {{floor}}',
@@ -949,7 +929,6 @@ const en: Translation = {
     share: 'Share',
     validFrom: 'From',
     validTo: 'To',
-    ownersHiddenHint: 'For privacy, owner information is visible only to current owners of this unit.',
   },
   paymentRequests: {
     dialogTitleQr: 'VietQR payment {{code}}',

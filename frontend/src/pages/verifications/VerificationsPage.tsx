@@ -99,7 +99,7 @@ export function VerificationsPage() {
 
   return (
     <div>
-      <PageHeader title={t('nav.verifications')} description={t('verification.description')} />
+      <PageHeader title={t('nav.verifications')} />
       <section className="bm-card">
         <ActiveFilterBar chips={chips} onClearAll={clearAll} />
         <QueryContent query={pending} isEmpty={(data) => data.items.length === 0} empty={t('verification.empty')}>

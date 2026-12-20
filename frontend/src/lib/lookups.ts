@@ -5,8 +5,16 @@ import { getPerson, type Person, getAccount, type UserProfile } from '../api/ide
 import { getUnit, type Unit } from '../api/property'
 import { getHousehold, type Household } from '../api/residency'
 
+const stores: Map<number, unknown>[] = []
+
+/** Xóa mọi bộ nhớ đệm tra cứu, gọi khi đổi tài khoản: kết quả (kể cả 403 lưu dạng null) phụ thuộc quyền người xem. */
+export function clearLookupCaches() {
+  for (const store of stores) store.clear()
+}
+
 function cached<T>(loader: (id: number) => Promise<T>) {
   const store = new Map<number, Promise<T | null>>()
+  stores.push(store)
   return {
     get(id: number): Promise<T | null> {
       let entry = store.get(id)
@@ -19,9 +27,6 @@ function cached<T>(loader: (id: number) => Promise<T>) {
     invalidate(id: number) {
       store.delete(id)
     },
-    clear() {
-      store.clear()
-    },
   }
 }
 
@@ -32,12 +37,3 @@ export const householdLookup = cached<Household>(getHousehold)
 export const feeTypeLookup = cached<FeeType>(getFeeType)
 export const campaignLookup = cached<Campaign>(getCampaign)
 
-/** Xóa toàn bộ cache tra cứu khi đăng xuất hoặc đổi tài khoản để tránh rò rỉ dữ liệu chéo. */
-export function clearAllLookups() {
-  personLookup.clear()
-  accountLookup.clear()
-  unitLookup.clear()
-  householdLookup.clear()
-  feeTypeLookup.clear()
-  campaignLookup.clear()
-}

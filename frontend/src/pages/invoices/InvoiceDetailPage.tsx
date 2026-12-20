@@ -285,7 +285,6 @@ function InvoiceDetail({ id, view }: { id: number; view: View }) {
                     <dd className="bm-tabular">{formatDateTime(data.issuedAt)}</dd>
                   </div>
                 </dl>
-                <p className="bm-hint">{t('invoices.snapshotNote')}</p>
               </div>
             </section>
 

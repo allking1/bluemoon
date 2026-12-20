@@ -113,7 +113,6 @@ export function PersonsPage() {
     <div>
       <PageHeader
         title={t('nav.persons')}
-        description={t('persons.description')}
         actions={
           canWrite && (
             <button type="button" className="bm-btn bm-btn--primary" onClick={() => setEditing('new')}>

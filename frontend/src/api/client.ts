@@ -142,6 +142,8 @@ async function send(path: string, options: RequestOptions, accept: string, allow
       ...init,
       headers,
       credentials: 'same-origin',
+      // Dữ liệu phụ thuộc người đăng nhập và thay đổi liên tục: không dùng lại phản hồi cũ từ cache trình duyệt.
+      cache: 'no-store',
       body: json === undefined ? undefined : JSON.stringify(json),
     })
   } catch {
