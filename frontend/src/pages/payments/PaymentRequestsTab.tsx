@@ -243,7 +243,7 @@ export function PaymentRequestsTab({ onChanged }: { onChanged?: () => void }) {
                           >
                             {t('paymentRequests.viewQr')}
                           </button>
-                          {isAccountant && (req.status === 'PENDING' || req.status === 'SUBMITTED') && (
+                          {isAccountant && (req.status === 'PENDING' || req.status === 'SUBMITTED' || req.status === 'EXPIRED') && (
                             <>
                               {' '}
                               <button
@@ -253,6 +253,10 @@ export function PaymentRequestsTab({ onChanged }: { onChanged?: () => void }) {
                               >
                                 {t('paymentRequests.approve')}
                               </button>{' '}
+                            </>
+                          )}
+                          {isAccountant && (req.status === 'PENDING' || req.status === 'SUBMITTED') && (
+                            <>
                               <button
                                 type="button"
                                 className="bm-btn bm-btn--secondary bm-btn--small"
@@ -300,9 +304,13 @@ export function PaymentRequestsTab({ onChanged }: { onChanged?: () => void }) {
 
 function ApproveDialog({ req, onClose, onDone }: { req: PaymentRequest; onClose: () => void; onDone: () => void }) {
   const { t } = useTranslation()
-  const [bankRef, setBankRef] = useState(req.residentBankRef ?? req.referenceCode)
-  const [receivedAt, setReceivedAt] = useState(() => businessDateTimeLocal())
+  const expired = req.status === 'EXPIRED'
+  const expiry = expired ? businessDateTimeLocal(new Date(req.expiresAt)) : undefined
+  const [bankRef, setBankRef] = useState(req.residentBankRef ?? '')
+  const [receivedAt, setReceivedAt] = useState(() => expired ? '' : businessDateTimeLocal())
   const [note, setNote] = useState('')
+  const [bankRefError, setBankRefError] = useState<string | null>(null)
+  const [receivedAtError, setReceivedAtError] = useState<string | null>(null)
 
   return (
     <FormDialog
@@ -310,9 +318,17 @@ function ApproveDialog({ req, onClose, onDone }: { req: PaymentRequest; onClose:
       submitLabel={t('paymentRequests.approveConfirm')}
       onClose={onClose}
       onDone={onDone}
+      validate={() => {
+        const referenceError = first(required(bankRef), maxLength(bankRef, 100))
+        const dateError = expiry ? first(required(receivedAt),
+          receivedAt > expiry ? t('paymentRequests.receivedAfterExpiry') : null) : null
+        setBankRefError(referenceError)
+        setReceivedAtError(dateError)
+        return !referenceError && !dateError
+      }}
       onSubmit={async () => {
         await approvePaymentRequest(req.id, {
-          bankReference: bankRef.trim() || null,
+          bankReference: bankRef.trim(),
           receivedAt: receivedAt ? fromBusinessDateTimeLocal(receivedAt) : null,
           note: note.trim() || null,
         })
@@ -321,8 +337,12 @@ function ApproveDialog({ req, onClose, onDone }: { req: PaymentRequest; onClose:
       <p>{t(req.items.some((item) => item.purposeType === 'FEE')
         ? 'paymentRequests.approveHint' : 'paymentRequests.approveContributionHint',
       { amount: formatVnd(req.totalAmount) })}</p>
-      <TextField label={t('paymentRequests.approveBankRef')} value={bankRef} onChange={setBankRef} />
-      <DateTimeField label={t('payments.receivedAt')} value={receivedAt} onChange={setReceivedAt} />
+      {expired && <Alert tone="warning">{t('paymentRequests.expiredApprovalHint', {
+        date: formatDateTime(req.expiresAt),
+      })}</Alert>}
+      <TextField label={t('paymentRequests.approveBankRef')} value={bankRef} onChange={setBankRef} error={bankRefError} />
+      <DateTimeField label={t('payments.receivedAt')} value={receivedAt} onChange={setReceivedAt}
+        max={expiry} error={receivedAtError} />
       <TextField label={t('paymentRequests.approveNote')} value={note} onChange={setNote} />
     </FormDialog>
   )

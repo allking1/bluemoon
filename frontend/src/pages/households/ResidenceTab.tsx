@@ -13,8 +13,8 @@ import { ErrorState, QueryContent } from '../../components/QueryStates'
 import { UnitRef } from '../../components/refs'
 import { addDaysIso, periodState, todayIso } from '../../lib/dates'
 import { formatDate, formatDateTime, formatPeriod } from '../../lib/format'
-import { usePageSize } from '../../lib/pageSize'
-import { compareDate, matchesOptions, sortItems, type SortState } from '../../lib/tableSort'
+import { compareDate, matchesOptions, type SortState } from '../../lib/tableSort'
+import { useHybridPagedTable } from '../../lib/useTableData'
 import { useQuery } from '../../lib/useQuery'
 import { after, first, hasErrors, requiredDate } from '../../lib/validation'
 
@@ -30,22 +30,34 @@ const RESIDENCE_COMPARATORS = {
 /** Căn ở chính của hộ: tối đa một căn mỗi ngày; độc lập với sở hữu (BM-009, L-05). */
 export function ResidenceTab({ household, writable, onChanged }: Props) {
   const { t } = useTranslation()
-  const pageSize = usePageSize()
   const [page, setPage] = useState(0)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [sort, setSort] = useState<SortState>(null)
   const [statusFilter, setStatusFilter] = useState<string[]>([])
   const statusOptions = PERIOD_STATES.map((value) => ({ value, label: t(`period.${value}`) }))
-  const occupancies = useQuery(
-    () => listHouseholdOccupancies(household.householdId, { page, size: pageSize }),
-    [household.householdId, page, pageSize],
-  )
+  const hasClientFilter = statusFilter.length > 0
+  const occupancies = useHybridPagedTable<Occupancy>({
+    fetchPage: (page, size) => listHouseholdOccupancies(household.householdId, { page, size }),
+    deps: [household.householdId],
+    page,
+    sort,
+    maxClientRecords: Number.POSITIVE_INFINITY,
+    hasClientFilter,
+    clientFilterKey: JSON.stringify(statusFilter),
+    clientFilter: (item) => matchesOptions(periodState(item.validFrom, item.validTo), statusFilter),
+    comparators: RESIDENCE_COMPARATORS,
+  })
   const actionOccupancies = useQuery(async () => writable
     ? (await fetchAllPages((page, size) =>
       listHouseholdOccupancies(household.householdId, { page, size }), Number.POSITIVE_INFINITY)).items
     : [], [household.householdId, writable])
   const open = actionOccupancies.data?.find((item) => item.validTo === null)
   const current = actionOccupancies.data?.find((item) => periodState(item.validFrom, item.validTo) === 'current')
+
+  function updateSort(next: SortState) {
+    setPage(0)
+    setSort(next)
+  }
 
   return (
     <section className="bm-card" aria-labelledby="residence-title">
@@ -72,24 +84,22 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
       <p className="bm-card__body bm-hint" style={{ paddingBottom: 0 }}>
         {t('residence.independentOfOwnership')}
       </p>
-      <QueryContent query={occupancies} isEmpty={(data) => data.items.length === 0} empty={t('residence.empty')}>
-        {(data) => {
-          const filtered = data.items.filter((o) => matchesOptions(periodState(o.validFrom, o.validTo), statusFilter))
-          const rows = sortItems(filtered, sort, RESIDENCE_COMPARATORS)
-          return (
+      <QueryContent query={occupancies} isEmpty={(data) => data.items.length === 0 && !hasClientFilter} empty={t('residence.empty')}>
+        {(data) => (
           <>
             <div className="bm-table-wrap">
               <table className="bm-table" style={{ minWidth: 680 }}>
                 <thead>
                   <tr>
                     <th scope="col">{t('residence.unit')}</th>
-                    <ColumnHeader label={t('period.effective')} columnKey="validFrom" sortMode="date" sort={sort} onSort={setSort} />
+                    <ColumnHeader label={t('period.effective')} columnKey="validFrom" sortMode="date" sort={sort} onSort={updateSort} />
                     <ColumnHeader
                       label={t('period.status')}
                       columnKey="status"
-                      filter={{ kind: 'options', options: statusOptions, selected: statusFilter, onChange: setStatusFilter }}
+                      filter={{ kind: 'options', options: statusOptions, selected: statusFilter,
+                        onChange: (next) => { setPage(0); setStatusFilter(next) } }}
                     />
-                    <ColumnHeader label={t('common.recordedAt')} columnKey="recordedAt" sortMode="date" sort={sort} onSort={setSort} />
+                    <ColumnHeader label={t('common.recordedAt')} columnKey="recordedAt" sortMode="date" sort={sort} onSort={updateSort} />
                     {writable && (
                       <th scope="col" className="bm-actions">
                         {t('common.actions')}
@@ -98,7 +108,8 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((occupancy) => (
+                  {data.items.length === 0 && <tr><td colSpan={writable ? 5 : 4}>{t('table.noResults')}</td></tr>}
+                  {data.items.map((occupancy) => (
                     <tr key={occupancy.occupancyId}>
                       <th scope="row">
                         <UnitRef id={occupancy.unitId} />
@@ -124,8 +135,7 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
             </div>
             <Pagination data={data} onPage={setPage} />
           </>
-          )
-        }}
+        )}
       </QueryContent>
 
       {dialog?.kind === 'moveIn' && <UnitChangeDialog household={household} onClose={() => setDialog(null)} onDone={onChanged} />}

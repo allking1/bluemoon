@@ -66,6 +66,7 @@ const vi = {
     notSpecified: 'Chưa xác định',
   },
   table: {
+    noResults: 'Không có kết quả khớp bộ lọc.',
     sortAsc: 'A → Z',
     sortDesc: 'Z → A',
     sortNameAsc: 'Tên A → Z',
@@ -1004,6 +1005,8 @@ const vi = {
     approveHint: 'Chỉ bấm duyệt sau khi đã kiểm tra sao kê ngân hàng nhận đủ {{amount}}. Hệ thống sẽ tự tạo phiếu thu chính thức và trừ công nợ.',
     approveContributionHint: 'Xác nhận sao kê đã nhận đủ {{amount}} tiền đóng góp tự nguyện và lập phiếu thu?',
     approveBankRef: 'Mã giao dịch ngân hàng (đối chiếu sao kê)',
+    expiredApprovalHint: 'QR đã hết hạn. Nhập thời điểm tiền thực nhận trên sao kê, chậm nhất là {{date}}.',
+    receivedAfterExpiry: 'Tiền phải được nhận trước hoặc đúng hạn QR.',
     approveNote: 'Ghi chú (tùy chọn)',
     approveConfirm: 'Xác nhận duyệt & ghi thu',
     reject: 'Từ chối',

@@ -14,8 +14,8 @@ import { PersonName } from '../../components/refs'
 import { isFuture, periodState, todayIso } from '../../lib/dates'
 import { formatDate, formatPeriod } from '../../lib/format'
 import { personLookup } from '../../lib/lookups'
-import { usePageSize } from '../../lib/pageSize'
-import { compareDate, compareText, matchesOptions, matchesText, sortItems, type SortState } from '../../lib/tableSort'
+import { compareDate, compareText, matchesOptions, matchesText, type SortState } from '../../lib/tableSort'
+import { useHybridPagedTable } from '../../lib/useTableData'
 import { useQuery } from '../../lib/useQuery'
 import { after, blankToNull, first, hasErrors, maxLength, requiredDate } from '../../lib/validation'
 
@@ -33,14 +33,26 @@ const MEMBER_COMPARATORS = {
 /** Thành viên hộ: một chủ hộ đang mở, thành viên có thể rời hoặc lên lịch rời (BM-008). */
 export function MembersTab({ household, writable, onChanged }: Props) {
   const { t } = useTranslation()
-  const pageSize = usePageSize()
   const [page, setPage] = useState(0)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [sort, setSort] = useState<SortState>(null)
   const [roleFilter, setRoleFilter] = useState<string[]>([])
   const [relFilter, setRelFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<string[]>([])
-  const memberships = useQuery(() => listMemberships(household.householdId, page, pageSize), [household.householdId, page, pageSize])
+  const hasClientFilter = roleFilter.length > 0 || Boolean(relFilter.trim()) || statusFilter.length > 0
+  const memberships = useHybridPagedTable<Membership>({
+    fetchPage: (page, size) => listMemberships(household.householdId, page, size),
+    deps: [household.householdId],
+    page,
+    sort,
+    maxClientRecords: Number.POSITIVE_INFINITY,
+    hasClientFilter,
+    clientFilterKey: JSON.stringify([roleFilter, relFilter, statusFilter]),
+    clientFilter: (item) => matchesOptions(item.role, roleFilter) &&
+      matchesText(item.relationshipToHead, relFilter) &&
+      matchesOptions(periodState(item.validFrom, item.validTo), statusFilter),
+    comparators: MEMBER_COMPARATORS,
+  })
   const actionMembers = useQuery(async () => writable
     ? (await fetchAllPages((page, size) =>
       listMemberships(household.householdId, page, size), Number.POSITIVE_INFINITY)).items
@@ -48,6 +60,11 @@ export function MembersTab({ household, writable, onChanged }: Props) {
   const openMembers = actionMembers.data?.filter((item) => item.role === 'MEMBER' && item.validTo === null) ?? []
   const roleOptions = ROLES.map((value) => ({ value, label: t(`enum.MemberRole.${value}`) }))
   const statusOptions = PERIOD_STATES.map((value) => ({ value, label: t(`period.${value}`) }))
+
+  function updateSort(next: SortState) {
+    setPage(0)
+    setSort(next)
+  }
 
   return (
     <section className="bm-card" aria-labelledby="members-title">
@@ -70,16 +87,8 @@ export function MembersTab({ household, writable, onChanged }: Props) {
       </div>
       {writable && Boolean(actionMembers.error) &&
         <ErrorState error={actionMembers.error} onRetry={actionMembers.reload} />}
-      <QueryContent query={memberships} isEmpty={(data) => data.items.length === 0} empty={t('members.empty')}>
-        {(data) => {
-          const filtered = data.items.filter(
-            (m) =>
-              matchesOptions(m.role, roleFilter) &&
-              matchesText(m.relationshipToHead, relFilter) &&
-              matchesOptions(periodState(m.validFrom, m.validTo), statusFilter),
-          )
-          const rows = sortItems(filtered, sort, MEMBER_COMPARATORS)
-          return (
+      <QueryContent query={memberships} isEmpty={(data) => data.items.length === 0 && !hasClientFilter} empty={t('members.empty')}>
+        {(data) => (
           <>
             <div className="bm-table-wrap">
               <table className="bm-table" style={{ minWidth: 760 }}>
@@ -91,22 +100,24 @@ export function MembersTab({ household, writable, onChanged }: Props) {
                       columnKey="role"
                       sortMode="text"
                       sort={sort}
-                      onSort={setSort}
-                      filter={{ kind: 'options', options: roleOptions, selected: roleFilter, onChange: setRoleFilter }}
+                      onSort={updateSort}
+                      filter={{ kind: 'options', options: roleOptions, selected: roleFilter,
+                        onChange: (next) => { setPage(0); setRoleFilter(next) } }}
                     />
                     <ColumnHeader
                       label={t('members.relationship')}
                       columnKey="relationshipToHead"
                       sortMode="text"
                       sort={sort}
-                      onSort={setSort}
-                      filter={{ kind: 'text', value: relFilter, onChange: setRelFilter }}
+                      onSort={updateSort}
+                      filter={{ kind: 'text', value: relFilter, onChange: (next) => { setPage(0); setRelFilter(next) } }}
                     />
-                    <ColumnHeader label={t('period.effective')} columnKey="validFrom" sortMode="date" sort={sort} onSort={setSort} />
+                    <ColumnHeader label={t('period.effective')} columnKey="validFrom" sortMode="date" sort={sort} onSort={updateSort} />
                     <ColumnHeader
                       label={t('period.status')}
                       columnKey="status"
-                      filter={{ kind: 'options', options: statusOptions, selected: statusFilter, onChange: setStatusFilter }}
+                      filter={{ kind: 'options', options: statusOptions, selected: statusFilter,
+                        onChange: (next) => { setPage(0); setStatusFilter(next) } }}
                     />
                     {writable && (
                       <th scope="col" className="bm-actions">
@@ -116,7 +127,8 @@ export function MembersTab({ household, writable, onChanged }: Props) {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((membership) => (
+                  {data.items.length === 0 && <tr><td colSpan={writable ? 6 : 5}>{t('table.noResults')}</td></tr>}
+                  {data.items.map((membership) => (
                     <tr key={membership.membershipId}>
                       <th scope="row">
                         <PersonName id={membership.personId} />
@@ -149,8 +161,7 @@ export function MembersTab({ household, writable, onChanged }: Props) {
             </div>
             <Pagination data={data} onPage={setPage} />
           </>
-          )
-        }}
+        )}
       </QueryContent>
       {writable && <p className="bm-card__body bm-hint">{t('members.headCannotLeave')}</p>}
 

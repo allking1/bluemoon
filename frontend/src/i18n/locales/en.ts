@@ -66,6 +66,7 @@ const en: Translation = {
     notSpecified: 'Not specified',
   },
   table: {
+    noResults: 'No results match the filters.',
     sortAsc: 'A → Z',
     sortDesc: 'Z → A',
     sortNameAsc: 'Name A → Z',
@@ -1004,6 +1005,8 @@ const en: Translation = {
     approveHint: 'Approve only after confirming {{amount}} has arrived in the bank statement. This creates an official payment and updates invoice balances.',
     approveContributionHint: 'Confirm the bank statement shows the full voluntary contribution of {{amount}} and issue a receipt?',
     approveBankRef: 'Bank transaction reference (from statement)',
+    expiredApprovalHint: 'This QR has expired. Enter the time the funds arrived according to the bank statement, no later than {{date}}.',
+    receivedAfterExpiry: 'The funds must have arrived at or before the QR expiry time.',
     approveNote: 'Note (optional)',
     approveConfirm: 'Approve & record payment',
     reject: 'Reject',

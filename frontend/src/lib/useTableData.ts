@@ -14,6 +14,8 @@ type HybridOptions<T> = {
   page: number
   /** Nếu truyền sẽ ghi đè lựa chọn số dòng chung từ `usePageSize()`. */
   pageSize?: number
+  /** Giới hạn số dòng tải để lọc/sắp xếp toàn bộ. Mặc định là 500. */
+  maxClientRecords?: number
   sort: SortState
   clientFilter?: (item: T) => boolean
   hasClientFilter?: boolean
@@ -33,7 +35,7 @@ type FetchResult<T> = {
 /**
  * Hook Hybrid cho bảng phân trang:
  * - Khi không có sort/filter phía client: gọi API bình thường theo `page` và `pageSize` (từ `usePageSize()`).
- * - Khi có sort hoặc filter phía client: nếu tổng bản ghi <= 500, tự tải hết bằng `size = 100`
+ * - Khi có sort hoặc filter phía client: nếu tổng bản ghi nằm trong giới hạn, tự tải hết bằng `size = 100`
  *   rồi lọc/sắp xếp chính xác trên toàn tập và vẫn phân trang theo `pageSize`.
  */
 export function useHybridPagedTable<T>(options: HybridOptions<T>): QueryState<Paged<T>> {
@@ -43,6 +45,7 @@ export function useHybridPagedTable<T>(options: HybridOptions<T>): QueryState<Pa
     deps,
     page,
     pageSize = globalPageSize,
+    maxClientRecords = HYBRID_MAX_RECORDS,
     sort,
     clientFilter,
     hasClientFilter = false,
@@ -53,7 +56,7 @@ export function useHybridPagedTable<T>(options: HybridOptions<T>): QueryState<Pa
 
   const needAll = Boolean(sort) || hasClientFilter
   const [nonce, setNonce] = useState(0)
-  const fetchKey = JSON.stringify([...deps, pageSize, needAll ? 'all' : page, nonce])
+  const fetchKey = JSON.stringify([...deps, pageSize, needAll ? 'all' : page, maxClientRecords, nonce])
   const [result, setResult] = useState<FetchResult<T>>({ key: '', paged: undefined, allItems: null, error: null })
 
   const fetchRef = useRef(fetchPage)
@@ -70,7 +73,7 @@ export function useHybridPagedTable<T>(options: HybridOptions<T>): QueryState<Pa
         return
       }
       const first = await fetchRef.current(0, HYBRID_FETCH_SIZE)
-      if (first.totalElements > HYBRID_MAX_RECORDS) {
+      if (first.totalElements > maxClientRecords) {
         // Tập dữ liệu lớn: giữ tốc độ bằng cách chỉ lấy đúng trang hiện tại.
         const single = await fetchRef.current(page, pageSize)
         if (active) setResult({ key: fetchKey, paged: single, allItems: null, error: null })
@@ -92,7 +95,7 @@ export function useHybridPagedTable<T>(options: HybridOptions<T>): QueryState<Pa
     return () => {
       active = false
     }
-  }, [fetchKey, needAll, page, pageSize])
+  }, [fetchKey, needAll, page, pageSize, maxClientRecords])
 
   const reload = useCallback(() => setNonce((v) => v + 1), [])
   const settled = result.key === fetchKey
@@ -110,7 +113,7 @@ export function useHybridPagedTable<T>(options: HybridOptions<T>): QueryState<Pa
       return { items, page: safePage, size: pageSize, totalElements, totalPages }
     }
     if (!needAll) return result.paged
-    // Trường hợp fallback (> 500 bản ghi): lọc/sắp xếp trên trang hiện tại.
+    // Khi vượt giới hạn tải, lọc/sắp xếp trên trang hiện tại.
     const filtered = hasClientFilter && clientFilter ? result.paged.items.filter(clientFilter) : result.paged.items
     const sorted = sort ? sortItems(filtered, sort, comparators, getValue) : filtered
     return { ...result.paged, items: sorted }
