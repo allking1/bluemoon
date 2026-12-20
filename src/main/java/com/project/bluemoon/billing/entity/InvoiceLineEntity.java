@@ -78,8 +78,10 @@ public class InvoiceLineEntity {
         if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("unitPrice must be strictly positive");
         }
-        // Làm tròn tiền VND nguyên đồng HALF_UP theo L-09 (khớp ROUND(quantity * unit_price, 0) trong MySQL)
-        BigDecimal computedAmount = quantity.multiply(unitPrice).setScale(0, RoundingMode.HALF_UP);
+        // Làm tròn quantity/unitPrice về scale 4 trước rồi mới tính amount để khớp ROUND(quantity * unit_price, 0) trong MySQL (L-09)
+        BigDecimal roundedQuantity = quantity.setScale(4, RoundingMode.HALF_UP);
+        BigDecimal roundedUnitPrice = unitPrice.setScale(4, RoundingMode.HALF_UP);
+        BigDecimal computedAmount = roundedQuantity.multiply(roundedUnitPrice).setScale(0, RoundingMode.HALF_UP);
         if (computedAmount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Rounded line amount must be strictly positive");
         }
@@ -89,8 +91,8 @@ public class InvoiceLineEntity {
         this.descriptionSnapshot = descriptionSnapshot;
         this.calculationMethodSnapshot = calculationMethodSnapshot;
         this.unitOfMeasureSnapshot = unitOfMeasureSnapshot;
-        this.quantity = quantity.setScale(4, RoundingMode.HALF_UP);
-        this.unitPrice = unitPrice.setScale(4, RoundingMode.HALF_UP);
+        this.quantity = roundedQuantity;
+        this.unitPrice = roundedUnitPrice;
         this.amount = computedAmount;
         this.paidAmount = BigDecimal.ZERO;
     }

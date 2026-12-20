@@ -29,7 +29,7 @@ public interface FeeTypeRepository extends JpaRepository<FeeTypeEntity, Long> {
 
     @Query("""
             select f from FeeTypeEntity f
-            where (:feeCode is null or upper(f.feeCode) like concat('%', upper(:feeCode), '%'))
+            where (:feeCode is null or upper(f.feeCode) like concat('%', upper(:feeCode), '%') escape '\\')
               and (:method is null or f.calculationMethod = :method)
               and (:mandatory is null or f.mandatory = :mandatory)
               and (:active is null or f.active = :active)

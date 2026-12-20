@@ -72,7 +72,11 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class InvoiceService {
@@ -90,6 +94,7 @@ public class InvoiceService {
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
     private final ParkingCardLookup parkingCards;
+    private final TransactionTemplate newUnitTx;
 
 
     public InvoiceService(
@@ -100,8 +105,26 @@ public class InvoiceService {
             PropertyBillingLookup propertyBillingLookup,
             BillingPersonLookup billingPersonLookup,
             BillingActorAccess billingActorAccess,
-            Clock clock, 
-            ApplicationEventPublisher eventPublisher, ParkingCardLookup parkingCards) {
+            Clock clock,
+            ApplicationEventPublisher eventPublisher,
+            ParkingCardLookup parkingCards) {
+        this(invoices, invoiceLines, feeTypes, feeRates, propertyBillingLookup,
+                billingPersonLookup, billingActorAccess, clock, eventPublisher, parkingCards, null);
+    }
+
+    @Autowired
+    public InvoiceService(
+            InvoiceRepository invoices,
+            InvoiceLineRepository invoiceLines,
+            FeeTypeRepository feeTypes,
+            FeeRateRepository feeRates,
+            PropertyBillingLookup propertyBillingLookup,
+            BillingPersonLookup billingPersonLookup,
+            BillingActorAccess billingActorAccess,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher,
+            ParkingCardLookup parkingCards,
+            PlatformTransactionManager transactionManager) {
         this.invoices = invoices;
         this.invoiceLines = invoiceLines;
         this.feeTypes = feeTypes;
@@ -112,6 +135,13 @@ public class InvoiceService {
         this.clock = clock;
         this.eventPublisher = eventPublisher;
         this.parkingCards = parkingCards;
+        if (transactionManager != null) {
+            TransactionTemplate tpl = new TransactionTemplate(transactionManager);
+            tpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.newUnitTx = tpl;
+        } else {
+            this.newUnitTx = null;
+        }
     }
 
     @Transactional
@@ -176,7 +206,7 @@ public class InvoiceService {
         return toInvoiceResponse(saved);
     }
 
-    @Transactional
+    // Mỗi căn hộ chạy trong transaction REQUIRES_NEW riêng để 1 căn xung đột/lỗi không rollback cả lô.
     public MonthlyInvoiceGenerationResponse generateMonthlyBatch(
             GenerateMonthlyInvoicesRequest request) {
         long actorId = requireAccountantActorId();
@@ -267,94 +297,33 @@ public class InvoiceService {
                 continue;
             }
 
-            // Khóa FOR SHARE trên từng căn đủ điều kiện theo thứ tự unitId ASC để chống race với transferOwnership
-            Optional<BillingRecipient> lockedRecipientOpt =
-                    propertyBillingLookup.findBillingRecipientForMonthForShare(unit.id(), billingMonth);
-            if (lockedRecipientOpt.isEmpty()) {
-                skipped.add(new SkippedUnitGeneration(
-                        unit.id(),
-                        unit.unitCode(),
-                        "SKIPPED_MISSING_RESPONSIBILITY",
-                        "No billing responsibility effective on day 1 of billingMonth"));
-                continue;
-            }
-            BillingRecipient recipient = lockedRecipientOpt.get();
-
-            // Kiểm tra đủ đơn giá cho TẤT CẢ loại phí bắt buộc (L-09: thiếu đơn giá thì không lập)
-            List<InvoiceLineEntity> matchedLines = new ArrayList<>(mandatoryActiveTypes.size());
-            UnitVehicleCounts counts = vehicleCounts.getOrDefault(unit.id(), NO_VEHICLES);
-            String missingRateFeeCode = null;
-            for (FeeTypeEntity ft : mandatoryActiveTypes) {
-                BigDecimal quantity = switch (ft.getQuantitySource()) {
-                    case HOUSEHOLD_MOTORBIKE -> BigDecimal.valueOf(counts.motorbikeCount());
-                    case HOUSEHOLD_CAR -> BigDecimal.valueOf(counts.carCount());
-                    case MANUAL -> ft.getCalculationMethod() == CalculationMethod.AREA_RATE
-                            ? recipient.billableAreaM2() : BigDecimal.ONE;
-                };
-                if (ft.getQuantitySource() != QuantitySource.MANUAL && quantity.signum() == 0) {
-                    continue;
+            try {
+                UnitGenerationOutcome outcome = runInNewUnitTx(() -> generateSingleUnit(
+                        unit,
+                        billingMonth,
+                        monthStart,
+                        request.dueDate(),
+                        request.issueImmediately(),
+                        mandatoryActiveTypes,
+                        effectiveRatesByTypeAndUnitType,
+                        vehicleCounts,
+                        personNamesById,
+                        actorId,
+                        now));
+                if (outcome.created() != null) {
+                    created.add(outcome.created());
+                } else if (outcome.skipped() != null) {
+                    skipped.add(outcome.skipped());
                 }
-                FeeRateEntity rate = effectiveRatesByTypeAndUnitType.get(
-                        new FeeRateKey(ft.getId(), recipient.unitType()));
-                if (rate == null) {
-                    missingRateFeeCode = ft.getFeeCode();
-                    break;
-                }
-                matchedLines.add(new InvoiceLineEntity(matchedLines.size() + 1, ft.getId(), rate.getId(),
-                        ft.getFeeName(), ft.getCalculationMethod(), ft.getUnitOfMeasure(), quantity, rate.getUnitPrice()));
+            } catch (ConflictException ex) {
+                String reason = BillingErrors.INVOICE_MONTH_REQUIRES_REPLACEMENT.equals(ex.getCode())
+                        ? "SKIPPED_REQUIRES_MANUAL_REPLACEMENT"
+                        : "SKIPPED_ALREADY_EXISTS";
+                log.warn("Batch invoice generation skipped unit {} ({}): {}", unit.id(), reason, ex.getMessage());
+                skipped.add(new SkippedUnitGeneration(unit.id(), unit.unitCode(), reason, ex.getMessage()));
             }
-            if (missingRateFeeCode != null) {
-                skipped.add(new SkippedUnitGeneration(
-                        unit.id(),
-                        recipient.unitCode(),
-                        "SKIPPED_MISSING_FEE_RATE",
-                        "Missing fee rate for feeCode " + missingRateFeeCode
-                                + " and unitType " + recipient.unitType()));
-                continue;
-            }
-
-            if (matchedLines.isEmpty()) {
-                skipped.add(new SkippedUnitGeneration(
-                        unit.id(),
-                        recipient.unitCode(),
-                        "SKIPPED_NO_APPLICABLE_FEE_LINES",
-                        "No mandatory fee applies to this unit for the billing month"));
-                continue;
-            }
-
-            String billedPersonName = personNamesById.get(recipient.responsiblePersonId());
-            if (billedPersonName == null) {
-                billedPersonName = billingPersonLookup.resolvePersonNameSnapshot(recipient.responsiblePersonId());
-            }
-
-            String invoiceNumber = buildInvoiceNumber(billingMonth, recipient.unitCode(), 1);
-            InvoiceEntity invoice = new InvoiceEntity(
-                    invoiceNumber,
-                    recipient.unitId(),
-                    monthStart,
-                    1,
-                    recipient.responsibilityId(),
-                    recipient.responsiblePersonId(),
-                    billedPersonName,
-                    recipient.unitCode(),
-                    recipient.unitType(),
-                    recipient.billableAreaM2(),
-                    request.dueDate(),
-                    null,
-                    actorId,
-                    now);
-
-            matchedLines.forEach(invoice::addLine);
-
-            if (request.issueImmediately()) {
-                invoice.issue(actorId, now);
-            }
-            InvoiceEntity saved = saveInvoiceWithUniqueGuard(invoice);
-            publishIssuedNotificationIfIssued(saved);
-            created.add(toInvoiceSummary(saved));
         }
 
-        
         return new MonthlyInvoiceGenerationResponse(
                 billingMonth,
                 activeUnits.size(),
@@ -362,6 +331,119 @@ public class InvoiceService {
                 skipped.size(),
                 created,
                 skipped);
+    }
+
+    private UnitGenerationOutcome runInNewUnitTx(java.util.function.Supplier<UnitGenerationOutcome> action) {
+        if (newUnitTx == null) {
+            return action.get();
+        }
+        return newUnitTx.execute(status -> action.get());
+    }
+
+    private UnitGenerationOutcome generateSingleUnit(
+            UnitSummary unit,
+            YearMonth billingMonth,
+            LocalDate monthStart,
+            LocalDate dueDate,
+            boolean issueImmediately,
+            List<FeeTypeEntity> mandatoryActiveTypes,
+            Map<FeeRateKey, FeeRateEntity> effectiveRatesByTypeAndUnitType,
+            Map<Long, UnitVehicleCounts> vehicleCounts,
+            Map<Long, String> personNamesById,
+            long actorId,
+            Instant now) {
+        // Khóa FOR SHARE trên từng căn đủ điều kiện theo thứ tự unitId ASC để chống race với transferOwnership
+        Optional<BillingRecipient> lockedRecipientOpt =
+                propertyBillingLookup.findBillingRecipientForMonthForShare(unit.id(), billingMonth);
+        if (lockedRecipientOpt.isEmpty()) {
+            return UnitGenerationOutcome.skip(new SkippedUnitGeneration(
+                    unit.id(),
+                    unit.unitCode(),
+                    "SKIPPED_MISSING_RESPONSIBILITY",
+                    "No billing responsibility effective on day 1 of billingMonth"));
+        }
+        BillingRecipient recipient = lockedRecipientOpt.get();
+
+        // Kiểm tra đủ đơn giá cho TẤT CẢ loại phí bắt buộc (L-09: thiếu đơn giá thì không lập)
+        List<InvoiceLineEntity> matchedLines = new ArrayList<>(mandatoryActiveTypes.size());
+        UnitVehicleCounts counts = vehicleCounts.getOrDefault(unit.id(), NO_VEHICLES);
+        String missingRateFeeCode = null;
+        for (FeeTypeEntity ft : mandatoryActiveTypes) {
+            BigDecimal quantity = switch (ft.getQuantitySource()) {
+                case HOUSEHOLD_MOTORBIKE -> BigDecimal.valueOf(counts.motorbikeCount());
+                case HOUSEHOLD_CAR -> BigDecimal.valueOf(counts.carCount());
+                case MANUAL -> ft.getCalculationMethod() == CalculationMethod.AREA_RATE
+                        ? recipient.billableAreaM2() : BigDecimal.ONE;
+            };
+            if (ft.getQuantitySource() != QuantitySource.MANUAL && quantity.signum() == 0) {
+                continue;
+            }
+            FeeRateEntity rate = effectiveRatesByTypeAndUnitType.get(
+                    new FeeRateKey(ft.getId(), recipient.unitType()));
+            if (rate == null) {
+                missingRateFeeCode = ft.getFeeCode();
+                break;
+            }
+            matchedLines.add(new InvoiceLineEntity(matchedLines.size() + 1, ft.getId(), rate.getId(),
+                    ft.getFeeName(), ft.getCalculationMethod(), ft.getUnitOfMeasure(), quantity, rate.getUnitPrice()));
+        }
+        if (missingRateFeeCode != null) {
+            return UnitGenerationOutcome.skip(new SkippedUnitGeneration(
+                    unit.id(),
+                    recipient.unitCode(),
+                    "SKIPPED_MISSING_FEE_RATE",
+                    "Missing fee rate for feeCode " + missingRateFeeCode
+                            + " and unitType " + recipient.unitType()));
+        }
+
+        if (matchedLines.isEmpty()) {
+            return UnitGenerationOutcome.skip(new SkippedUnitGeneration(
+                    unit.id(),
+                    recipient.unitCode(),
+                    "SKIPPED_NO_APPLICABLE_FEE_LINES",
+                    "No mandatory fee applies to this unit for the billing month"));
+        }
+
+        String billedPersonName = personNamesById.get(recipient.responsiblePersonId());
+        if (billedPersonName == null) {
+            billedPersonName = billingPersonLookup.resolvePersonNameSnapshot(recipient.responsiblePersonId());
+        }
+
+        String invoiceNumber = buildInvoiceNumber(billingMonth, recipient.unitCode(), 1);
+        InvoiceEntity invoice = new InvoiceEntity(
+                invoiceNumber,
+                recipient.unitId(),
+                monthStart,
+                1,
+                recipient.responsibilityId(),
+                recipient.responsiblePersonId(),
+                billedPersonName,
+                recipient.unitCode(),
+                recipient.unitType(),
+                recipient.billableAreaM2(),
+                dueDate,
+                null,
+                actorId,
+                now);
+
+        matchedLines.forEach(invoice::addLine);
+
+        if (issueImmediately) {
+            invoice.issue(actorId, now);
+        }
+        InvoiceEntity saved = saveInvoiceWithUniqueGuard(invoice);
+        publishIssuedNotificationIfIssued(saved);
+        return UnitGenerationOutcome.create(toInvoiceSummary(saved));
+    }
+
+    private record UnitGenerationOutcome(InvoiceSummaryResponse created, SkippedUnitGeneration skipped) {
+        static UnitGenerationOutcome create(InvoiceSummaryResponse created) {
+            return new UnitGenerationOutcome(created, null);
+        }
+
+        static UnitGenerationOutcome skip(SkippedUnitGeneration skipped) {
+            return new UnitGenerationOutcome(null, skipped);
+        }
     }
 
     @Transactional
@@ -680,15 +762,20 @@ public class InvoiceService {
         LocalDate monthStart = billingMonth != null ? billingMonth.atDay(1) : null;
         Specification<InvoiceEntity> spec = InvoiceSpecifications.matches(
                 unitId, billedPersonId, monthStart, status, null, unitCode);
-        List<InvoiceEntity> matched = invoices.findAll(
+        Page<InvoiceEntity> matchedPage = invoices.findAll(
                 spec,
                 PageRequest.of(
                         0,
                         5000,
                         Sort.by(Sort.Direction.DESC, "billingMonth")
                                 .and(Sort.by(Sort.Direction.ASC, "unitCodeSnapshot"))
-                                .and(Sort.by(Sort.Direction.DESC, "id"))))
-                .getContent();
+                                .and(Sort.by(Sort.Direction.DESC, "id"))));
+        if (matchedPage.hasNext()) {
+            throw new BusinessException(
+                    "EXPORT_LIMIT_EXCEEDED",
+                    "Export matches more than 5,000 invoices; please narrow the filter criteria");
+        }
+        List<InvoiceEntity> matched = matchedPage.getContent();
         if (matched.isEmpty()) {
             return List.of();
         }
