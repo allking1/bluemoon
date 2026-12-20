@@ -14,17 +14,17 @@ public class ChatInputSanitizer {
     private static final Pattern EMAIL_PATTERN = Pattern.compile(
             "[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}");
 
-    // CCCD 12 chữ số của Việt Nam (bắt đầu bằng chữ số 0)
+    // CCCD 12 chữ số của Việt Nam (bắt đầu bằng chữ số 0, hỗ trợ phân tách khoảng trắng/gạch nối/dấu chấm)
     private static final Pattern CCCD_12_PATTERN = Pattern.compile(
-            "(?<!\\d)0\\d{11}(?!\\d)");
+            "(?<!\\d)0(?:[\\s.\\-]?\\d){11}(?!\\d)");
 
-    // Số điện thoại Việt Nam (0xxxxxxxxx hoặc +84xxxxxxxxx, 10-11 chữ số)
+    // Số điện thoại Việt Nam (0xxxxxxxxx, +84xxxxxxxxx, hoặc 84xxxxxxxxx, hỗ trợ phân tách khoảng trắng/gạch nối/dấu chấm)
     private static final Pattern VN_PHONE_PATTERN = Pattern.compile(
-            "(?<!\\d)(?:\\+84|0)\\d{9,10}(?!\\d)");
+            "(?<!\\d)(?:\\(\\+?84\\)|\\+?84|0)(?:[\\s.\\-]?\\d){9,10}(?!\\d)");
 
-    // CMND 9 chữ số cũ khi đi kèm từ khóa nhận diện (tránh che nhầm số tiền VND 9 chữ số như 100000000)
+    // CMND 9 chữ số cũ khi đi kèm từ khóa nhận diện (cờ (?iu) bật khớp chữ hoa/thường tiếng Việt Unicode)
     private static final Pattern LABELED_CMND_9_PATTERN = Pattern.compile(
-            "(?i)(cmnd|cccd|căn\\s*cước|số\\s*định\\s*danh)([^\\d]{0,12})(\\d{9})(?!\\d)");
+            "(?iu)(cmnd|cccd|căn\\s*cước|chứng\\s*minh\\s*nhân\\s*dân|số\\s*định\\s*danh|hộ\\s*chiếu|passport)([^\\d]{0,16})(\\d{9})(?!\\d)");
 
     public String sanitize(String text) {
         if (text == null || text.isBlank()) {
