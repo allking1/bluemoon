@@ -146,6 +146,13 @@ export const searchPaymentRequests = (params: {
   size: number
 }) => apiRequest<Paged<PaymentRequest>>(`/payment-requests${queryString(params)}`)
 
+export const listMyPaymentRequests = (params: {
+  campaignId?: number
+  status?: PaymentRequestStatus
+  page: number
+  size: number
+}) => apiRequest<Paged<PaymentRequest>>(`/payment-requests/my${queryString(params)}`)
+
 export const submitPaymentRequest = (id: number, body: { bankReference: string | null; note: string | null }) =>
   apiRequest<PaymentRequest>(`/payment-requests/${id}/submit`, { method: 'POST', json: body })
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { submitPaymentRequest, type PaymentRequest } from '../../api/collection'
 import { Alert } from '../../components/Alert'
@@ -13,11 +13,13 @@ import { formatVnd } from '../../lib/money'
 export function PaymentRequestQrDialog({
   request,
   mode,
+  allowTransfer = true,
   onClose,
   onChanged,
 }: {
   request: PaymentRequest
   mode: 'resident' | 'staff'
+  allowTransfer?: boolean
   onClose: () => void
   onChanged?: (req: PaymentRequest) => void
 }) {
@@ -29,6 +31,16 @@ export function PaymentRequestQrDialog({
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [copiedField, setCopiedField] = useState<'content' | 'amount' | null>(null)
+  const [pastDeadline, setPastDeadline] = useState(() => Date.parse(request.expiresAt) <= Date.now())
+
+  useEffect(() => {
+    if (active.status !== 'PENDING' || pastDeadline) return
+    const deadline = Date.parse(active.expiresAt)
+    const timer = window.setInterval(() => {
+      if (deadline <= Date.now()) setPastDeadline(true)
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [active.status, active.expiresAt, pastDeadline])
 
   async function handleCopy(text: string, field: 'content' | 'amount') {
     try {
@@ -59,8 +71,11 @@ export function PaymentRequestQrDialog({
     }
   }
 
-  const canResidentSubmit =
-    mode === 'resident' && (active.status === 'PENDING' || active.status === 'SUBMITTED')
+  const residentContribution = mode === 'resident' && active.items.some((item) => item.purposeType === 'CONTRIBUTION')
+  const expired = active.status === 'PENDING' && pastDeadline
+  const status = expired ? 'EXPIRED' : active.status
+  const canResidentSubmit = mode === 'resident' && (status === 'PENDING' || status === 'SUBMITTED')
+  const showTransfer = !residentContribution || (allowTransfer && status === 'PENDING')
 
   return (
     <Dialog title={t('paymentRequests.dialogTitleQr', { code: active.referenceCode })} wide onClose={onClose}>
@@ -68,19 +83,19 @@ export function PaymentRequestQrDialog({
         {error && <Alert tone="danger">{error}</Alert>}
         {successMsg && <Alert tone="info">{successMsg}</Alert>}
         <Alert tone="warning">{t('paymentRequests.demoNotice')}</Alert>
-        {mode === 'resident' && active.items.some((item) => item.purposeType === 'CONTRIBUTION') &&
-          <p className="bm-hint">{t('paymentRequests.contributionTransferWindow')}</p>}
+        {residentContribution && status === 'PENDING' &&
+          <p className="bm-hint">{t(showTransfer ? 'paymentRequests.contributionTransferWindow' : 'paymentRequests.reportOnly')}</p>}
 
         <div className="bm-qr-layout">
           <div className="bm-qr-box">
-            <QrCodeImage
+            {showTransfer && <QrCodeImage
               payload={active.qrPayload}
               alt={t('paymentRequests.qrAlt', { code: active.referenceCode })}
               size={220}
-            />
+            />}
             <StatusBadge
-              status={active.status}
-              label={t(`enum.PaymentRequestStatus.${active.status}`)}
+              status={status}
+              label={t(`enum.PaymentRequestStatus.${status}`)}
             />
             <span className="bm-hint">
               {t('paymentRequests.expiresAt')}: {formatDateTime(active.expiresAt)}
@@ -93,42 +108,46 @@ export function PaymentRequestQrDialog({
                 <dt>{t('paymentRequests.payer')}</dt>
                 <dd>{active.payerNameSnapshot}</dd>
               </div>
-              <div>
-                <dt>{t('paymentRequests.bankName')}</dt>
-                <dd>{active.bankInfo.bankName}</dd>
-              </div>
-              <div>
-                <dt>{t('paymentRequests.accountNo')}</dt>
-                <dd className="bm-tabular"><strong>{active.bankInfo.accountNo}</strong></dd>
-              </div>
-              <div>
-                <dt>{t('paymentRequests.accountName')}</dt>
-                <dd>{active.bankInfo.accountName}</dd>
-              </div>
+              {showTransfer && (
+                <>
+                  <div>
+                    <dt>{t('paymentRequests.bankName')}</dt>
+                    <dd>{active.bankInfo.bankName}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('paymentRequests.accountNo')}</dt>
+                    <dd className="bm-tabular"><strong>{active.bankInfo.accountNo}</strong></dd>
+                  </div>
+                  <div>
+                    <dt>{t('paymentRequests.accountName')}</dt>
+                    <dd>{active.bankInfo.accountName}</dd>
+                  </div>
+                </>
+              )}
               <div>
                 <dt>{t('paymentRequests.totalSelected')}</dt>
                 <dd className="bm-tabular">
                   <strong>{formatVnd(active.totalAmount)}</strong>{' '}
-                  <button
+                  {showTransfer && <button
                     type="button"
                     className="bm-btn bm-btn--link"
                     onClick={() => handleCopy(String(active.totalAmount), 'amount')}
                   >
                     {copiedField === 'amount' ? t('paymentRequests.copied') : t('paymentRequests.copyAmount')}
-                  </button>
+                  </button>}
                 </dd>
               </div>
               <div>
                 <dt>{t('paymentRequests.transferContent')}</dt>
                 <dd className="bm-tabular">
                   <strong>{active.transferContent}</strong>{' '}
-                  <button
+                  {showTransfer && <button
                     type="button"
                     className="bm-btn bm-btn--link"
                     onClick={() => handleCopy(active.transferContent, 'content')}
                   >
                     {copiedField === 'content' ? t('paymentRequests.copied') : t('paymentRequests.copyContent')}
-                  </button>
+                  </button>}
                 </dd>
               </div>
               <div>
@@ -184,7 +203,7 @@ export function PaymentRequestQrDialog({
         <div className="bm-dialog__actions">
           {canResidentSubmit && (
             <button type="button" className="bm-btn bm-btn--primary" disabled={busy} onClick={handleSubmitTransfer}>
-              {busy ? t('paymentRequests.submitting') : t('paymentRequests.submitBtn')}
+              {busy ? t('paymentRequests.submitting') : t(status === 'SUBMITTED' ? 'paymentRequests.updateTransferReport' : 'paymentRequests.submitBtn')}
             </button>
           )}
           <button type="button" className="bm-btn bm-btn--secondary" onClick={onClose}>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { searchPaymentRequests } from '../../api/collection'
+import { listMyPaymentRequests, searchPaymentRequests, type PaymentRequest } from '../../api/collection'
+import { PAGE_SIZE } from '../../api/page'
 import { Link, useNavigate, useParams } from 'react-router'
 import { closeCampaign, getCampaign, openCampaign, type Campaign } from '../../api/contribution'
 import { useIsAccountant, useIsManager } from '../../auth/useRoles'
@@ -8,14 +9,17 @@ import { Alert } from '../../components/Alert'
 import { PeriodBadge, StatusBadge } from '../../components/Badge'
 import { FormDialog } from '../../components/Dialog'
 import { PageHeader } from '../../components/PageHeader'
+import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
 import { lastEffectiveDay, periodState } from '../../lib/dates'
 import { formatDate, formatDateTime, formatPeriod } from '../../lib/format'
 import { campaignLookup } from '../../lib/lookups'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
+import { formatVnd } from '../../lib/money'
 import { NotFoundContent } from '../NotFoundPage'
 import { RecordPaymentDialog } from '../payments/RecordPaymentDialog'
+import { PaymentRequestQrDialog } from '../payments/PaymentRequestQrDialog'
 import { CampaignContributeQrDialog } from './CampaignContributeQrDialog'
 import { CampaignFormDialog } from './CampaignFormDialog'
 
@@ -39,6 +43,12 @@ function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }
   const backLabelKey = isResidentView ? 'nav.myCampaigns' : 'nav.campaigns'
   const navigate = useNavigate()
   const [dialog, setDialog] = useState<'edit' | 'open' | 'close' | 'record' | 'contributeQr' | null>(null)
+  const [requestPage, setRequestPage] = useState(0)
+  const [openRequest, setOpenRequest] = useState<PaymentRequest | null>(null)
+  const requests = useQuery(
+    () => isResidentView ? listMyPaymentRequests({ campaignId: id, page: requestPage, size: PAGE_SIZE }) : Promise.resolve(null),
+    [isResidentView, id, requestPage],
+  )
   const campaign = useQuery(() => getCampaign(id), [id])
   const reload = () => {
     campaignLookup.invalidate(id)
@@ -153,6 +163,54 @@ function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }
             ) : (
               <Alert tone="info">{t('campaigns.totalsPending')}</Alert>
             )}
+            {isResidentView && (
+              <section className="bm-card" aria-labelledby="my-contribution-requests">
+                <div className="bm-card__header">
+                  <h2 className="bm-card__title" id="my-contribution-requests">{t('paymentRequests.myContributions')}</h2>
+                </div>
+                <QueryContent query={requests} isEmpty={(result) => !result?.items.length} empty={t('paymentRequests.empty')}>
+                  {(result) => result && (
+                    <>
+                      <div className="bm-table-wrap">
+                        <table className="bm-table">
+                          <thead>
+                            <tr>
+                              <th scope="col">{t('paymentRequests.referenceCode')}</th>
+                              <th scope="col">{t('paymentRequests.amountVnd')}</th>
+                              <th scope="col">{t('paymentRequests.status')}</th>
+                              <th scope="col">{t('paymentRequests.expiresAt')}</th>
+                              <th scope="col">{t('common.actions')}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {result.items.map((request) => (
+                              <tr key={request.id}>
+                                <th scope="row">{request.referenceCode}</th>
+                                <td>{formatVnd(request.totalAmount)}</td>
+                                <td>
+                                  <StatusBadge status={request.status} label={t(`enum.PaymentRequestStatus.${request.status}`)} />
+                                  {request.approvedPaymentStatus === 'VOIDED' &&
+                                    <Alert tone="warning">{t('paymentRequests.approvedPaymentVoided')}</Alert>}
+                                </td>
+                                <td>{formatDateTime(request.expiresAt)}</td>
+                                <td>
+                                  <button type="button" className="bm-btn bm-btn--link" onClick={() => setOpenRequest(request)}>
+                                    {request.status === 'PENDING'
+                                      ? t(receiving ? 'paymentRequests.viewQr' : 'paymentRequests.submitBtn')
+                                      : t('paymentRequests.viewRequest')}
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <Pagination data={result} onPage={setRequestPage} />
+                    </>
+                  )}
+                </QueryContent>
+              </section>
+            )}
 
             {dialog === 'edit' && <CampaignFormDialog campaign={data} onClose={() => setDialog(null)} onSaved={reload} />}
             {dialog === 'open' && <TransitionDialog campaign={data} kind="open" onClose={() => setDialog(null)} onDone={reload} />}
@@ -165,8 +223,11 @@ function CampaignDetail({ id, view }: { id: number; view: 'staff' | 'resident' }
               />
             )}
             {dialog === 'contributeQr' && (
-              <CampaignContributeQrDialog campaign={data} onClose={() => setDialog(null)} />
+              <CampaignContributeQrDialog campaign={data} onClose={() => setDialog(null)}
+                onCreated={() => { setRequestPage(0); requests.reload() }} onChanged={requests.reload} />
             )}
+            {openRequest && <PaymentRequestQrDialog request={openRequest} mode="resident" allowTransfer={receiving}
+              onClose={() => { setOpenRequest(null); requests.reload() }} onChanged={requests.reload} />}
           </div>
         )
       }}

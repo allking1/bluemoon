@@ -15,9 +15,13 @@ import { PaymentRequestQrDialog } from '../payments/PaymentRequestQrDialog'
 export function CampaignContributeQrDialog({
   campaign,
   onClose,
+  onCreated,
+  onChanged,
 }: {
   campaign: Campaign
   onClose: () => void
+  onCreated?: () => void
+  onChanged?: () => void
 }) {
   const { t } = useTranslation()
   const household = useQuery(() => getMyHousehold(), [])
@@ -27,7 +31,7 @@ export function CampaignContributeQrDialog({
   const [created, setCreated] = useState<PaymentRequest | null>(null)
 
   if (created) {
-    return <PaymentRequestQrDialog request={created} mode="resident" onClose={onClose} />
+    return <PaymentRequestQrDialog request={created} mode="resident" onClose={onClose} onChanged={onChanged} />
   }
 
   async function handleSubmit() {
@@ -41,6 +45,7 @@ export function CampaignContributeQrDialog({
     try {
       const req = await createCampaignPaymentRequest(campaign.campaignId, parsed)
       setCreated(req)
+      onCreated?.()
     } catch (err) {
       setError(errorMessage(err))
     } finally {
