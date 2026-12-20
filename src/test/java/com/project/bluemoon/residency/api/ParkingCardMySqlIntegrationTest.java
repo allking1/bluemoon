@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -250,7 +251,8 @@ class ParkingCardMySqlIntegrationTest {
         String cancelPath = base + "/occupancy-changes/" + changeId + "/cancel";
         JsonNode cancellation = send(cancelPath, manager, Map.of(), 409);
         assertEquals("OCCUPANCY_HAS_PARKING_CARDS", cancellation.path("errorCode").asText());
-        assertTrue(cancellation.path("detail").asText().contains(number + " (" + plate + ")"));
+        assertTrue(cancellation.path("detail").asText().contains(number + " (FUTURE"
+                + suffix.toUpperCase(Locale.ROOT) + ")"));
         assertEquals("OCCUPANCY_HAS_PARKING_CARDS",
                 send(base + "/occupancies/" + occupancy + "/leave", manager, Map.of("validTo", cardStart), 409)
                         .path("errorCode").asText());
@@ -281,7 +283,7 @@ class ParkingCardMySqlIntegrationTest {
         JsonNode blocked = send(leave, manager, Map.of("validTo", today), 409);
         assertEquals("OCCUPANCY_HAS_PARKING_CARDS", blocked.path("errorCode").asText());
         assertTrue(blocked.path("detail").asText().contains(
-                (cardNumber + " (" + plate + ")").toUpperCase(Locale.ROOT)));
+                (cardNumber + " (CAR" + suffix + ")").toUpperCase(Locale.ROOT)));
         revoke(card, today);
         send(leave, manager, Map.of("validTo", today), 200);
     }
@@ -372,6 +374,32 @@ class ParkingCardMySqlIntegrationTest {
                 send(base + "/close", manager, Map.of("closedOn", expiry.minusDays(1)), 409)
                         .path("errorCode").asText());
         send(base + "/close", manager, Map.of("closedOn", expiry), 200);
+    }
+
+    @Test
+    void canonicalizesPlatesForBothReservationAndSearch() throws Exception {
+        var resident = fixtures.createActiveAccount("USER", "parking-canonical");
+        LocalDate from = fixtures.today().minusDays(3);
+        long household = createHousehold(resident.personId(), "CAN", from);
+        moveIn(household, newUnit("CAN"), from);
+        String issue = "/api/v1/households/" + household + "/parking-cards";
+        var original = send(issue, manager, Map.of(
+                "vehicleType", "CAR", "licensePlate", "51K74625", "cardNumber", " demo-pc-001 "), 201);
+        assertEquals("51K74625", original.path("licensePlate").asText());
+        assertEquals("DEMO-PC-001", original.path("cardNumber").asText());
+
+        assertEquals("PARKING_CARD_PLATE_EXISTS", send(issue, manager, Map.of(
+                "vehicleType", "CAR", "licensePlate", "51K-746.25", "cardNumber", "DEMO-PC-002"),
+                409).path("errorCode").asText());
+        assertEquals("PARKING_CARD_PLATE_EXISTS", send("/api/v1/parking-cards/requests", resident.token(),
+                Map.of("vehicleType", "CAR", "licensePlate", " 51k 746.25 "),
+                409).path("errorCode").asText());
+        mvc.perform(get("/api/v1/parking-cards").param("licensePlate", "51K-746.25")
+                        .header("Authorization", "Bearer " + manager))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.items[0].cardId").value(original.path("cardId").asLong()))
+                .andExpect(jsonPath("$.items[0].licensePlate").value("51K74625"));
     }
 
     private long createHousehold(long personId, String key, LocalDate from) throws Exception {

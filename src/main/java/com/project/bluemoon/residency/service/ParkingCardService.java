@@ -95,9 +95,9 @@ public class ParkingCardService {
             lockActiveHousehold(householdId);
             LocalDate validFrom = defaultDate(request.validFrom());
             requireEligibleResidence(householdId, validFrom);
-            requireNoOverlappingPeriod(request.licensePlate(), null, validFrom);
             ParkingCard card = newRequest(householdId, null, actorId, request.vehicleType(),
                     request.licensePlate(), request.vehicleDescription());
+            requireNoOverlappingPeriod(card.getLicensePlate(), null, validFrom);
             activate(card, request.cardNumber(), validFrom, null, actorId);
             return response(card);
         });
@@ -186,7 +186,8 @@ public class ParkingCardService {
         }
         List<ParkingCardStatus> selectedStatuses = searchValues(statuses, status, ParkingCardStatus.values());
         List<ParkingVehicleType> selectedTypes = searchValues(vehicleTypes, type, ParkingVehicleType.values());
-        return PageResponse.from(cards.search(householdId, selectedStatuses, selectedTypes, uppercase(plate),
+        String normalizedPlate = clean(ParkingCardRequests.normalizePlate(plate));
+        return PageResponse.from(cards.search(householdId, selectedStatuses, selectedTypes, normalizedPlate,
                 uppercase(number), unitId, today(), validFromFrom, validFromTo, pageRequest(page, size)),
                 ParkingCardService::response);
     }

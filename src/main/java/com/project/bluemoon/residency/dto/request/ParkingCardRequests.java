@@ -15,7 +15,7 @@ public final class ParkingCardRequests {
             @NotBlank @Size(max = 32) String licensePlate,
             @Size(max = 200) String vehicleDescription) {
         public Submit {
-            licensePlate = normalizeIdentifier(licensePlate);
+            licensePlate = normalizePlate(licensePlate);
         }
     }
 
@@ -26,8 +26,8 @@ public final class ParkingCardRequests {
             @NotBlank @Size(max = 40) String cardNumber,
             LocalDate validFrom) {
         public Issue {
-            licensePlate = normalizeIdentifier(licensePlate);
-            cardNumber = normalizeIdentifier(cardNumber);
+            licensePlate = normalizePlate(licensePlate);
+            cardNumber = normalizeCardNumber(cardNumber);
         }
     }
 
@@ -36,7 +36,7 @@ public final class ParkingCardRequests {
             LocalDate validFrom,
             @Size(max = 255) String reviewReason) {
         public Approve {
-            cardNumber = normalizeIdentifier(cardNumber);
+            cardNumber = normalizeCardNumber(cardNumber);
         }
     }
 
@@ -44,7 +44,11 @@ public final class ParkingCardRequests {
 
     public record Revoke(LocalDate validTo, @NotBlank @Size(max = 255) String reason) {}
 
-    private static String normalizeIdentifier(String value) {
+    public static String normalizePlate(String value) {
+        return value == null ? null : value.replaceAll("[\\s\\-.]+", "").toUpperCase(Locale.ROOT);
+    }
+
+    private static String normalizeCardNumber(String value) {
         return value == null ? null : value.trim().toUpperCase(Locale.ROOT);
     }
 }
