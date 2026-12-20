@@ -29,12 +29,21 @@ public interface NotificationMessageRepository extends JpaRepository<Notificatio
               AND (:category IS NULL OR m.category = :category)
               AND (:sourceType IS NULL OR m.sourceType = :sourceType)
               AND (:targetType IS NULL OR m.targetType = :targetType)
+              AND (
+                    m.sourceType = com.project.bluemoon.notification.entity.NotificationSourceType.MANUAL
+                    OR (
+                        m.category IN :allowedSystemCategories
+                        AND (:allowParkingSystem = true OR m.referenceType IS NULL OR m.referenceType <> 'PARKING_CARD')
+                    )
+              )
             """)
     Page<Long> searchIds(
             @Param("status") NotificationMessageStatus status,
             @Param("category") NotificationCategory category,
             @Param("sourceType") NotificationSourceType sourceType,
             @Param("targetType") NotificationTargetType targetType,
+            @Param("allowedSystemCategories") Collection<NotificationCategory> allowedSystemCategories,
+            @Param("allowParkingSystem") boolean allowParkingSystem,
             Pageable pageable);
 
     List<NotificationMessage> findAllByIdIn(Collection<Long> ids);

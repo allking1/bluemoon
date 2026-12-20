@@ -15,11 +15,6 @@ import { currentMonth } from '../../lib/dates'
 import { formatDate, formatMonth } from '../../lib/format'
 import { formatVnd } from '../../lib/money'
 import {
-  compareDate,
-  compareNumber,
-  compareRank,
-  compareText,
-  compareVietnameseName,
   matchesDateRange,
   matchesMonth,
   matchesText,
@@ -32,20 +27,9 @@ import { useDownload } from '../../lib/useDownload'
 import { useHybridPagedTable } from '../../lib/useTableData'
 import { GenerateMonthlyDialog } from './GenerateMonthlyDialog'
 import { InvoiceFormDialog } from './InvoiceFormDialog'
+import { INVOICE_COMPARATORS, matchInvoiceStatuses, PAYMENT_STATUS_OPTIONS } from './invoiceTableUtils'
 
 type Filters = { month: string; status: InvoiceStatus | ''; unitCode: string }
-const PAYMENT_STATUS_OPTIONS: readonly InvoicePaymentStatus[] = ['UNPAID', 'PARTIALLY_PAID', 'PAID']
-
-const INVOICE_COMPARATORS = {
-  invoiceNumber: (a: InvoiceSummary, b: InvoiceSummary) => compareText(a.invoiceNumber, b.invoiceNumber),
-  unitCodeSnapshot: (a: InvoiceSummary, b: InvoiceSummary) => compareText(a.unitCodeSnapshot, b.unitCodeSnapshot),
-  billingMonth: (a: InvoiceSummary, b: InvoiceSummary) => compareDate(a.billingMonth, b.billingMonth),
-  billedPersonNameSnapshot: (a: InvoiceSummary, b: InvoiceSummary) => compareVietnameseName(a.billedPersonNameSnapshot, b.billedPersonNameSnapshot),
-  totalAmount: (a: InvoiceSummary, b: InvoiceSummary) => compareNumber(a.totalAmount, b.totalAmount),
-  remainingAmount: (a: InvoiceSummary, b: InvoiceSummary) => compareNumber(a.remainingAmount, b.remainingAmount),
-  status: (a: InvoiceSummary, b: InvoiceSummary) => compareRank(INVOICE_STATUSES)(a.status, b.status),
-  dueDate: (a: InvoiceSummary, b: InvoiceSummary) => compareDate(a.dueDate, b.dueDate),
-}
 
 export type InvoiceColumnFilters = {
   invoiceNumber: string
@@ -64,15 +48,6 @@ const EMPTY_INVOICE_COLUMN_FILTERS: InvoiceColumnFilters = {
   billedPerson: '',
   statuses: [],
   dueDate: { from: '', to: '' },
-}
-
-function matchInvoiceStatuses(invoice: InvoiceSummary, selected: readonly string[]): boolean {
-  if (selected.length === 0) return true
-  const docStatuses = selected.filter((s) => (INVOICE_STATUSES as readonly string[]).includes(s))
-  const payStatuses = selected.filter((s) => (PAYMENT_STATUS_OPTIONS as readonly string[]).includes(s))
-  const docOk = docStatuses.length === 0 || docStatuses.includes(invoice.status)
-  const payOk = payStatuses.length === 0 || (invoice.status === 'ISSUED' && payStatuses.includes(invoice.paymentStatus))
-  return docOk && payOk
 }
 
 /** Hóa đơn theo kỳ (BM-011, BM-012). Kế toán lập/phát hành; ban quản lý xem. */
@@ -362,6 +337,11 @@ export function InvoiceTable({
           </tr>
         </thead>
         <tbody>
+          {visibleItems.length === 0 && (
+            <tr>
+              <td colSpan={showUnit ? 8 : 7}>{t('table.noResults')}</td>
+            </tr>
+          )}
           {visibleItems.map((invoice) => (
             <tr key={invoice.id}>
               <th scope="row">

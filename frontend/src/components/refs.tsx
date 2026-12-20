@@ -9,12 +9,8 @@ export function PersonName({ id }: { id: number }) {
   const canRead = useCanReadPersons()
   const query = useQuery(() => (canRead ? personLookup.get(id) : Promise.resolve(null)), [id, canRead])
   const name = query.data?.fullName
-  return (
-    <span>
-      {name && <>{name} </>}
-      <span className={name ? 'bm-muted bm-tabular' : 'bm-tabular'}>#{id}</span>
-    </span>
-  )
+  if (name) return <span>{name}</span>
+  return <span className="bm-tabular bm-muted">#{id}</span>
 }
 
 export function UnitRef({ id }: { id: number }) {

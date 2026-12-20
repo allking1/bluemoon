@@ -431,7 +431,14 @@ public class InvoiceExcelExporter {
     }
 
     private static String safeText(String text) {
-        return text == null ? "" : text;
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        char first = text.charAt(0);
+        if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
+            return "'" + text;
+        }
+        return text;
     }
 
     private static String formatMonth(YearMonth month) {

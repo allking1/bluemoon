@@ -24,4 +24,4 @@ Nguyên tắc tổ chức:
 
 - Sau mỗi Sprint Review, cập nhật roadmap theo Increment thực tế và kết quả kiểm chứng; không khai khống hạng mục chưa đạt DoD.
 - Giữ ổn định Backlog ID; khi phát hiện trùng mã (như `BM-022` từng dùng cho cả Notification và Chatbot ở Sprint 3), chuẩn hóa mã mới (`BM-023`) và ghi vết minh bạch trong [backlog.md](backlog.md) và file Sprint liên quan.
-- Phạm vi V2 ngoài kế hoạch hiện tại: parking, điện/nước/internet, gửi email/SSE, thanh toán trực tuyến/đối soát tự động, refund/prepayment (xem [domain.md](domain.md#7-ngoài-v1)).
+- Phạm vi V2 ngoài kế hoạch hiện tại: điện/nước/internet, gửi email/SSE, thanh toán trực tuyến/đối soát tự động, refund/prepayment (xem [domain.md](domain.md#7-ngoài-v1)). *(Quản lý thẻ gửi xe `BM-024` đã được triển khai trên `main`.)*

@@ -10,12 +10,15 @@ import com.project.bluemoon.identity.dto.response.AuthUserResponse;
 import com.project.bluemoon.identity.dto.response.MessageResponse;
 import com.project.bluemoon.identity.dto.response.UserProfileResponse;
 import com.project.bluemoon.identity.service.AuthCookieProperties;
+import com.project.bluemoon.identity.service.AuthRateLimiter;
 import com.project.bluemoon.identity.service.AuthService;
 import com.project.bluemoon.identity.service.AuthSessionResult;
 import com.project.bluemoon.identity.service.RefreshTokenReuseException;
 import com.project.bluemoon.identity.service.RegistrationService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
@@ -30,25 +33,43 @@ public class AuthController {
     private final AuthService authService;
     private final RegistrationService registrationService;
     private final AuthCookieProperties cookieProperties;
+    private final AuthRateLimiter rateLimiter;
 
     public AuthController(AuthService authService,
                           RegistrationService registrationService,
                           AuthCookieProperties cookieProperties) {
+        this(authService, registrationService, cookieProperties, null);
+    }
+
+    @Autowired
+    public AuthController(AuthService authService,
+                          RegistrationService registrationService,
+                          AuthCookieProperties cookieProperties,
+                          AuthRateLimiter rateLimiter) {
         this.authService = authService;
         this.registrationService = registrationService;
         this.cookieProperties = cookieProperties;
+        this.rateLimiter = rateLimiter;
     }
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request,
+                                              HttpServletRequest httpRequest,
                                               HttpServletResponse response) {
+        if (rateLimiter != null) {
+            rateLimiter.checkLogin(httpRequest.getRemoteAddr(), request.getUsername());
+        }
         AuthSessionResult result = authService.login(request);
         setRefreshCookie(response, result.refreshToken(), result.refreshCookieMaxAgeSeconds());
         return ResponseEntity.ok(result.response());
     }
 
     @PostMapping("/register")
-    public ResponseEntity<AuthUserResponse> register(@Valid @RequestBody RegisterRequest request) {
+    public ResponseEntity<AuthUserResponse> register(@Valid @RequestBody RegisterRequest request,
+                                                     HttpServletRequest httpRequest) {
+        if (rateLimiter != null) {
+            rateLimiter.checkRegister(httpRequest.getRemoteAddr());
+        }
         AuthUserResponse response = registrationService.register(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }

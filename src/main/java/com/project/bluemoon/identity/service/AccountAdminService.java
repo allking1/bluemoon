@@ -153,6 +153,11 @@ public class AccountAdminService {
             throw new BusinessException("SELF_MODIFICATION_BLOCKED", "Không được phép tự thu hồi vai trò của chính mình");
         }
 
+        // Khóa trước danh sách ADMIN ACTIVE theo thứ tự ID tăng dần để chống race mất ADMIN cuối cùng và deadlock.
+        List<UserAccount> activeAdmins = roleCode == RoleCode.ADMIN
+                ? accountRepository.findActiveByRoleCodeWithLock(AccountStatus.ACTIVE, RoleCode.ADMIN)
+                : List.of();
+
         UserAccount targetAccount = accountRepository.findWithRolesById(targetAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", targetAccountId));
 
@@ -161,6 +166,12 @@ public class AccountAdminService {
 
         if (!targetAccount.hasRole(roleCode)) {
             throw new BusinessException("ROLE_NOT_FOUND", "Tài khoản không có vai trò " + roleCode);
+        }
+
+        if (roleCode == RoleCode.ADMIN
+                && targetAccount.getStatus() == AccountStatus.ACTIVE
+                && activeAdmins.size() <= 1) {
+            throw new BusinessException("LAST_ADMIN_BLOCKED", "Không thể thu hồi vai trò của quản trị viên hoạt động cuối cùng");
         }
 
         AppRole role = appRoleRepository.findByRoleCode(roleCode)
@@ -187,8 +198,18 @@ public class AccountAdminService {
             throw new BusinessException("SELF_MODIFICATION_BLOCKED", "Không thể tự vô hiệu hóa tài khoản của chính mình");
         }
 
+        // Khóa danh sách ADMIN ACTIVE theo thứ tự ID tăng dần trước khi khóa target để tránh mất ADMIN cuối cùng.
+        List<UserAccount> activeAdmins = accountRepository.findActiveByRoleCodeWithLock(
+                AccountStatus.ACTIVE, RoleCode.ADMIN);
+
         UserAccount targetAccount = accountRepository.findByIdWithLock(targetAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", targetAccountId));
+
+        if (targetAccount.getStatus() == AccountStatus.ACTIVE
+                && targetAccount.hasRole(RoleCode.ADMIN)
+                && activeAdmins.size() <= 1) {
+            throw new BusinessException("LAST_ADMIN_BLOCKED", "Không thể vô hiệu hóa quản trị viên hoạt động cuối cùng");
+        }
 
         UserAccount adminAccount = accountRepository.findById(adminAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản quản trị", "id", adminAccountId));
@@ -211,8 +232,18 @@ public class AccountAdminService {
     @Transactional
     public UserProfileResponse enableAccount(Long targetAccountId) {
         long adminAccountId = currentAccount.requireActive("ADMIN");
+        // Khóa danh sách ADMIN ACTIVE theo thứ tự ID tăng dần trước khi khóa target để tránh mất ADMIN cuối cùng.
+        List<UserAccount> activeAdmins = accountRepository.findActiveByRoleCodeWithLock(
+                AccountStatus.ACTIVE, RoleCode.ADMIN);
+
         UserAccount targetAccount = accountRepository.findByIdWithLock(targetAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", targetAccountId));
+
+        if (targetAccount.getStatus() == AccountStatus.ACTIVE
+                && targetAccount.hasRole(RoleCode.ADMIN)
+                && activeAdmins.size() <= 1) {
+            throw new BusinessException("LAST_ADMIN_BLOCKED", "Không thể vô hiệu hóa quản trị viên hoạt động cuối cùng");
+        }
 
         UserAccount adminAccount = accountRepository.findById(adminAccountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản quản trị", "id", adminAccountId));

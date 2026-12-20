@@ -21,7 +21,6 @@ export type AuthUser = {
 export type AuthResponse = {
   accessToken: string
   expiresIn: number
-  refreshToken: string
   user: AuthUser
 }
 

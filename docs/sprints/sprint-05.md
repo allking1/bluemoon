@@ -18,13 +18,13 @@ Ban quản trị đối chiếu được báo cáo tài chính và thống kê c
 
 | Backlog ID | Hành vi/kết quả | Acceptance / phụ thuộc | Ước lượng nhóm | Owner |
 |---|---|---|---|---|
-| BM-017 | Xây dựng API báo cáo thu, còn phải thu và đóng góp trong module `reporting/` đối chiếu được về dữ liệu nguồn, kiểm tra quyền chặt | [backlog.md](../backlog.md#5-acceptance-draft-contribution-và-reporting), [architecture.md](../architecture.md) | Chưa ước lượng | Chưa nhận |
-| BM-018 | Xây dựng API tra cứu/tổng hợp hộ, nhân khẩu và cư trú theo ngày/trạng thái trong `reporting/` (không suy tài khoản là cư dân) | [backlog.md](../backlog.md#5-acceptance-draft-contribution-và-reporting) | Chưa ước lượng | Chưa nhận |
+| BM-017 | Xây dựng API báo cáo thu, còn phải thu và đóng góp trong module `reporting/` đối chiếu được về dữ liệu nguồn, kiểm tra quyền chặt | [backlog.md](../backlog.md#5-acceptance--bằng-chứng-kiểm-chứng-bm-015bm-024), [architecture.md](../architecture.md) | Chưa ước lượng | Chưa nhận |
+| BM-018 | Xây dựng API tra cứu/tổng hợp hộ, nhân khẩu và cư trú theo ngày/trạng thái trong `reporting/` (không suy tài khoản là cư dân) | [backlog.md](../backlog.md#5-acceptance--bằng-chứng-kiểm-chứng-bm-015bm-024) | Chưa ước lượng | Chưa nhận |
 | BM-019 | Hoàn thiện kịch bản dùng API tích hợp (collection/script dữ liệu giả) và hướng dẫn bàn giao khớp contract | Phụ thuộc các `docs/api/*.md` | Chưa ước lượng | Chưa nhận |
 | BM-020 (phần còn lại) | Diễn tập backup & restore MySQL trên DB thử nghiệm và ghi bằng chứng; hoàn thiện `deploy/create-admin.ps1` trên Windows; truyền `AUTH_REFRESH_COOKIE_SECURE=true` trong `docker-compose.tls.yml` | [deploy/README.md](../../deploy/README.md) | Chưa ước lượng | Chưa nhận |
 | BM-021 (hardening FE) | Sửa `RecordPaymentDialog` chỉ đổi `Idempotency-Key` khi lỗi `4xx`; xóa cache `lookups.ts` khi `logout()`/`endSession()`; bỏ `refreshToken` thừa trong `auth.ts`; gom gọi trùng `unread-count` giữa `AppShell`/`HomePage`; chuyển `disableAccount` sang JSON body | Báo cáo Code Review FE | Chưa ước lượng | Chưa nhận |
 
-- **Ngoài phạm vi Sprint 5:** Các tính năng V2 trong [domain.md](../domain.md#7-ngoài-v1) (gửi email/SSE, thanh toán trực tuyến/đối soát tự động, refund/prepayment, parking, điện/nước/internet).
+- **Ngoài phạm vi Sprint 5:** Các tính năng V2 trong [domain.md](../domain.md#7-ngoài-v1) (gửi email/SSE, thanh toán trực tuyến/đối soát tự động, refund/prepayment, điện/nước/internet). *(Thẻ gửi xe `BM-024` đã triển khai trên `main`.)*
 
 ## 4. Kế hoạch thực hiện
 

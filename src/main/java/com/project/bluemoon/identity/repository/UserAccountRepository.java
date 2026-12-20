@@ -35,6 +35,19 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, Long> 
     Optional<UserAccount> findByIdWithLock(@Param("id") Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT DISTINCT u FROM UserAccount u
+            JOIN u.userRoles ur
+            JOIN ur.role r
+            WHERE u.status = :status
+              AND r.roleCode = :roleCode
+            ORDER BY u.id ASC
+            """)
+    List<UserAccount> findActiveByRoleCodeWithLock(
+            @Param("status") AccountStatus status,
+            @Param("roleCode") RoleCode roleCode);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM UserAccount u WHERE u.username = :username")
     Optional<UserAccount> findByUsernameWithLock(@Param("username") String username);
 

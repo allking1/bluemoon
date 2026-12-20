@@ -812,7 +812,15 @@ class PaymentRequestIntegrationTest {
                         .header("Authorization", "Bearer " + resident).contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(Map.of("bankReference", reference))))
                 .andExpect(status().isOk());
-        var approved = mvc.perform(post(approve, requestId).header("Authorization", "Bearer " + accountant))
+        // ADR-001 #3: bỏ trống bankReference phải bị từ chối 422 kể cả khi cư dân đã gửi residentBankRef.
+        mvc.perform(post(approve, requestId).header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_BANK_REFERENCE"));
+        // Kế toán xác nhận lại mã giao dịch đối soát từ sao kê -> 200 APPROVED.
+        var approved = mvc.perform(post(approve, requestId)
+                        .header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of("bankReference", reference))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPROVED")).andReturn();
         long paymentId = mapper.readTree(approved.getResponse().getContentAsString()).path("approvedPaymentId").asLong();
         mvc.perform(get("/api/v1/payments/{id}", paymentId).header("Authorization", "Bearer " + accountant))

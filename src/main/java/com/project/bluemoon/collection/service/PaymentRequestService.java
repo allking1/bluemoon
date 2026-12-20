@@ -180,7 +180,7 @@ public class PaymentRequestService {
                     line.invoiceLineId(), line.remainingAmount().setScale(0, RoundingMode.UNNECESSARY));
         }
 
-        List<PaymentRequestEntity> open = requests.findOpenByInvoiceId(invoiceId, OPEN_STATUSES);
+        List<PaymentRequestEntity> open = requests.lockOpenByInvoiceId(invoiceId, OPEN_STATUSES);
         List<PaymentRequestEntity> toUpdate = new ArrayList<>();
         for (PaymentRequestEntity req : open) {
             if (!req.isExpiredAt(now) && matchesFeeLinesExactly(req, expectedAmounts)) {
@@ -485,8 +485,10 @@ public class PaymentRequestService {
             throw new BusinessException(CollectionErrors.INVALID_RECEIVED_AT,
                     "Received time cannot precede the payment request creation time");
         }
-        String bankRef = firstNonBlank(request != null ? request.bankReference() : null,
-                locked.getResidentBankRef());
+        // Bắt buộc kế toán gửi bankReference đã đối soát sao kê; không tự lấy residentBankRef khi bỏ trống.
+        String bankRef = request != null && request.bankReference() != null
+                ? request.bankReference().trim()
+                : "";
         if (bankRef.isBlank()) {
             throw new BusinessException(CollectionErrors.INVALID_BANK_REFERENCE,
                     "Bank transaction reference from statement is required");

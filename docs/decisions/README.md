@@ -13,7 +13,11 @@ Ví dụ: chọn policy JWT/refresh, thay chủ quản Person, chọn mô hình 
 - `Superseded`: có quyết định mới thay thế, giữ liên kết và lý do.
 - `Rejected`: đã xem xét và không chọn, giữ lý do nếu hữu ích.
 
-Các baseline kỹ thuật v0.2 nằm ở AGENTS/architecture. Person thuộc Identity là baseline tổ chức code; thay đổi có hệ quả đáng kể thì ghi ADR. Chưa có ADR được ghi Accepted; điểm mở nằm ở `domain.md`, không tạo danh sách câu hỏi thứ hai.
+Các baseline kỹ thuật v0.2 nằm ở AGENTS/architecture. Person thuộc Identity là baseline tổ chức code; thay đổi có hệ quả đáng kể thì ghi ADR. Điểm mở nghiệp vụ nằm ở `domain.md`, không tạo danh sách câu hỏi thứ hai.
+
+## Danh sách ADR
+
+- [ADR-001: Rà soát toàn diện, Hardening bảo mật & Refactor kiến trúc (2026-12-20)](ADR-001-full-audit-and-refactor.md) — `Accepted` (chờ kiểm chứng đầy đủ trên MySQL test & PR review)
 
 ## 3. Mẫu
 

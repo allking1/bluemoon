@@ -189,9 +189,7 @@ export function PersonsPage() {
                   <tbody>
                     {data.items.map((person) => (
                       <tr key={person.id}>
-                        <th scope="row">
-                          {person.fullName} <span className="bm-muted bm-tabular">#{person.id}</span>
-                        </th>
+                        <th scope="row">{person.fullName}</th>
                         <td className="bm-tabular">{formatDate(person.dateOfBirth)}</td>
                         <td>{person.gender ? t(`enum.Gender.${person.gender}`) : '—'}</td>
                         <td className="bm-tabular">{person.identityNumber ?? '—'}</td>

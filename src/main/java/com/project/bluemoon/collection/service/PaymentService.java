@@ -3,7 +3,6 @@ package com.project.bluemoon.collection.service;
 import com.project.bluemoon.billing.api.BillingObligationGateway;
 import com.project.bluemoon.billing.api.FeeAllocationCommand;
 import com.project.bluemoon.billing.api.FeeReceiptAllocation;
-import com.project.bluemoon.billing.api.FeeReceiptAllocation;
 import com.project.bluemoon.collection.dto.request.ReceiptAllocationRequest;
 import com.project.bluemoon.collection.dto.request.RecordPaymentRequest;
 import com.project.bluemoon.collection.dto.request.VoidPaymentRequest;
@@ -62,9 +61,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.util.LinkedHashSet;
-import org.springframework.context.ApplicationEventPublisher;
-  
 @Service
 public class PaymentService {
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);

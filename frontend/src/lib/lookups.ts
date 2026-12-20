@@ -36,3 +36,4 @@ export const unitLookup = cached<Unit>(getUnit)
 export const householdLookup = cached<Household>(getHousehold)
 export const feeTypeLookup = cached<FeeType>(getFeeType)
 export const campaignLookup = cached<Campaign>(getCampaign)
+

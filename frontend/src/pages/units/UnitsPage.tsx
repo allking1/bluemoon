@@ -208,7 +208,6 @@ export function UnitsPage() {
                         onSort={(next) => { setPage(0); setSort(next) }}
                         filter={{ kind: 'options', options: statusOptions, selected: statusMulti, onChange: updateStatusMulti }}
                       />
-                      <th scope="col">{t('units.version')}</th>
                       <th scope="col" className="bm-actions">
                         {t('common.actions')}
                       </th>
@@ -228,7 +227,6 @@ export function UnitsPage() {
                         <td>
                           <StatusBadge status={unit.status} label={t(`enum.UnitStatus.${unit.status}`)} />
                         </td>
-                        <td className="bm-tabular bm-muted">v{unit.version}</td>
                         <td className="bm-actions">
                           <Link to={`/units/${unit.id}`}>
                             {t('common.view')}

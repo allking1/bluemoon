@@ -47,6 +47,7 @@ services:
       JWT_ISSUER: bluemoon-backend
       JWT_AUDIENCE: bluemoon-api
       JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-15}
+      AUTH_REFRESH_COOKIE_SECURE: ${AUTH_REFRESH_COOKIE_SECURE:-true}
       # Swagger tắt mặc định ở production; bật bằng SWAGGER_ENABLED=true (chỉ truy cập qua API_HOST).
       SPRINGDOC_API_DOCS_ENABLED: ${SWAGGER_ENABLED:-false}
       SPRINGDOC_SWAGGER_UI_ENABLED: ${SWAGGER_ENABLED:-false}

@@ -54,7 +54,7 @@ public interface ParkingCardRepository extends JpaRepository<ParkingCard, Long> 
     @Query("""
             select p from ParkingCard p
             where p.householdId = :householdId and p.status = :status
-              and (:from is null or p.validFrom >= :from)
+              and (:from is null or p.validFrom >= :from or p.validTo is null or p.validTo >= :from)
             order by p.id asc
             """)
     List<ParkingCard> findCardsBlockingLeave(@Param("householdId") long householdId,

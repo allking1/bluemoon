@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "bluemoon.auth")
 public class AuthCookieProperties {
 
-    private boolean refreshCookieSecure = false;
+    private boolean refreshCookieSecure = true;
     private String refreshCookiePath = "/api/v1/auth";
 
     public boolean isRefreshCookieSecure() {

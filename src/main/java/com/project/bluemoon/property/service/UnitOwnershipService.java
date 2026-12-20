@@ -22,6 +22,7 @@ import com.project.bluemoon.identity.api.PersonDirectory;
 import com.project.bluemoon.shared.time.TimeConstants;
 import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.property.api.BillingRecipient;
+import com.project.bluemoon.property.api.UnitOwnershipSnapshot;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -38,8 +39,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.Collection;
-import java.util.LinkedHashSet;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -102,6 +101,53 @@ public class UnitOwnershipService {
                 responsibilities.findEffectiveResponsiblePersonIdsByUnitIdsOnDate(
                         activeUnitIds, effectiveDate));
         return Set.copyOf(personIds);
+    }
+
+    @Transactional(readOnly = true)
+    public Set<Long> findEffectiveUnitIdsByOwnerPersonId(long personId, LocalDate effectiveDate) {
+        if (effectiveDate == null) {
+            throw new IllegalArgumentException("effectiveDate must not be null");
+        }
+        return Set.copyOf(ownerships.findEffectiveUnitIdsByOwnerPersonIdOnDate(personId, effectiveDate));
+    }
+
+    @Transactional(readOnly = true)
+    public Set<Long> findEffectiveUnitIdsByBillingPersonId(long personId, LocalDate effectiveDate) {
+        if (effectiveDate == null) {
+            throw new IllegalArgumentException("effectiveDate must not be null");
+        }
+        return Set.copyOf(responsibilities.findEffectiveUnitIdsByResponsiblePersonIdOnDate(personId, effectiveDate));
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, List<UnitOwnershipSnapshot>> findEffectiveOwnershipsByUnitIds(
+            Collection<Long> unitIds, LocalDate effectiveDate) {
+        if (effectiveDate == null) {
+            throw new IllegalArgumentException("effectiveDate must not be null");
+        }
+        if (unitIds == null || unitIds.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> normalizedIds = new LinkedHashSet<>();
+        for (Long id : unitIds) {
+            if (id != null && id > 0) {
+                normalizedIds.add(id);
+            }
+        }
+        if (normalizedIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<UnitOwnershipSnapshot>> byUnit = new java.util.LinkedHashMap<>();
+        for (UnitOwnershipEntity o : ownerships.findEffectiveByUnitIdsOnDate(normalizedIds, effectiveDate)) {
+            byUnit.computeIfAbsent(o.getUnitId(), k -> new ArrayList<>())
+                    .add(new UnitOwnershipSnapshot(
+                            o.getUnitId(),
+                            o.getOwnerPersonId(),
+                            o.getSharePercentage(),
+                            o.getValidFrom(),
+                            o.getValidTo()));
+        }
+        return byUnit;
     }
 
     @Transactional

@@ -11,7 +11,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Tự động tạo mã VietQR khi phát hành hóa đơn và tự hủy mã đang mở khi hóa đơn bị hủy/thay thế.
- * QR mới được tạo cùng giao dịch phát hành. Hủy QR sau khi hóa đơn commit và nhả khóa.
+ * QR mới được tạo cùng giao dịch phát hành (mỗi căn trong lô đã có transaction REQUIRES_NEW riêng).
+ * Hủy QR sau khi hóa đơn commit và nhả khóa.
  */
 @Component
 public class InvoicePaymentRequestEventListener {

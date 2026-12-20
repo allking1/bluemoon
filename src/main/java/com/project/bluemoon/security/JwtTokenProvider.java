@@ -54,6 +54,9 @@ public class JwtTokenProvider {
         if (secretBytes.length < MIN_SECRET_BYTES) {
             throw new IllegalArgumentException("bluemoon.jwt.secret must be at least 32 bytes (256 bits)");
         }
+        if (expirationMinutes <= 0) {
+            throw new IllegalArgumentException("bluemoon.jwt.expiration-minutes must be positive");
+        }
         this.issuer = issuer;
         this.audience = audience;
         this.expirationMinutes = expirationMinutes;
@@ -89,6 +92,7 @@ public class JwtTokenProvider {
                 .verifyWith(key)
                 .clock(() -> Date.from(Instant.now(clock)))
                 .requireIssuer(issuer)
+                .requireAudience(audience)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
@@ -114,7 +118,14 @@ public class JwtTokenProvider {
 
     public Long getAccountId(Claims claims) {
         String subject = claims.getSubject();
-        return subject != null ? Long.parseLong(subject) : null;
+        if (subject == null) {
+            return null;
+        }
+        try {
+            return Long.parseLong(subject);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 
     public String getFamilyId(Claims claims) {

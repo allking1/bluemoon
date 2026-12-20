@@ -30,7 +30,7 @@ public class UserPrincipal implements UserDetails {
         this.personId = personId;
         this.status = status;
         this.credentialsVersion = credentialsVersion;
-        this.authorities = authorities;
+        this.authorities = authorities == null ? Set.of() : Set.copyOf(authorities);
     }
 
     public static UserPrincipal create(UserAccount account) {
@@ -46,7 +46,7 @@ public class UserPrincipal implements UserDetails {
         return new UserPrincipal(
                 account.getId(),
                 account.getUsername(),
-                account.getPassword(),
+                null,
                 personId,
                 account.getStatus(),
                 account.getCredentialsVersion(),

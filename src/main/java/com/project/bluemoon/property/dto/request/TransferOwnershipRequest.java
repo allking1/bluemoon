@@ -13,7 +13,7 @@ import java.util.List;
 
 public record TransferOwnershipRequest(
         @NotNull LocalDate transferDate,
-        @NotEmpty List<@Valid NewOwnerShare> newOwners,
+        @NotEmpty @Size(max = 50) List<@Valid NewOwnerShare> newOwners,
         Long billingResponsiblePersonId,
         @Size(max = 255) String billingEvidenceRef
 ) {

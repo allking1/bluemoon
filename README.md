@@ -19,8 +19,8 @@ AI dùng cùng tài liệu với thành viên nhóm; không cần đọc chat ho
 | Stack Backend | Spring Boot 4.0.0, Java/compiler release 25, Maven Wrapper 3.9.15; theo `pom.xml` |
 | Dependency chính | Spring MVC, Data JPA, Security, Validation, MySQL Connector/J, Flyway, JJWT 0.12.6, Jackson JSR310, Springdoc OpenAPI 3.2.0, Apache POI 5.4.1 (Excel `.xlsx`) |
 | Modules Backend | Đã triển khai 8 module nghiệp vụ (`identity`, `property`, `residency`, `billing`, `collection`, `contribution`, `notification`, `chatbot`) cùng nền `shared`/`security`; còn `reporting` (`BM-017`/`BM-018`) dự kiến Sprint 5 |
-| Database & Migration | MySQL 8 + Flyway `ddl-auto: validate`, 12 migration (`V1`, `V3`–`V13`) tại `src/main/resources/db/migration/` |
-| Kiểm chứng Backend | `sh ./mvnw verify` trên MySQL 8.4 trống (`bluemoon_test`): **458/458 tests PASS**, `BUILD SUCCESS` |
+| Database & Migration | MySQL 8 + Flyway `ddl-auto: validate`, 16 migration (`V1`, `V3`–`V17`) tại `src/main/resources/db/migration/` |
+| Kiểm chứng Backend | `.\mvnw.cmd verify` trên MySQL 8.4 trống (`bluemoon_test`, Flyway `V1`, `V3`–`V17`): **499/499 tests PASS**, `BUILD SUCCESS` (nhánh `refactor/full-audit-hardening`, [ADR-001](docs/decisions/ADR-001-full-audit-and-refactor.md)) |
 | Web Frontend & Deploy | React/Vite/TypeScript tại `frontend/` (đã gỡ dev mock, `oxlint` 0 lỗi, `tsc -b && vite build` PASS, có Playwright E2E) và Docker Compose production + Nginx/TLS tại [deploy/README.md](deploy/README.md) |
 | API Contracts | Đầy đủ tài liệu từng module tại `docs/api/` (`identity`, `property`, `residency`, `billing`, `collection`, `contribution`, `notification`, `chatbot`) |
 | Git & Sprint | Đã hoàn thành Sprint 1–4 (PR #6–#27 đã merge `origin/main`); xem [roadmap.md](docs/roadmap.md) và [backlog.md](docs/backlog.md) |

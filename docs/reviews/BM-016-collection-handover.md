@@ -1,3 +1,6 @@
+> [!NOTE]
+> **LƯU TRỮ (ARCHIVED):** Tài liệu review/bàn giao lịch sử trước khi merge vào `main`. Trạng thái chính thức hiện tại xem tại [docs/backlog.md](../backlog.md) và [ADR-001](../decisions/ADR-001-full-audit-and-refactor.md).
+
 # Bàn giao hợp đồng BM-016 cho module Collection
 
 - **Phạm vi:** Tài liệu bàn giao tích hợp từ `contribution` và `residency` (`hunganh`) sang `collection` cho BM-016 (ghi nhận đóng góp tự nguyện theo đợt và hộ).

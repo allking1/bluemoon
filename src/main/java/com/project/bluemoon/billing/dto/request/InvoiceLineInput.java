@@ -15,7 +15,7 @@ public record InvoiceLineInput(
         BigDecimal quantity,
 
         @DecimalMin(value = "1", message = "externalAmount must be positive")
-        @Digits(integer = 18, fraction = 0, message = "externalAmount must be whole VND")
+        @Digits(integer = 14, fraction = 0, message = "externalAmount must be whole VND and fit unit_price precision")
         BigDecimal externalAmount,
 
         @Size(max = 255, message = "description must be at most 255 characters")

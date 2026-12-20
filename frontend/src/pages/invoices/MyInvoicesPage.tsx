@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { searchInvoices, type InvoicePaymentStatus, type InvoiceStatus } from '../../api/billing'
+import { searchInvoices, type InvoicePaymentStatus, type InvoiceStatus, type InvoiceSummary } from '../../api/billing'
 import { useAuth } from '../../auth/useAuth'
 import { ActiveFilterBar, type FilterChip } from '../../components/ActiveFilterBar'
 import { Alert } from '../../components/Alert'
 import { PageHeader } from '../../components/PageHeader'
 import { Pagination } from '../../components/Pagination'
 import { QueryContent } from '../../components/QueryStates'
-import { formatMonth } from '../../lib/format'
+import { formatDate, formatMonth } from '../../lib/format'
+import { matchesDateRange, matchesText, type SortState } from '../../lib/tableSort'
 import { usePageTitle } from '../../lib/usePageTitle'
-import { usePageSize } from '../../lib/pageSize'
-import { useQuery } from '../../lib/useQuery'
+import { useHybridPagedTable } from '../../lib/useTableData'
 import { InvoiceTable, type InvoiceColumnFilters } from './InvoicesPage'
+import { INVOICE_COMPARATORS, matchInvoiceStatuses } from './invoiceTableUtils'
 
 const RESIDENT_STATUSES: readonly InvoiceStatus[] = ['ISSUED', 'CANCELLED']
 const EMPTY_FILTERS: InvoiceColumnFilters = {
@@ -29,22 +30,44 @@ const EMPTY_FILTERS: InvoiceColumnFilters = {
  */
 export function MyInvoicesPage() {
   const { t } = useTranslation()
-  const pageSize = usePageSize()
   usePageTitle('nav.myInvoices')
   const { state } = useAuth()
   const linked = state.status === 'authenticated' && state.user.person !== null
   const [colFilters, setColFilters] = useState<InvoiceColumnFilters>(EMPTY_FILTERS)
+  const [sort, setSort] = useState<SortState>(null)
   const [page, setPage] = useState(0)
 
   const docStatuses = colFilters.statuses.filter((s) => (RESIDENT_STATUSES as readonly string[]).includes(s))
+  const payStatuses = colFilters.statuses.filter((s) => !(RESIDENT_STATUSES as readonly string[]).includes(s))
   const serverStatus: InvoiceStatus | '' = docStatuses.length === 1 ? (docStatuses[0] as InvoiceStatus) : ''
   const serverMonth = colFilters.billingMonth
   const serverUnit = colFilters.unitCode.trim()
-
-  const invoices = useQuery(
-    () => (linked ? searchInvoices({ status: serverStatus, billingMonth: serverMonth, unitCode: serverUnit, page, size: pageSize }) : Promise.resolve(null)),
-    [linked, serverStatus, serverMonth, serverUnit, page, pageSize],
+  const hasClientFilter = Boolean(
+    colFilters.invoiceNumber.trim() ||
+    colFilters.billedPerson.trim() ||
+    colFilters.dueDate.from ||
+    colFilters.dueDate.to ||
+    docStatuses.length > 1 ||
+    payStatuses.length > 0,
   )
+
+  const invoices = useHybridPagedTable<InvoiceSummary>({
+    fetchPage: (p, size) =>
+      linked
+        ? searchInvoices({ status: serverStatus, billingMonth: serverMonth, unitCode: serverUnit, page: p, size })
+        : Promise.resolve({ items: [], page: 0, size, totalElements: 0, totalPages: 0 }),
+    deps: [linked, serverStatus, serverMonth, serverUnit, hasClientFilter],
+    page,
+    sort,
+    hasClientFilter,
+    clientFilterKey: JSON.stringify(colFilters),
+    clientFilter: (inv) =>
+      matchesText(inv.invoiceNumber, colFilters.invoiceNumber) &&
+      matchesText(inv.billedPersonNameSnapshot, colFilters.billedPerson) &&
+      matchesDateRange(inv.dueDate, colFilters.dueDate) &&
+      matchInvoiceStatuses(inv, colFilters.statuses),
+    comparators: INVOICE_COMPARATORS,
+  })
 
   const chips = useMemo<FilterChip[]>(() => {
     const list: FilterChip[] = []
@@ -58,7 +81,7 @@ export function MyInvoicesPage() {
         .join(', ')
       list.push({ id: 'status', label: `${t('invoices.status')}: ${label}`, onRemove: () => { setPage(0); setColFilters((c) => ({ ...c, statuses: [] })) } })
     }
-    if (colFilters.dueDate.from || colFilters.dueDate.to) list.push({ id: 'due', label: `${t('invoices.dueDate')}: ${colFilters.dueDate.from || '…'} – ${colFilters.dueDate.to || '…'}`, onRemove: () => { setPage(0); setColFilters((c) => ({ ...c, dueDate: { from: '', to: '' } })) } })
+    if (colFilters.dueDate.from || colFilters.dueDate.to) list.push({ id: 'due', label: `${t('invoices.dueDate')}: ${colFilters.dueDate.from ? formatDate(colFilters.dueDate.from) : '…'} – ${colFilters.dueDate.to ? formatDate(colFilters.dueDate.to) : '…'}`, onRemove: () => { setPage(0); setColFilters((c) => ({ ...c, dueDate: { from: '', to: '' } })) } })
     return list
   }, [colFilters, t])
 
@@ -73,28 +96,38 @@ export function MyInvoicesPage() {
             chips={chips}
             onClearAll={() => {
               setPage(0)
+              setSort(null)
               setColFilters(EMPTY_FILTERS)
             }}
           />
-          <QueryContent query={invoices} isEmpty={(data) => data === null || data.items.length === 0} empty={t('myInvoices.empty')}>
-            {(data) =>
-              data && (
-                <>
-                  <InvoiceTable
-                    items={data.items}
-                    caption={t('invoices.caption', { total: data.totalElements })}
-                    linkBase="/my-invoices"
-                    allowedStatuses={RESIDENT_STATUSES}
-                    filters={colFilters}
-                    onFiltersChange={(next) => {
-                      setPage(0)
-                      setColFilters(next)
-                    }}
-                  />
-                  <Pagination data={data} onPage={setPage} />
-                </>
-              )
-            }
+          {/* Đang lọc mà không khớp: vẫn giữ bảng (tiêu đề cột, popover lọc) và báo "không khớp bộ lọc" trong bảng,
+              thay vì báo cư dân chưa có hóa đơn nào. */}
+          <QueryContent
+            query={invoices}
+            isEmpty={(data) => data.items.length === 0 && (chips.length === 0 || Boolean(invoices.hasMorePagesWhenEmpty))}
+            empty={t('myInvoices.empty')}
+          >
+            {(data) => (
+              <>
+                <InvoiceTable
+                  items={data.items}
+                  caption={t('myInvoices.caption', { total: data.totalElements })}
+                  linkBase="/my-invoices"
+                  allowedStatuses={RESIDENT_STATUSES}
+                  sort={sort}
+                  onSort={(next) => {
+                    setPage(0)
+                    setSort(next)
+                  }}
+                  filters={colFilters}
+                  onFiltersChange={(next) => {
+                    setPage(0)
+                    setColFilters(next)
+                  }}
+                />
+                <Pagination data={data} onPage={setPage} />
+              </>
+            )}
           </QueryContent>
         </section>
       )}

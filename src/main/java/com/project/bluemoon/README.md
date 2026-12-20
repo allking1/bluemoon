@@ -1,25 +1,29 @@
 # Cấu trúc package BlueMoon
 
-Đây là khung thư mục để nhóm đặt code đúng vị trí; chưa có lớp nghiệp vụ. Các file `.gitkeep` giữ thư mục rỗng khi đưa lên Git, có thể xóa khi thư mục đã có file thật.
+Các module nghiệp vụ đã triển khai đầy đủ ngoại trừ `reporting/` (đang giữ 6 thư mục rỗng bằng `.gitkeep` cho Sprint 5). Xem thêm [docs/architecture.md](../../../../docs/architecture.md) và [ADR-001](../../../../docs/decisions/ADR-001-full-audit-and-refactor.md).
 
 | Thư mục | Trách nhiệm |
 |---|---|
 | [config](config/) | Cấu hình chung của ứng dụng |
-| [security](security/) | Tích hợp Spring Security, xác thực request và ngữ cảnh người gọi |
-| [shared/exception](shared/exception/) | Xử lý lỗi dùng chung, advice và mã lỗi chung |
-| [shared/time](shared/time/) | Clock và hỗ trợ thời gian dùng chung |
-| [identity](identity/) | Person chuẩn, tài khoản, quyền, xác minh và vòng đời token |
-| [property](property/) | Tài sản, diện tích và quan hệ sở hữu |
-| [residency](residency/) | Hộ, thành viên và lịch sử cư trú |
-| [billing](billing/) | Loại phí, chính sách, kỳ và hóa đơn |
-| [collection](collection/) | Payment/receipt cho phí và đóng góp, VOID nhập nhầm |
+| [security](security/) | Tích hợp Spring Security, xác thực request và ngữ cảnh người gọi (`CurrentAccount`) |
+| [shared/api](shared/api/) | `PageResponse<T>` dùng chung |
+| [shared/exception](shared/exception/) | Xử lý lỗi dùng chung (`GlobalExceptionHandler`), mã lỗi và exception chung |
+| [shared/time](shared/time/) | `Clock` và hằng múi giờ nghiệp vụ `Asia/Ho_Chi_Minh` |
+| [identity](identity/) | Person chuẩn, tài khoản, quyền, xác minh, rate limit auth và vòng đời token |
+| [property](property/) | Tài sản, diện tích và quan hệ sở hữu/người chịu phí |
+| [residency](residency/) | Hộ, thành viên, lịch sử cư trú, thẻ gửi xe (`BM-024`) và view `/api/v1/units/my` |
+| [notification](notification/) | Hộp thư cư dân, phát hành thông báo theo đối tượng và lắng nghe sự kiện `AFTER_COMMIT` |
+| [billing](billing/) | Loại phí, chính sách giá, kỳ, hóa đơn và xuất Excel |
 | [contribution](contribution/) | Chiến dịch, đối tượng và kết quả đóng góp tự nguyện |
-| [reporting](reporting/) | Tra cứu, tổng hợp và báo cáo từ dữ liệu nguồn |
+| [collection](collection/) | Payment/receipt cho phí và đóng góp, VOID nhập nhầm và yêu cầu VietQR |
+| [chatbot](chatbot/) | Hỏi đáp quy tắc nghiệp vụ/Luật Nhà ở qua Gemini (stateless, không truy cập DB cư dân) |
+| [reporting](reporting/) | Khung chờ Sprint 5 (`BM-017`/`BM-018`) |
 
 Mỗi module có cùng khung:
 
 ```text
 <module>/
+  api/          # public interface + class *Impl package-private cho giao tiếp liên module
   controller/
   service/
   repository/

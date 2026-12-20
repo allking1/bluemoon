@@ -1,7 +1,7 @@
-package com.project.bluemoon.property.dto.response;
+package com.project.bluemoon.residency.dto.response;
 
-import com.project.bluemoon.property.entity.UnitStatus;
-import com.project.bluemoon.property.entity.UnitType;
+import com.project.bluemoon.property.api.UnitStatus;
+import com.project.bluemoon.property.api.UnitType;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;

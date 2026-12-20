@@ -3,6 +3,7 @@ package com.project.bluemoon.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -31,16 +32,29 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtFilter;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final boolean swaggerUiEnabled;
+    private final boolean apiDocsEnabled;
 
     public SecurityConfig(JwtAuthenticationFilter jwtFilter, ObjectMapper objectMapper) {
-        this(jwtFilter, objectMapper, Clock.systemUTC());
+        this(jwtFilter, objectMapper, Clock.systemUTC(), false, false);
+    }
+
+    public SecurityConfig(JwtAuthenticationFilter jwtFilter, ObjectMapper objectMapper, Clock clock) {
+        this(jwtFilter, objectMapper, clock, false, false);
     }
 
     @Autowired
-    public SecurityConfig(JwtAuthenticationFilter jwtFilter, ObjectMapper objectMapper, Clock clock) {
+    public SecurityConfig(
+            JwtAuthenticationFilter jwtFilter,
+            ObjectMapper objectMapper,
+            Clock clock,
+            @Value("${springdoc.swagger-ui.enabled:false}") boolean swaggerUiEnabled,
+            @Value("${springdoc.api-docs.enabled:false}") boolean apiDocsEnabled) {
         this.jwtFilter = jwtFilter;
         this.objectMapper = objectMapper;
         this.clock = clock != null ? clock : Clock.systemUTC();
+        this.swaggerUiEnabled = swaggerUiEnabled;
+        this.apiDocsEnabled = apiDocsEnabled;
     }
 
     @Bean
@@ -56,15 +70,22 @@ public class SecurityConfig {
                 .authenticationEntryPoint(customAuthenticationEntryPoint())
                 .accessDeniedHandler(customAccessDeniedHandler())
             )
-            .authorizeHttpRequests(auth -> auth
+            .authorizeHttpRequests(auth -> {
                 // Public authentication endpoints
-                .requestMatchers("/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
-                // OpenAPI / Swagger UI (toggled by springdoc properties) and Spring error dispatch
-                .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**", "/error").permitAll()
+                auth.requestMatchers("/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll();
+                // Spring error dispatch
+                auth.requestMatchers("/error").permitAll();
+                // OpenAPI / Swagger UI only when explicitly enabled via springdoc properties
+                if (swaggerUiEnabled) {
+                    auth.requestMatchers("/swagger-ui.html", "/swagger-ui/**").permitAll();
+                }
+                if (apiDocsEnabled) {
+                    auth.requestMatchers("/v3/api-docs/**").permitAll();
+                }
                 // All API and other endpoints require authentication; role & ACTIVE checks live in services via CurrentAccount
-                .requestMatchers("/api/v1/**").authenticated()
-                .anyRequest().authenticated()
-            )
+                auth.requestMatchers("/api/v1/**").authenticated();
+                auth.anyRequest().authenticated();
+            })
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

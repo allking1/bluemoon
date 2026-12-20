@@ -490,6 +490,14 @@ Tuân thủ ranh giới module tại `AGENTS.md` mục 7 và `docs/architecture.
 | `INVALID_OCCUPANCY_DATE` | `INVALID_OCCUPANCY_DATE` | `409` | `transferDate` hoặc `validTo` không sau `validFrom` |
 | `SAME_UNIT` | `SAME_UNIT` | `409` | Chuyển căn sang đúng căn đang ở |
 | `OCCUPANCY_CONSTRAINT` | `OCCUPANCY_CONSTRAINT` | `409` | Lỗi constraint DB khi nhận căn hoặc chuyển căn |
+| `PARKING_CARD_INVALID_STATUS` | `INVALID_STATE` | `409` | Thao tác không hợp lệ với trạng thái hiện tại của thẻ gửi xe (BM-024) |
+| `PARKING_CARD_INVALID_END` | `INVALID_STATE` | `409` | Ngày kết thúc/thu hồi thẻ gửi xe không hợp lệ (BM-024) |
+| `PARKING_CARD_NUMBER_EXISTS` | `DUPLICATE_RESOURCE` | `409` | Trùng số thẻ gửi xe đang hiệu lực (BM-024) |
+| `PARKING_CARD_PERIOD_OVERLAP` | `DUPLICATE_RESOURCE` | `409` | Khoảng hiệu lực thẻ gửi xe bị chồng lấn (BM-024) |
+| `PARKING_CARD_PLATE_EXISTS` | `DUPLICATE_RESOURCE` | `409` | Biển số xe đang có đơn chờ hoặc thẻ hoạt động (BM-024) |
+| `PARKING_CARD_RESIDENCE_REQUIRED` | `INVALID_STATE` | `409` | Hộ chưa có cư trú hợp lệ tại căn dân cư đang `ACTIVE` (BM-024) |
+| `OCCUPANCY_HAS_PARKING_CARDS` | `INVALID_STATE` | `409` | Không thể rời/chuyển căn khi còn thẻ gửi xe bị ảnh hưởng (BM-024) |
+| `HOUSEHOLD_HAS_OPEN_PARKING_CARDS` | `INVALID_STATE` | `409` | Không thể đóng hộ khi còn đơn chờ hoặc thẻ xe đang mở (BM-024) |
 
 ---
 

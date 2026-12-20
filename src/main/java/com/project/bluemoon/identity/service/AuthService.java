@@ -10,7 +10,6 @@ import com.project.bluemoon.identity.repository.UserAccountRepository;
 import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.security.JwtTokenProvider;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
-import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,6 +52,8 @@ public class AuthService {
     private final CurrentAccount currentAccount;
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
+    // Dùng để cân bằng thời gian xử lý BCrypt khi username không tồn tại (giảm timing side-channel).
+    private final String dummyPasswordHash;
 
     @Autowired
     public AuthService(UserAccountRepository accountRepository,
@@ -69,13 +70,17 @@ public class AuthService {
         this.tokenProvider = tokenProvider;
         this.currentAccount = currentAccount;
         this.clock = clock != null ? clock : Clock.systemUTC();
+        this.dummyPasswordHash = passwordEncoder.encode("bluemoon-dummy-timing-guard");
     }
 
     @Transactional(noRollbackFor = BadCredentialsException.class)
     public AuthSessionResult login(LoginRequest request) {
         // Khóa dòng user_account để chống race condition khi đếm failed_login_count / lockout đồng thời
-        UserAccount account = accountRepository.findByUsernameWithLock(request.getUsername())
-                .orElseThrow(() -> new BadCredentialsException("Tên đăng nhập hoặc mật khẩu không chính xác"));
+        UserAccount account = accountRepository.findByUsernameWithLock(request.getUsername()).orElse(null);
+        if (account == null) {
+            passwordEncoder.matches(request.getPassword(), dummyPasswordHash);
+            throw new BadCredentialsException("Tên đăng nhập hoặc mật khẩu không chính xác");
+        }
 
         Instant now = Instant.now(clock);
 
@@ -135,15 +140,6 @@ public class AuthService {
         AuthUserResponse authUser = mapToAuthUser(account);
         AuthResponse response = new AuthResponse(accessToken, tokenProvider.getExpirationSeconds(), authUser);
         return new AuthSessionResult(response, refreshTokenSecret, Duration.ofDays(REFRESH_TOKEN_DAYS).toSeconds());
-    }
-
-    /**
-     * Giữ tương thích với các integration test cũ ở module khác truyền {@code HttpServletResponse = null}.
-     */
-    @Deprecated
-    @Transactional(noRollbackFor = BadCredentialsException.class)
-    public AuthResponse login(LoginRequest request, HttpServletResponse ignored) {
-        return login(request).response();
     }
 
     @Transactional(noRollbackFor = BadCredentialsException.class)

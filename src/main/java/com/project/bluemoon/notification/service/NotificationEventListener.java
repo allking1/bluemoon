@@ -112,7 +112,10 @@ public class NotificationEventListener {
                 case REVOKED -> "Đã vô hiệu hóa thẻ gửi xe";
             };
             String detail = event.decision() == ParkingCardDecisionEvent.Decision.APPROVED
-                    ? "Số thẻ " + event.cardNumber() : "Lý do " + event.reason();
+                    ? "Số thẻ " + event.cardNumber()
+                    : (event.reason() != null && !event.reason().isBlank()
+                            ? "Lý do " + event.reason()
+                            : "Không nêu lý do");
             systemService.publishSystemNotification(new SystemNotificationCommand(
                     NotificationApiCategory.GENERAL, NotificationApiPriority.IMPORTANT, title,
                     vehicleLabel(event.vehicleType()) + " " + event.licensePlate() + ". " + detail,
@@ -124,6 +127,12 @@ public class NotificationEventListener {
     }
 
     private static String vehicleLabel(String type) {
-        return "MOTORBIKE".equals(type) ? "Xe máy" : "Ô tô";
+        if ("MOTORBIKE".equals(type)) {
+            return "Xe máy";
+        }
+        if ("CAR".equals(type)) {
+            return "Ô tô";
+        }
+        return type != null ? type : "Phương tiện";
     }
 }

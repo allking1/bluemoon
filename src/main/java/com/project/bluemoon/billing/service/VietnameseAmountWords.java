@@ -20,7 +20,7 @@ final class VietnameseAmountWords {
         if (amount == null) {
             return "Không đồng";
         }
-        long value = amount.setScale(0, RoundingMode.HALF_UP).longValue();
+        long value = amount.setScale(0, RoundingMode.HALF_UP).longValueExact();
         if (value <= 0) {
             return "Không đồng";
         }

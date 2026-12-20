@@ -29,8 +29,11 @@ public final class PaymentRequestSpecifications {
                 predicates.add(cb.equal(root.get("status"), status));
             }
             if (referenceCode != null && !referenceCode.isBlank()) {
-                String pattern = "%" + referenceCode.trim().toLowerCase(Locale.ROOT) + "%";
-                predicates.add(cb.like(cb.lower(root.get("referenceCode")), pattern));
+                String escaped = referenceCode.trim().toLowerCase(Locale.ROOT)
+                        .replace("\\", "\\\\")
+                        .replace("%", "\\%")
+                        .replace("_", "\\_");
+                predicates.add(cb.like(cb.lower(root.get("referenceCode")), "%" + escaped + "%", '\\'));
             }
             if (payerPersonId != null) {
                 predicates.add(cb.equal(root.get("payerPersonId"), payerPersonId));

@@ -67,27 +67,32 @@ Báo cáo (BM-017) chưa có API, nên màn Báo cáo tự cộng từ danh sác
 | `npm run build` | Kiểm tra kiểu (gồm đủ khóa dịch) rồi build vào `dist/` |
 | `npm run lint` | Chạy oxlint |
 | `npm run preview` | Chạy thử bản trong `dist/` ở cổng 4173 (cần `npm run build` trước; vẫn chuyển `/api` sang backend) |
+| `npm run test:e2e` | Chạy kiểm thử E2E bằng Playwright (`e2e/`) |
 
 ## Cấu trúc
 
 ```text
 src/
-  api/          client.ts (gắn token, refresh, ApiError), page.ts (chuẩn hóa phân trang)
+  api/          client.ts (gắn token, refresh, authEpoch, ApiError), page.ts (chuẩn hóa phân trang)
                 và kiểu dữ liệu + hàm gọi theo từng module: auth, identity, property, residency,
-                billing, collection, contribution, notification
-  auth/         AuthProvider, useAuth, RequireAuth (chặn route theo phiên/trạng thái/vai trò), useRoles
-  app/          router và danh sách menu theo vai trò (navigation.ts)
+                billing, collection, contribution, notification, chatbot, parkingCards
+  auth/         AuthProvider (đồng bộ đa tab BroadcastChannel), useAuth, RequireAuth (key theo username), useRoles
+  app/          router, lazyPages và danh sách menu theo vai trò (navigation.ts)
   layout/       AppShell: header (chuông thông báo), sidebar, badge số đơn chờ duyệt
   pages/        các màn hình; màn có nhiều phần tách thư mục riêng:
-                persons/, verifications/, accounts/, units/, households/,
+                home/, persons/, verifications/, accounts/, units/, households/, parking/,
                 fees/, invoices/, payments/, campaigns/, notifications/, reports/
   components/   thành phần dùng chung: form (TextField, DateField, SelectField), Dialog/FormDialog,
                 Badge/PeriodBadge, Pagination, Tabs, PageHeader, QueryStates, EffectiveDateControl,
-                EntityPicker + pickers (chọn người/căn), refs (tên người, mã căn, mã hộ), Alert, icons
+                EntityPicker + pickers (chọn người/căn), refs (tên người, mã căn, mã hộ),
+                ChatWidget, AccountMenu, LanguageSwitcher, ThemeToggle, NoelDecorations, SnowfallOverlay,
+                Alert, icons
   i18n/         khởi tạo i18next, kiểu khóa dịch (keys.ts) và bản dịch (locales/vi.ts là bản gốc)
   lib/          tiện ích: dates (ngày hiệu lực, giờ Việt Nam), format, money (tiền VND), decimal (số gửi dạng chuỗi),
-                validation, errors (ánh xạ lỗi API), useQuery, lookups, events, usePageTitle
+                validation, errors (ánh xạ lỗi API), useQuery, lookups (có clearAllLookups), events,
+                theme, ThemeProvider, useDownload, useTableData, tableSort, pageSize, usePageTitle
   styles/       tokens.css (token màu/kích thước) và base.css
+e2e/            kiểm thử Playwright E2E (noel-theme.spec.ts)
 dev/            docker compose cho MySQL + backend + frontend dev, script tạo tài khoản dev
 ```
 

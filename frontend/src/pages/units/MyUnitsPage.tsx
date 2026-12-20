@@ -5,6 +5,7 @@ import { Alert } from '../../components/Alert'
 import { Badge } from '../../components/Badge'
 import { PageHeader } from '../../components/PageHeader'
 import { QueryContent } from '../../components/QueryStates'
+import { lastEffectiveDay } from '../../lib/dates'
 import { formatArea, formatDate, formatDateTime } from '../../lib/format'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useQuery } from '../../lib/useQuery'
@@ -86,7 +87,7 @@ export function MyUnitsPage() {
                                   </td>
                                   <td className="bm-tabular">{formatDate(owner.validFrom)}</td>
                                   <td className="bm-tabular">
-                                    {owner.validTo ? formatDate(owner.validTo) : t('period.present')}
+                                    {owner.validTo ? formatDate(lastEffectiveDay(owner.validTo)) : t('period.present')}
                                   </td>
                                 </tr>
                               ))}

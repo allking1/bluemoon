@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, Navigate } from 'react-router'
+import { Link, Navigate, useLocation } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { Alert } from '../components/Alert'
 import type { PlainKey } from '../i18n/keys'
@@ -15,7 +15,8 @@ type FieldErrors = { username?: PlainKey; password?: PlainKey }
 export function LoginPage() {
   const { t } = useTranslation()
   usePageTitle('auth.login.title')
-  const { state, login } = useAuth()
+  const { state, login, canRestorePathAfterLogin } = useAuth()
+  const location = useLocation()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
@@ -23,9 +24,15 @@ export function LoginPage() {
   const [submitError, setSubmitError] = useState<unknown>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  // Luôn về trang tổng quan của tài khoản vừa đăng nhập, không quay lại trang người trước đang xem dở.
-  if (state.status === 'authenticated') return <Navigate to="/" replace />
+  const rawFrom = (location.state as { from?: unknown } | null)?.from
+  const safeFrom =
+    typeof rawFrom === 'string' && rawFrom.startsWith('/') && !rawFrom.startsWith('//') && rawFrom !== '/login'
+      ? rawFrom
+      : '/'
+  const targetAfterLogin = canRestorePathAfterLogin ? safeFrom : '/'
+  if (state.status === 'authenticated') return <Navigate to={targetAfterLogin} replace />
   const notice = state.status === 'anonymous' ? state.notice : undefined
+  const noticeTone = notice === 'logoutFailed' || notice === 'accountSwitched' ? 'warning' : 'info'
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -67,7 +74,7 @@ export function LoginPage() {
           <p className="bm-muted">{t('auth.login.subtitle')}</p>
         </div>
 
-        {notice && !submitError && <Alert tone="info">{t(`auth.login.${notice}`)}</Alert>}
+        {notice && !submitError && <Alert tone={noticeTone}>{t(`auth.login.${notice}`)}</Alert>}
         {submitError !== null && <Alert tone="danger">{loginErrorMessage(submitError)}</Alert>}
 
         <form className="bm-form" onSubmit={handleSubmit} noValidate>
