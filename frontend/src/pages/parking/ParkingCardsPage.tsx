@@ -36,8 +36,8 @@ import { useHybridPagedTable } from '../../lib/useTableData'
 
 type Action = 'request' | 'issue' | 'approve' | 'reject' | 'revoke' | 'cancelRequest'
 type RowAction = Exclude<Action, 'request' | 'issue'>
-type Filters = { status: ParkingStatus | ''; vehicleType: VehicleType | ''; licensePlate: string; cardNumber: string }
-const initialFilters: Filters = { status: '', vehicleType: '', licensePlate: '', cardNumber: '' }
+type Filters = { licensePlate: string; cardNumber: string }
+const initialFilters: Filters = { licensePlate: '', cardNumber: '' }
 
 const PARKING_COMPARATORS = {
   licensePlate: (a: ParkingCard, b: ParkingCard) => compareText(a.licensePlate, b.licensePlate),
@@ -70,14 +70,10 @@ export function ParkingCardsPanel({
   const me = useQuery(() => (resident ? getMe() : Promise.resolve(null)), [resident])
   const accountId = me.data?.accountId ?? null
 
-  const hasClientFilter = Boolean(
-    resident
-      ? (filters.licensePlate || filters.cardNumber || statusMulti.length > 0 || vehicleMulti.length > 0 || validRange.from || validRange.to)
-      : (statusMulti.length > 1 || vehicleMulti.length > 1 || validRange.from || validRange.to),
+  const hasClientFilter = resident && Boolean(
+    filters.licensePlate || filters.cardNumber || statusMulti.length || vehicleMulti.length || validRange.from || validRange.to,
   )
-
-  const serverStatus = statusMulti.length === 1 ? (statusMulti[0] as ParkingStatus) : statusMulti.length > 1 ? '' : filters.status
-  const serverVehicle = vehicleMulti.length === 1 ? (vehicleMulti[0] as VehicleType) : vehicleMulti.length > 1 ? '' : filters.vehicleType
+  const filterKey = JSON.stringify([filters.licensePlate, filters.cardNumber, statusMulti, vehicleMulti, validRange])
 
   const cards = useHybridPagedTable<ParkingCard>({
     fetchPage: (p, size) => resident
@@ -86,16 +82,18 @@ export function ParkingCardsPanel({
         page: p,
         size,
         householdId,
-        status: serverStatus,
-        vehicleType: serverVehicle,
+        statuses: statusMulti as ParkingStatus[],
+        vehicleTypes: vehicleMulti as VehicleType[],
+        validFromFrom: validRange.from,
+        validFromTo: validRange.to,
         licensePlate: filters.licensePlate,
         cardNumber: filters.cardNumber,
       }),
-    deps: [resident, householdId, serverStatus, serverVehicle, filters.licensePlate, filters.cardNumber, hasClientFilter],
+    deps: [resident, householdId, resident ? null : filterKey],
     page,
     sort,
     hasClientFilter,
-    clientFilterKey: JSON.stringify([filters.licensePlate, filters.cardNumber, statusMulti, vehicleMulti, validRange]),
+    clientFilterKey: filterKey,
     clientFilter: (card) =>
       matchesText(card.licensePlate, filters.licensePlate) &&
       matchesText(card.cardNumber, filters.cardNumber) &&
@@ -118,15 +116,11 @@ export function ParkingCardsPanel({
   function updateStatusMulti(next: string[]) {
     setPage(0)
     setStatusMulti(next)
-    const single = next.length === 1 ? (next[0] as ParkingStatus) : ''
-    setFilters((f) => ({ ...f, status: single }))
   }
 
   function updateVehicleMulti(next: string[]) {
     setPage(0)
     setVehicleMulti(next)
-    const single = next.length === 1 ? (next[0] as VehicleType) : ''
-    setFilters((f) => ({ ...f, vehicleType: single }))
   }
 
   function clearAll() {

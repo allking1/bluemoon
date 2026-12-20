@@ -49,14 +49,18 @@ export function QueryContent<T>({
   empty?: ReactNode
   children: (data: T) => ReactNode
 }) {
+  const { t } = useTranslation()
   if (query.data === undefined) {
     if (query.error) return <ErrorState error={query.error} onRetry={query.reload} />
     return <LoadingRows />
   }
+  const emptyResult = Boolean(isEmpty?.(query.data) && empty)
+  const emptyPage = emptyResult && query.hasMorePagesWhenEmpty
   return (
     <>
       {query.error !== null && <ErrorState error={query.error} onRetry={query.reload} />}
-      {isEmpty?.(query.data) && empty ? <EmptyState>{empty}</EmptyState> : children(query.data)}
+      {emptyPage && <EmptyState>{t('table.emptyPage')}</EmptyState>}
+      {emptyResult && !emptyPage ? <EmptyState>{empty}</EmptyState> : children(query.data)}
     </>
   )
 }

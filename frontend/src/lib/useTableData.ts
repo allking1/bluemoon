@@ -118,7 +118,9 @@ export function useHybridPagedTable<T>(options: HybridOptions<T>): QueryState<Pa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result.paged, result.allItems, needAll, hasClientFilter, clientFilterKey, sort, page, pageSize])
 
-  return { data, error: settled ? result.error : null, loading: !settled, reload }
+  const hasMorePagesWhenEmpty = needAll && result.allItems === null && data !== undefined &&
+    data.totalElements > 0 && data.totalPages > 1 && data.items.length === 0
+  return { data, error: settled ? result.error : null, loading: !settled, reload, hasMorePagesWhenEmpty }
 }
 
 /**

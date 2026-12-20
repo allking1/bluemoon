@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 
 export type QueryState<T> = {
+  hasMorePagesWhenEmpty?: boolean
   data: T | undefined
   error: unknown
   loading: boolean

@@ -68,6 +68,8 @@ export function PaymentRequestQrDialog({
         {error && <Alert tone="danger">{error}</Alert>}
         {successMsg && <Alert tone="info">{successMsg}</Alert>}
         <Alert tone="warning">{t('paymentRequests.demoNotice')}</Alert>
+        {mode === 'resident' && active.items.some((item) => item.purposeType === 'CONTRIBUTION') &&
+          <p className="bm-hint">{t('paymentRequests.contributionTransferWindow')}</p>}
 
         <div className="bm-qr-layout">
           <div className="bm-qr-box">

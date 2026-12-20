@@ -31,10 +31,19 @@ export function listParkingCards(filters: {
   householdId?: number
   status?: ParkingStatus | ''
   vehicleType?: VehicleType | ''
+  statuses?: readonly ParkingStatus[]
+  vehicleTypes?: readonly VehicleType[]
+  validFromFrom?: string
+  validFromTo?: string
   licensePlate?: string
   cardNumber?: string
 }) {
-  return apiRequest<Paged<ParkingCard>>(`${base}${queryString(filters)}`)
+  const { statuses, vehicleTypes, ...params } = filters
+  return apiRequest<Paged<ParkingCard>>(`${base}${queryString({
+    ...params,
+    statuses: statuses?.join(','),
+    vehicleTypes: vehicleTypes?.join(','),
+  })}`)
 }
 
 export const listMyParkingCards = (page: number, size: number) =>

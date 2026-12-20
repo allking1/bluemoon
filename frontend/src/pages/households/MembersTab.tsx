@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { fetchAllPages } from '../../api/page'
 import type { Person } from '../../api/identity'
 import { addMember, cancelLeave, leaveMember, listMemberships, transferHead, type Household, type MemberRole, type Membership } from '../../api/residency'
 import { PeriodBadge } from '../../components/Badge'
@@ -8,7 +9,7 @@ import { FormDialog } from '../../components/Dialog'
 import { DateField, SelectField, TextField } from '../../components/form'
 import { Pagination } from '../../components/Pagination'
 import { PersonPicker } from '../../components/pickers'
-import { QueryContent } from '../../components/QueryStates'
+import { ErrorState, QueryContent } from '../../components/QueryStates'
 import { PersonName } from '../../components/refs'
 import { isFuture, periodState, todayIso } from '../../lib/dates'
 import { formatDate, formatPeriod } from '../../lib/format'
@@ -40,7 +41,11 @@ export function MembersTab({ household, writable, onChanged }: Props) {
   const [relFilter, setRelFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<string[]>([])
   const memberships = useQuery(() => listMemberships(household.householdId, page, pageSize), [household.householdId, page, pageSize])
-  const openMembers = memberships.data?.items.filter((item) => item.role === 'MEMBER' && item.validTo === null) ?? []
+  const actionMembers = useQuery(async () => writable
+    ? (await fetchAllPages((page, size) =>
+      listMemberships(household.householdId, page, size), Number.POSITIVE_INFINITY)).items
+    : [], [household.householdId, writable])
+  const openMembers = actionMembers.data?.filter((item) => item.role === 'MEMBER' && item.validTo === null) ?? []
   const roleOptions = ROLES.map((value) => ({ value, label: t(`enum.MemberRole.${value}`) }))
   const statusOptions = PERIOD_STATES.map((value) => ({ value, label: t(`period.${value}`) }))
 
@@ -52,7 +57,9 @@ export function MembersTab({ household, writable, onChanged }: Props) {
         </h2>
         {writable && (
           <div className="bm-row">
-            <button type="button" className="bm-btn bm-btn--secondary" disabled={openMembers.length === 0} onClick={() => setDialog({ kind: 'headTransfer' })}>
+            <button type="button" className="bm-btn bm-btn--secondary"
+              disabled={actionMembers.loading || Boolean(actionMembers.error) || openMembers.length === 0}
+              onClick={() => setDialog({ kind: 'headTransfer' })}>
               {t('members.headTransfer')}
             </button>
             <button type="button" className="bm-btn bm-btn--primary" onClick={() => setDialog({ kind: 'add' })}>
@@ -61,6 +68,8 @@ export function MembersTab({ household, writable, onChanged }: Props) {
           </div>
         )}
       </div>
+      {writable && Boolean(actionMembers.error) &&
+        <ErrorState error={actionMembers.error} onRetry={actionMembers.reload} />}
       <QueryContent query={memberships} isEmpty={(data) => data.items.length === 0} empty={t('members.empty')}>
         {(data) => {
           const filtered = data.items.filter(

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { fetchAllPages } from '../../api/page'
 import type { Unit } from '../../api/property'
 import { leaveOccupancy, listHouseholdOccupancies, moveIn, transferOccupancy, type Household, type Occupancy } from '../../api/residency'
 import { PeriodBadge } from '../../components/Badge'
@@ -8,7 +9,7 @@ import { FormDialog } from '../../components/Dialog'
 import { DateField } from '../../components/form'
 import { Pagination } from '../../components/Pagination'
 import { UnitPicker } from '../../components/pickers'
-import { QueryContent } from '../../components/QueryStates'
+import { ErrorState, QueryContent } from '../../components/QueryStates'
 import { UnitRef } from '../../components/refs'
 import { addDaysIso, periodState, todayIso } from '../../lib/dates'
 import { formatDate, formatDateTime, formatPeriod } from '../../lib/format'
@@ -39,8 +40,12 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
     () => listHouseholdOccupancies(household.householdId, { page, size: pageSize }),
     [household.householdId, page, pageSize],
   )
-  const open = occupancies.data?.items.find((item) => item.validTo === null)
-  const current = occupancies.data?.items.find((item) => periodState(item.validFrom, item.validTo) === 'current')
+  const actionOccupancies = useQuery(async () => writable
+    ? (await fetchAllPages((page, size) =>
+      listHouseholdOccupancies(household.householdId, { page, size }), Number.POSITIVE_INFINITY)).items
+    : [], [household.householdId, writable])
+  const open = actionOccupancies.data?.find((item) => item.validTo === null)
+  const current = actionOccupancies.data?.find((item) => periodState(item.validFrom, item.validTo) === 'current')
 
   return (
     <section className="bm-card" aria-labelledby="residence-title">
@@ -48,7 +53,7 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
         <h2 id="residence-title" className="bm-card__title">
           {t('residence.title')}
         </h2>
-        {writable && occupancies.data !== undefined && (
+        {writable && actionOccupancies.data !== undefined && !actionOccupancies.loading && !actionOccupancies.error && (
           <div className="bm-row">
             {open ? (
               <button type="button" className="bm-btn bm-btn--primary" onClick={() => setDialog({ kind: 'transfer', open })}>
@@ -62,6 +67,8 @@ export function ResidenceTab({ household, writable, onChanged }: Props) {
           </div>
         )}
       </div>
+      {writable && Boolean(actionOccupancies.error) &&
+        <ErrorState error={actionOccupancies.error} onRetry={actionOccupancies.reload} />}
       <p className="bm-card__body bm-hint" style={{ paddingBottom: 0 }}>
         {t('residence.independentOfOwnership')}
       </p>
