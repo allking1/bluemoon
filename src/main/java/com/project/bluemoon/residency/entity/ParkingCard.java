@@ -46,6 +46,9 @@ public class ParkingCard {
     @Column(name = "status")
     private ParkingCardStatus status;
 
+    @Column(name = "suspended", nullable = false)
+    private boolean suspended;
+
     @Column(name = "valid_from")
     private LocalDate validFrom;
 
@@ -112,7 +115,12 @@ public class ParkingCard {
         this.status = ParkingCardStatus.CANCELLED;
     }
 
+    public void setSuspended(boolean suspended) {
+        this.suspended = suspended;
+    }
+
     public void revoke(LocalDate to, String reason, long actorId, Instant now) {
+        this.suspended = false;
         this.status = ParkingCardStatus.REVOKED;
         this.validTo = to;
         this.revokeReason = reason;
@@ -129,6 +137,7 @@ public class ParkingCard {
     public String getVehicleDescription() { return vehicleDescription; }
     public String getCardNumber() { return cardNumber; }
     public ParkingCardStatus getStatus() { return status; }
+    public boolean isSuspended() { return suspended; }
     public LocalDate getValidFrom() { return validFrom; }
     public LocalDate getValidTo() { return validTo; }
     public Instant getRequestedAt() { return requestedAt; }
