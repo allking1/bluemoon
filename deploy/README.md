@@ -25,7 +25,7 @@ Web gọi API qua `bluemoon.local/api/` (cùng origin), không gọi sang `api.b
 - `db` không mở cổng ra máy chủ.
 - Backend kết nối DB bằng user `bluemoon`, user này chỉ có quyền trên database `bluemoon`; mật khẩu root chỉ dùng cho quản trị và backup.
 
-Thư mục này **không** dùng chung với `frontend/dev/` (môi trường dev, có Vite và tài khoản dev). Đây là phần việc của BM-020; theo backlog, mục đó còn cần diễn tập backup và restore trước khi tuyên bố sẵn sàng vận hành.
+Thư mục này **không** dùng chung với `frontend/dev/` (môi trường dev, có Vite và tài khoản dev) và `demo/` (bản trình diễn trong LAN, có sẵn dữ liệu mẫu; xem [demo/README.md](../demo/README.md)). Đây là phần việc của BM-020; theo backlog, mục đó còn cần diễn tập backup và restore trước khi tuyên bố sẵn sàng vận hành.
 
 ## Chạy lần đầu
 
@@ -38,6 +38,8 @@ Cần Docker có `docker compose`. Mọi lệnh chạy trong thư mục `deploy/
    # Điền DB_PASSWORD, DB_ROOT_PASSWORD (vd openssl rand -base64 24)
    # và JWT_SECRET (ít nhất 32 ký tự, vd openssl rand -base64 48).
    ```
+
+   Mẫu đặt sẵn `AUTH_REFRESH_COOKIE_SECURE=false` để chạy được bằng HTTP. Nếu biến này là `true` (hoặc thiếu, backend mặc định `true`) mà chạy HTTP, trình duyệt bỏ cookie giữ phiên: đăng nhập được nhưng tải lại trang là bị đăng xuất. Khi bật HTTPS không cần sửa biến này (xem mục HTTPS).
 
 2. Trên máy dùng để thử, trỏ hai tên miền về máy chủ. Nếu chạy ngay trên máy đó thì dùng `127.0.0.1`. Thêm vào `/etc/hosts` (Windows: `C:\Windows\System32\drivers\etc\hosts`):
 
@@ -83,7 +85,7 @@ Sau đó chạy kèm file TLS:
 docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
 ```
 
-HTTP sẽ chuyển hướng sang HTTPS. File `deploy/docker-compose.tls.yml` đặt `AUTH_REFRESH_COOKIE_SECURE=true` cho backend để cookie refresh luôn mang cờ `Secure` khi chạy HTTPS.
+HTTP sẽ chuyển hướng sang HTTPS. File `deploy/docker-compose.tls.yml` đặt `AUTH_REFRESH_COOKIE_SECURE=true` cho backend, ghi đè giá trị trong `.env`, để cookie refresh luôn mang cờ `Secure` khi chạy HTTPS.
 
 ## Vận hành
 
@@ -104,6 +106,7 @@ HTTP sẽ chuyển hướng sang HTTPS. File `deploy/docker-compose.tls.yml` đ�
 Mọi biến có giải thích trong `.env.example`. Ngoài các biến bắt buộc, có:
 - `HTTP_BIND`: đặt `127.0.0.1` để chỉ nghe trên máy chủ, ví dụ khi đặt sau một proxy khác.
 - `HTTP_PORT`, `HTTPS_PORT`: đổi cổng công khai.
+- `AUTH_REFRESH_COOKIE_SECURE`: cờ `Secure` của cookie refresh; `false` khi chạy HTTP, bị ghi đè thành `true` khi chạy kèm `docker-compose.tls.yml`.
 - `SWAGGER_ENABLED=true`: bật Swagger tại `http://api.bluemoon.local/swagger-ui.html`; nên để `false` khi chạy thật.
 - `GEMINI_API_KEY`: khóa cho chatbot.
 
