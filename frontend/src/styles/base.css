@@ -246,6 +246,17 @@ a:hover { color: var(--bm-primary-hover); }
 .bm-badge--success { color: var(--bm-success-fg); background: var(--bm-success-bg); }
 .bm-badge--neutral { color: var(--bm-neutral-fg); background: var(--bm-neutral-bg); }
 .bm-badge--info { color: var(--bm-primary-hover); background: var(--bm-primary-tint); }
+.bm-badge--warning { color: var(--bm-warning-fg); background: var(--bm-warning-bg); }
+.bm-badge--danger { color: var(--bm-danger-fg); background: var(--bm-danger-bg); }
+
+/* Tag loại thông báo: góc vuông hơn badge trạng thái, không có chấm; mỗi loại một màu (không dùng vàng/đỏ, dành cho mức độ). */
+.bm-tag { display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 600; line-height: 1.5; border-radius: 6px; padding: 1px 8px; white-space: nowrap; }
+.bm-tag--general { color: var(--bm-neutral-fg); background: var(--bm-neutral-bg); }
+.bm-tag--maintenance { color: var(--bm-cat-maintenance-fg); background: var(--bm-cat-maintenance-bg); }
+.bm-tag--verification { color: var(--bm-cat-verification-fg); background: var(--bm-cat-verification-bg); }
+.bm-tag--billing { color: var(--bm-cat-billing-fg); background: var(--bm-cat-billing-bg); }
+.bm-tag--payment { color: var(--bm-cat-payment-fg); background: var(--bm-cat-payment-bg); }
+.bm-tag--contribution { color: var(--bm-cat-contribution-fg); background: var(--bm-cat-contribution-bg); }
 .bm-count {
   font-size: 12px; font-weight: 700; color: var(--bm-surface); background: var(--bm-primary);
   border-radius: var(--bm-radius-pill); padding: 2px 9px;
