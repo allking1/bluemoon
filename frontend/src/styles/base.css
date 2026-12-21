@@ -83,9 +83,11 @@ a:hover { color: var(--bm-primary-hover); }
 .bm-brand { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
 .bm-brand:hover { color: inherit; }
 .bm-brand__tile {
+  position: relative;
   display: inline-flex; align-items: center; justify-content: center;
   width: 34px; height: 34px; border-radius: var(--bm-radius-button); background: var(--bm-heading); color: var(--bm-surface);
 }
+.bm-brand__hat { display: none; pointer-events: none; }
 .bm-brand__name { font-size: 19px; font-weight: 700; color: var(--bm-heading); letter-spacing: -0.2px; }
 .bm-brand__tagline { font-size: 14px; color: var(--bm-text-muted); }
 .bm-header__account { display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; margin-left: auto; }
@@ -404,6 +406,7 @@ a:hover { color: var(--bm-primary-hover); }
 }
 .bm-chat__brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .bm-chat__logo {
+  position: relative;
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 28px; height: 28px; border-radius: var(--bm-radius-button);
   background: var(--bm-heading); color: var(--bm-surface);
@@ -542,8 +545,27 @@ body:has(.bm-chat) .bm-noel-gifts-right {
   position: absolute; top: 0; left: 0; right: 0; height: 3px;
   background: var(--bm-noel-header-stripe);
 }
+:root[data-theme='noel'] .bm-brand {
+  padding-left: 10px;
+}
 :root[data-theme='noel'] .bm-brand__tile {
   box-shadow: 0 0 0 2px var(--bm-noel-gold);
+}
+:root[data-theme='noel'] .bm-brand__hat {
+  display: block;
+  position: absolute;
+  top: -15px;
+  left: -16px;
+  width: 38px;
+  height: 38px;
+  z-index: 2;
+  filter: drop-shadow(0 1px 1.5px rgba(15, 61, 46, 0.22));
+}
+:root[data-theme='noel'] .bm-brand__hat--sm {
+  top: -12px;
+  left: -13px;
+  width: 31px;
+  height: 31px;
 }
 :root[data-theme='noel'] .bm-standalone__card {
   border-top: 3px solid var(--bm-primary);
@@ -551,6 +573,52 @@ body:has(.bm-chat) .bm-noel-gifts-right {
 }
 :root[data-theme='noel'] .bm-chat__logo {
   box-shadow: 0 0 0 1.5px var(--bm-noel-gold);
+}
+/* Tiện ích tuyết phủ Giáng sinh tự nhiên (.xmas-snow-rect / .xmas-snow-pill).
+   3 lớp SVG data-URI đồng bộ gradient theo tọa độ tuyệt đối (userSpaceOnUse):
+   - 2 đầu bo góc đối xứng ôm đúng corner radius (10px / pill 23px), thu gọn mềm không cụt, không thừa gợn nhỏ.
+   - Sóng tuyết đáy đều, nông (2px–2.6px), bo tròn mềm không chạm chữ hay dấu tiếng Việt.
+   - Lớp tuyết kép chuyển sắc trắng sáng -> xanh băng nhạt (#DAEAF4) + viền mờ #D9E8E4 và bóng đổ nhẹ nổi rõ trên nền trắng. */
+.xmas-snow-rect,
+.xmas-snow-pill,
+:root[data-theme='noel'] .bm-btn--primary {
+  position: relative;
+  overflow: visible;
+}
+.xmas-snow-rect::before,
+.xmas-snow-pill::before,
+:root[data-theme='noel'] .bm-btn--primary::before {
+  content: '';
+  position: absolute;
+  top: -2px;
+  pointer-events: none;
+  z-index: 1;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0px 1.2px 2px rgba(15, 58, 35, 0.24));
+}
+.xmas-snow-rect::before,
+:root[data-theme='noel'] .bm-btn--primary::before {
+  left: 0;
+  right: 0;
+  height: 11px;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 11'%3E%3Cdefs%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='1' x2='0' y2='9.5'%3E%3Cstop offset='0' stop-color='%23FFFFFF'/%3E%3Cstop offset='0.55' stop-color='%23F7FBFE'/%3E%3Cstop offset='1' stop-color='%23DAEAF4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M15 1.0 H10.2 C5.2 1.0, 1.5 4.0, 0.7 8.1 C0.55 8.85, 1.4 9.2, 2.3 8.7 C4.4 7.5, 7.6 6.8, 15 6.8 Z' fill='url(%23g)'/%3E%3Cpath d='M15 1.9 H10.2 C6.2 1.9, 3.1 4.1, 2.0 7.0' fill='none' stroke='%23FFFFFF' stroke-width='1.1' stroke-linecap='round' opacity='0.92'/%3E%3Cpath d='M15 1.0 H10.2 C5.2 1.0, 1.5 4.0, 0.7 8.1 C0.55 8.85, 1.4 9.2, 2.3 8.7 C4.4 7.5, 7.6 6.8, 15 6.8' fill='none' stroke='%23D8E7E3' stroke-width='0.8'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 11'%3E%3Cdefs%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='1' x2='0' y2='9.5'%3E%3Cstop offset='0' stop-color='%23FFFFFF'/%3E%3Cstop offset='0.55' stop-color='%23F7FBFE'/%3E%3Cstop offset='1' stop-color='%23DAEAF4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 1.0 H4.8 C9.8 1.0, 13.5 4.0, 14.3 8.1 C14.45 8.85, 13.6 9.2, 12.7 8.7 C10.6 7.5, 7.4 6.8, 0 6.8 Z' fill='url(%23g)'/%3E%3Cpath d='M0 1.9 H4.8 C8.8 1.9, 11.9 4.1, 13.0 7.0' fill='none' stroke='%23FFFFFF' stroke-width='1.1' stroke-linecap='round' opacity='0.92'/%3E%3Cpath d='M0 1.0 H4.8 C9.8 1.0, 13.5 4.0, 14.3 8.1 C14.45 8.85, 13.6 9.2, 12.7 8.7 C10.6 7.5, 7.4 6.8, 0 6.8' fill='none' stroke='%23D8E7E3' stroke-width='0.8'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 150 11' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='1' x2='0' y2='9.5'%3E%3Cstop offset='0' stop-color='%23FFFFFF'/%3E%3Cstop offset='0.55' stop-color='%23F7FBFE'/%3E%3Cstop offset='1' stop-color='%23DAEAF4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 1.0 C20 0.6, 36 1.3, 56 0.9 C76 0.5, 96 1.3, 116 0.8 C130 0.5, 140 1.0, 150 1.0 V6.8 C142 6.8, 137 8.8, 128 8.8 C118 8.8, 113 6.5, 103 6.5 C93 6.5, 88 8.9, 78 8.9 C68 8.9, 63 6.5, 53 6.5 C43 6.5, 38 8.8, 28 8.8 C18 8.8, 13 6.8, 0 6.8 Z' fill='url(%23g)'/%3E%3Cpath d='M0 1.9 C30 1.5, 60 2.1, 90 1.7 C115 1.4, 135 1.9, 150 1.9' fill='none' stroke='%23FFFFFF' stroke-width='1.1' vector-effect='non-scaling-stroke' opacity='0.92'/%3E%3Cpath d='M0 1.0 C20 0.6, 36 1.3, 56 0.9 C76 0.5, 96 1.3, 116 0.8 C130 0.5, 140 1.0, 150 1.0 M150 6.8 C142 6.8, 137 8.8, 128 8.8 C118 8.8, 113 6.5, 103 6.5 C93 6.5, 88 8.9, 78 8.9 C68 8.9, 63 6.5, 53 6.5 C43 6.5, 38 8.8, 28 8.8 C18 8.8, 13 6.8, 0 6.8' fill='none' stroke='%23D8E7E3' stroke-width='0.8' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  background-position: left top, right top, 14px top;
+  background-size: 15px 11px, 15px 11px, calc(100% - 28px) 11px;
+}
+.xmas-snow-pill::before,
+:root[data-theme='noel'] .bm-btn--primary.bm-chat__launcher::before {
+  left: 6px;
+  right: 6px;
+  height: 11px;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 11'%3E%3Cdefs%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='1' x2='0' y2='9.5'%3E%3Cstop offset='0' stop-color='%23FFFFFF'/%3E%3Cstop offset='0.55' stop-color='%23F7FBFE'/%3E%3Cstop offset='1' stop-color='%23DAEAF4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M18 1.0 H15.2 C8.8 1.0, 3.6 3.7, 0.9 7.8 C0.5 8.5, 1.4 9.0, 2.5 8.5 C5.4 7.2, 10.2 6.8, 18 6.8 Z' fill='url(%23g)'/%3E%3Cpath d='M18 1.9 H15.2 C10.0 1.9, 5.4 4.1, 2.7 7.1' fill='none' stroke='%23FFFFFF' stroke-width='1.1' stroke-linecap='round' opacity='0.92'/%3E%3Cpath d='M18 1.0 H15.2 C8.8 1.0, 3.6 3.7, 0.9 7.8 C0.5 8.5, 1.4 9.0, 2.5 8.5 C5.4 7.2, 10.2 6.8, 18 6.8' fill='none' stroke='%23D8E7E3' stroke-width='0.8'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 11'%3E%3Cdefs%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='1' x2='0' y2='9.5'%3E%3Cstop offset='0' stop-color='%23FFFFFF'/%3E%3Cstop offset='0.55' stop-color='%23F7FBFE'/%3E%3Cstop offset='1' stop-color='%23DAEAF4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 1.0 H2.8 C9.2 1.0, 14.4 3.7, 17.1 7.8 C17.5 8.5, 16.6 9.0, 15.5 8.5 C12.6 7.2, 7.8 6.8, 0 6.8 Z' fill='url(%23g)'/%3E%3Cpath d='M0 1.9 H2.8 C8.0 1.9, 12.6 4.1, 15.3 7.1' fill='none' stroke='%23FFFFFF' stroke-width='1.1' stroke-linecap='round' opacity='0.92'/%3E%3Cpath d='M0 1.0 H2.8 C9.2 1.0, 14.4 3.7, 17.1 7.8 C17.5 8.5, 16.6 9.0, 15.5 8.5 C12.6 7.2, 7.8 6.8, 0 6.8' fill='none' stroke='%23D8E7E3' stroke-width='0.8'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 11' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='g' gradientUnits='userSpaceOnUse' x1='0' y1='1' x2='0' y2='9.5'%3E%3Cstop offset='0' stop-color='%23FFFFFF'/%3E%3Cstop offset='0.55' stop-color='%23F7FBFE'/%3E%3Cstop offset='1' stop-color='%23DAEAF4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M0 1.0 C18 0.6, 38 1.3, 60 0.9 C82 0.5, 100 1.2, 120 1.0 V6.8 C110 6.8, 104 8.8, 93 8.8 C81 8.8, 75 6.5, 62 6.5 C49 6.5, 43 8.8, 31 8.8 C19 8.8, 12 6.8, 0 6.8 Z' fill='url(%23g)'/%3E%3Cpath d='M0 1.9 C30 1.5, 60 2.1, 90 1.7 C105 1.5, 114 1.9, 120 1.9' fill='none' stroke='%23FFFFFF' stroke-width='1.1' vector-effect='non-scaling-stroke' opacity='0.92'/%3E%3Cpath d='M0 1.0 C18 0.6, 38 1.3, 60 0.9 C82 0.5, 100 1.2, 120 1.0 M120 6.8 C110 6.8, 104 8.8, 93 8.8 C81 8.8, 75 6.5, 62 6.5 C49 6.5, 43 8.8, 31 8.8 C19 8.8, 12 6.8, 0 6.8' fill='none' stroke='%23D8E7E3' stroke-width='0.8' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  background-position: left top, right top, 17px top;
+  background-size: 18px 11px, 18px 11px, calc(100% - 34px) 11px;
 }
 
 /* Chọn tầng nhận thông báo: lưới các tầng có thật */

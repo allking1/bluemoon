@@ -12,7 +12,7 @@ import type { PlainKey } from '../i18n/keys'
 import { errorMessage } from '../lib/errors'
 import { formatDateTime } from '../lib/format'
 import { Alert } from './Alert'
-import { AlertIcon, ChatIcon, CollapseIcon, ExpandIcon, MoonIcon, RefreshIcon } from './icons'
+import { AlertIcon, ChatIcon, CollapseIcon, ExpandIcon, MoonIcon, RefreshIcon, SantaHatIcon } from './icons'
 
 type ChatMessage = {
   id: number
@@ -151,6 +151,7 @@ export function ChatWidget() {
             <div className="bm-chat__brand">
               <span className="bm-chat__logo" aria-hidden="true">
                 <MoonIcon size={16} />
+                <SantaHatIcon className="bm-brand__hat bm-brand__hat--sm" />
               </span>
               <h2 id={titleId} className="bm-chat__title">
                 {t('chatbot.title')}

@@ -4,7 +4,7 @@ import { Link, Navigate, useLocation } from 'react-router'
 import { useAuth } from '../auth/useAuth'
 import { Alert } from '../components/Alert'
 import type { PlainKey } from '../i18n/keys'
-import { AlertIcon, MoonIcon } from '../components/icons'
+import { AlertIcon, MoonIcon, SantaHatIcon } from '../components/icons'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { loginErrorMessage } from '../lib/errors'
@@ -64,6 +64,7 @@ export function LoginPage() {
         <div className="bm-row" style={{ gap: 12 }}>
           <span className="bm-brand__tile" style={{ color: 'var(--bm-surface)' }}>
             <MoonIcon />
+            <SantaHatIcon className="bm-brand__hat" />
           </span>
           <span className="bm-brand__name">{t('common.appName')}</span>
         </div>
