@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { register } from '../api/identity'
 import { Alert } from '../components/Alert'
 import { TextField } from '../components/form'
-import { MoonIcon } from '../components/icons'
+import { MoonIcon, SantaHatIcon } from '../components/icons'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { errorMessage } from '../lib/errors'
@@ -70,6 +70,7 @@ export function RegisterPage() {
         <div className="bm-row" style={{ gap: 12 }}>
           <span className="bm-brand__tile" style={{ color: 'var(--bm-surface)' }}>
             <MoonIcon />
+            <SantaHatIcon className="bm-brand__hat" />
           </span>
           <span className="bm-brand__name">{t('common.appName')}</span>
         </div>

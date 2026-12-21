@@ -8,7 +8,7 @@ import { useAuth } from '../auth/useAuth'
 import { AccountMenu } from '../components/AccountMenu'
 import { ChatWidget } from '../components/ChatWidget'
 import { NavIcon } from '../components/NavIcon'
-import { BellIcon, MoonIcon } from '../components/icons'
+import { BellIcon, MoonIcon, SantaHatIcon } from '../components/icons'
 import { LoadingRows } from '../components/QueryStates'
 import { onNotificationsChanged, onVerificationsChanged } from '../lib/events'
 import { useQuery } from '../lib/useQuery'
@@ -69,6 +69,7 @@ export function AppShell() {
         <Link to="/" className="bm-brand">
           <span className="bm-brand__tile" style={{ color: 'var(--bm-surface)' }}>
             <MoonIcon />
+            <SantaHatIcon className="bm-brand__hat" />
           </span>
           <span className="bm-brand__name">{t('common.appName')}</span>
           <span className="bm-brand__tagline">{t('common.appTagline')}</span>

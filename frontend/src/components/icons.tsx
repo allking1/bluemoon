@@ -9,6 +9,39 @@ export function MoonIcon({ size = 20 }: IconProps) {
   )
 }
 
+/** Mũ Noel flat-vector nghiêng 45° bên trái, đội lên góc trên-trái logo BlueMoon ở theme Noel. */
+export function SantaHatIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 64 64" fill="none" aria-hidden="true">
+      <path
+        d="M46 19 C39 10, 25 6, 16 11 C8 16, 4 28, 7 37 C9 39, 13 40, 17 38 C16 30, 18 22, 23 19 C22 25, 21 31, 25 36 L46 19 Z"
+        fill="#D61F2C"
+      />
+      <path
+        d="M23 19 C17 22, 13 29, 12 37 C14 38, 16 38, 18 37 C18 30, 19 24, 23 19 Z"
+        fill="#AE1420"
+      />
+      <path
+        d="M17 13 C25 9.5, 35 12, 41 18 C34 15.5, 26 14.5, 19 16.5 C17 17, 15.5 15, 17 13 Z"
+        fill="#E83A47"
+      />
+      <g transform="rotate(-45 36 33)">
+        <rect
+          x="12"
+          y="26.5"
+          width="48"
+          height="13"
+          rx="6.5"
+          fill="#FFFFFF"
+          stroke="#CFD9E2"
+          strokeWidth="1.35"
+        />
+      </g>
+      <circle cx="11" cy="40.5" r="7.5" fill="#FFFFFF" stroke="#CFD9E2" strokeWidth="1.35" />
+    </svg>
+  )
+}
+
 export function InfoIcon({ size = 16 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
