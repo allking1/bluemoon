@@ -2,6 +2,7 @@ package com.project.bluemoon.billing.repository;
 
 import com.project.bluemoon.billing.entity.InvoiceEntity;
 import com.project.bluemoon.billing.entity.InvoiceStatus;
+import com.project.bluemoon.billing.entity.QuantitySource;
 import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.util.Collection;
@@ -31,6 +32,20 @@ public interface InvoiceRepository
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from InvoiceEntity i where i.id in :ids order by i.id asc")
     List<InvoiceEntity> lockAllByIdInOrderByIdAsc(@Param("ids") Collection<Long> ids);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select i from InvoiceEntity i
+            where i.unitId in :unitIds and i.billingMonth >= :validFrom and i.dueDate < :today
+              and i.status = com.project.bluemoon.billing.entity.InvoiceStatus.ISSUED
+              and exists (select l.id from InvoiceLineEntity l, FeeTypeEntity f
+                          where l.invoice = i and l.feeTypeId = f.id and f.quantitySource = :quantitySource)
+            order by i.id asc
+            """)
+    List<InvoiceEntity> lockOverdueParkingInvoices(
+            @Param("unitIds") Collection<Long> unitIds, @Param("validFrom") LocalDate validFrom,
+            @Param("today") LocalDate today,
+            @Param("quantitySource") QuantitySource quantitySource);
 
     boolean existsByUnitIdAndBillingMonthAndStatusIn(
             Long unitId, LocalDate billingMonth, Collection<InvoiceStatus> statuses);

@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.project.bluemoon.billing.api.BillingObligationGateway;
 import com.project.bluemoon.billing.api.FeeAllocationCommand;
 import com.project.bluemoon.billing.api.FeeReceiptAllocation;
+import com.project.bluemoon.shared.time.TimeConstants;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -23,6 +24,9 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +64,7 @@ class BillingMySqlIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired BillingObligationGateway billingObligationGateway;
+    @Autowired Clock clock;
 
     @Test
     @Transactional
@@ -191,6 +196,101 @@ class BillingMySqlIntegrationTest {
                                         Map.of("feeTypeId", car, "quantity", 1))))))
                 .andExpect(status().isOk()).andReturn();
         assertParkingLine(mapper.readTree(updated.getResponse().getContentAsString()), motorbike, 3, 210_000);
+    }
+
+    @Test
+    @Transactional
+    void suspendsForOverdueParkingFeesAndResumesSameCardAfterFullPayment() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String manager = createActiveUserAndLogin("MANAGER", suffix);
+        String accountant = createActiveUserAndLogin("ACCOUNTANT", suffix);
+        String residentAccount = createActiveUserAndLogin("USER", suffix);
+        LocalDate today = LocalDate.now(clock.withZone(TimeConstants.BUSINESS_ZONE));
+        LocalDate overdueMonth = today.withDayOfMonth(1).minusMonths(1);
+        String start = overdueMonth.toString();
+        long owner = createPerson(manager, "Parking account " + suffix);
+        long unit = createActiveUnit(manager, "PS-" + suffix, "APARTMENT", "65.00");
+        long ownership = recordOwnership(manager, unit, owner, start);
+        assignBillingResponsibility(manager, unit, owner, "OWNER", ownership, start, "PS");
+        long household = moveInParkingHousehold(manager, unit, owner, "PS-" + suffix, start);
+        String plate = "S-" + suffix;
+        long cardId = issueParkingCard(manager, household, "MOTORBIKE", plate, start);
+        String cardPath = "/api/v1/parking-cards/" + cardId;
+        var suspendReason = Map.of("reason", "Phí tháng trước quá hạn");
+        var resumeReason = Map.of("reason", "Đã đối chiếu thu đủ phí gửi xe");
+        long parkingFee = createParkingFeeType(manager, "PS_" + suffix, "HOUSEHOLD_MOTORBIKE");
+        createFeeRate(manager, parkingFee, "APARTMENT", "70000", start);
+        long otherFee = createFeeType(manager, "PFO_" + suffix, "FIXED", "căn", false);
+        createFeeRate(manager, otherFee, "APARTMENT", "10000", start);
+
+        JsonNode invoice = postJson("/api/v1/invoices", accountant, Map.of(
+                "unitId", unit, "billingMonth", YearMonth.from(overdueMonth).toString(),
+                "dueDate", overdueMonth.plusDays(5).toString(),
+                "lines", List.of(Map.of("feeTypeId", parkingFee, "quantity", 1),
+                        Map.of("feeTypeId", otherFee))), 201);
+        assertEquals("PARKING_CARD_NO_OVERDUE_FEES",
+                postJson(cardPath + "/suspend", manager, suspendReason, 409).path("errorCode").asText());
+        postJson("/api/v1/invoices/" + invoice.path("id").asLong() + "/issue", accountant, Map.of(), 200);
+        postJson(cardPath + "/suspend", accountant, suspendReason, 403);
+        postJson(cardPath + "/suspend", manager, suspendReason, 204);
+
+        mvc.perform(get("/api/v1/parking-cards").param("status", "SUSPENDED")
+                        .param("householdId", Long.toString(household)).header("Authorization", "Bearer " + manager))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].cardId").value(cardId))
+                .andExpect(jsonPath("$.items[0].status").value("SUSPENDED"));
+        postJson("/api/v1/households/" + household + "/parking-cards", manager,
+                Map.of("vehicleType", "MOTORBIKE", "licensePlate", plate,
+                        "cardNumber", "new-" + suffix), 409);
+
+        JsonNode batch = postJson("/api/v1/invoices/generate-monthly", accountant, Map.of(
+                "billingMonth", YearMonth.from(today).toString(), "dueDate", today.toString(),
+                "issueImmediately", false), 200);
+        long currentInvoice = findById(batch.path("createdInvoices"), "unitId", unit).path("id").asLong();
+        assertParkingLine(getInvoice(accountant, currentInvoice), parkingFee, 1, 70_000);
+
+        long parkingLine = findById(invoice.path("lines"), "feeTypeId", parkingFee).path("id").asLong();
+        recordParkingPayment(accountant, parkingLine, 30_000, suffix + "-partial");
+        postJson(cardPath + "/resume", manager, resumeReason, 403);
+        assertEquals("PARKING_CARD_OVERDUE_FEES",
+                postJson(cardPath + "/resume", accountant, resumeReason, 409).path("errorCode").asText());
+        long finalPayment = recordParkingPayment(accountant, parkingLine, 40_000, suffix + "-balance");
+
+        postJson(cardPath + "/resume", accountant, resumeReason, 204);
+        mvc.perform(get(cardPath).header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cardId").value(cardId))
+                .andExpect(jsonPath("$.cardNumber").value(plate.toUpperCase(java.util.Locale.ROOT)))
+                .andExpect(jsonPath("$.validFrom").value(start))
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+
+        mvc.perform(get(cardPath + "/access-history").header("Authorization", "Bearer " + residentAccount))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(cardPath + "/access-history").header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.items[0].suspended").value(false))
+                .andExpect(jsonPath("$.items[0].reason").value(resumeReason.get("reason")))
+                .andExpect(jsonPath("$.items[1].suspended").value(true));
+
+        postJson("/api/v1/payments/" + finalPayment + "/void", accountant, Map.of("reason", "Ghi thu nhầm"), 200);
+        postJson(cardPath + "/suspend", manager, suspendReason, 204);
+        // Keep this last: a deliberate DB uniqueness violation marks the test transaction rollback-only.
+        assertEquals("PARKING_CARD_NUMBER_EXISTS", postJson("/api/v1/households/" + household + "/parking-cards", manager,
+                Map.of("vehicleType", "MOTORBIKE", "licensePlate", "new-" + suffix, "cardNumber", plate),
+                409).path("errorCode").asText());
+    }
+
+    private long recordParkingPayment(String accountant, long lineId, int amount, String key) throws Exception {
+        MvcResult result = mvc.perform(post("/api/v1/payments")
+                        .header("Authorization", "Bearer " + accountant)
+                        .header("Idempotency-Key", "parking-" + key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "payerName", "Resident", "totalAmount", amount, "paymentMethod", "CASH",
+                                "receipts", List.of(Map.of("purposeType", "FEE", "invoiceLineId", lineId, "amount", amount))))))
+                .andExpect(status().isCreated()).andReturn();
+        return mapper.readTree(result.getResponse().getContentAsString()).path("id").asLong();
     }
 
     @Test
