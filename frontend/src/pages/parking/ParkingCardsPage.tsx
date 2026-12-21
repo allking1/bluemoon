@@ -40,6 +40,7 @@ type Action = 'request' | 'issue' | 'approve' | 'reject' | 'revoke' | 'cancelReq
 type RowAction = Exclude<Action, 'request' | 'issue'>
 type Filters = { licensePlate: string; cardNumber: string }
 const initialFilters: Filters = { licensePlate: '', cardNumber: '' }
+const stripPlateSeparators = (plate: string) => plate.replace(/[\s.-]+/g, '')
 
 const PARKING_COMPARATORS = {
   licensePlate: (a: ParkingCard, b: ParkingCard) => compareText(a.licensePlate, b.licensePlate),
@@ -99,7 +100,7 @@ export function ParkingCardsPanel({
     hasClientFilter,
     clientFilterKey: filterKey,
     clientFilter: (card) =>
-      matchesText(card.licensePlate, filters.licensePlate) &&
+      matchesText(stripPlateSeparators(card.licensePlate), stripPlateSeparators(filters.licensePlate)) &&
       matchesText(card.cardNumber, filters.cardNumber) &&
       matchesOptions(card.status, statusMulti) &&
       matchesOptions(card.vehicleType, vehicleMulti) &&
@@ -200,7 +201,11 @@ export function ParkingCardsPanel({
         : createButton && <div className="bm-row">{createButton}</div>}
       <section className="bm-card">
         <ActiveFilterBar chips={chips} onClearAll={clearAll} />
-        <QueryContent query={cards} isEmpty={(result) => result.items.length === 0} empty={t('parking.empty')}>
+        <QueryContent
+          query={cards}
+          isEmpty={(result) => result.items.length === 0 && (chips.length === 0 || Boolean(cards.hasMorePagesWhenEmpty))}
+          empty={t('parking.empty')}
+        >
           {(result) => (
             <>
               <div className="bm-table-wrap">
@@ -244,6 +249,13 @@ export function ParkingCardsPanel({
                     {!resident && <th scope="col">{t('common.actions')}</th>}
                   </tr></thead>
                   <tbody>
+                    {result.items.length === 0 && !cards.hasMorePagesWhenEmpty && (
+                      <tr>
+                        <td colSpan={resident ? 5 : showHousehold ? 7 : 6} className="bm-empty">
+                          {t('table.noResults')}
+                        </td>
+                      </tr>
+                    )}
                     {result.items.map((card) => {
                       const actions = rowActions(card, accountId).map((action) => (
                         <button key={action} type="button" className="bm-btn bm-btn--link"
