@@ -191,11 +191,11 @@ export function CampaignsPage({ view = 'staff' }: { view?: 'staff' | 'resident' 
                       return (
                         <tr key={campaign.campaignId}>
                           <th scope="row">
-                            <Link to={`${linkBase}/${campaign.campaignId}`} style={{ textDecoration: 'none' }}>
+                            <Link to={`${linkBase}/${campaign.campaignId}`} style={{ textDecoration: 'none', fontWeight: 400 }}>
                               {campaign.campaignCode}
                             </Link>
                           </th>
-                          <td>{campaign.campaignName}</td>
+                          <td><strong>{campaign.campaignName}</strong></td>
                           <td className="bm-tabular">{formatPeriod(campaign.startsOn, campaign.endsOn ?? null)}</td>
                           <td>
                             {isResidentView && campaign.status === 'OPEN'
