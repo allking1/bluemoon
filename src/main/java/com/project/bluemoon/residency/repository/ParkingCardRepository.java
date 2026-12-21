@@ -82,7 +82,8 @@ public interface ParkingCardRepository extends JpaRepository<ParkingCard, Long> 
               and p.vehicleType in :vehicleTypes
               and (:validFromFrom is null or p.validFrom >= :validFromFrom)
               and (:validFromTo is null or p.validFrom <= :validFromTo)
-              and (:plate is null or locate(:plate, p.licensePlate) > 0)
+              and (:plate is null or locate(:plate,
+                   upper(cast(function('regexp_replace', p.licensePlate, '[[:space:].-]+', '') as String))) > 0)
               and (:number is null or locate(:number, upper(p.cardNumber)) > 0)
               and (:unitId is null or exists (
                 select 1 from HouseholdOccupancy o

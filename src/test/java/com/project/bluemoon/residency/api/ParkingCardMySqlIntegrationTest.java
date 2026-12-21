@@ -18,6 +18,7 @@ import com.project.bluemoon.residency.repository.HouseholdOccupancyRepository;
 import com.project.bluemoon.residency.repository.HouseholdRepository;
 import com.project.bluemoon.residency.repository.ResidencyLockRepository;
 import com.project.bluemoon.residency.support.ResidencyTestFixtures;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashSet;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -400,6 +402,39 @@ class ParkingCardMySqlIntegrationTest {
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.items[0].cardId").value(original.path("cardId").asLong()))
                 .andExpect(jsonPath("$.items[0].licensePlate").value("51K74625"));
+    }
+
+    @Test
+    void partialPlateSearchMatchesLegacyAndCanonicalPlates() throws Exception {
+        var resident = fixtures.createActiveAccount("USER", "parking-legacy-plate");
+        LocalDate from = fixtures.today().minusDays(2);
+        long household = createHousehold(resident.personId(), "LEGACY", from);
+        moveIn(household, newUnit("LEGACY"), from);
+        String issue = "/api/v1/households/" + household + "/parking-cards";
+        String prefix = "D" + suffix;
+        long legacyId = send(issue, manager, Map.of(
+                "vehicleType", "MOTORBIKE", "licensePlate", prefix + "XM001", "cardNumber", "OLD-" + suffix),
+                201).path("cardId").asLong();
+        long canonicalId = send(issue, manager, Map.of(
+                "vehicleType", "MOTORBIKE", "licensePlate", prefix + "XM002", "cardNumber", "NEW-" + suffix),
+                201).path("cardId").asLong();
+        send(issue, manager, Map.of(
+                "vehicleType", "MOTORBIKE", "licensePlate", prefix + "OT001", "cardNumber", "OTHER-" + suffix), 201);
+
+        String legacyPlate = prefix.toLowerCase(Locale.ROOT) + "-XM. 001";
+        String update = new ClassPathResource("residency/set_legacy_parking_license_plate.sql")
+                .getContentAsString(StandardCharsets.UTF_8);
+        assertEquals(1, jdbc.update(update, legacyPlate, legacyId));
+
+        for (String query : List.of(prefix + "-XM", prefix.toLowerCase(Locale.ROOT) + " xm", prefix + "XM")) {
+            mvc.perform(get("/api/v1/parking-cards").header("Authorization", "Bearer " + manager)
+                            .param("householdId", Long.toString(household)).param("licensePlate", query))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.totalElements").value(2))
+                    .andExpect(jsonPath("$.items[0].cardId").value(canonicalId))
+                    .andExpect(jsonPath("$.items[1].cardId").value(legacyId))
+                    .andExpect(jsonPath("$.items[1].licensePlate").value(legacyPlate));
+        }
     }
 
     private long createHousehold(long personId, String key, LocalDate from) throws Exception {
