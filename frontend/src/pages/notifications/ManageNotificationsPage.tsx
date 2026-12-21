@@ -37,6 +37,7 @@ import {
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useHybridPagedTable } from '../../lib/useTableData'
 import { NotificationFormDialog } from './NotificationFormDialog'
+import { CategoryTag } from './CategoryTag'
 import { PriorityBadge } from './PriorityBadge'
 import { TargetSummary } from './targets'
 
@@ -230,7 +231,7 @@ export function ManageNotificationsPage() {
                     {data.items.map((item) => (
                       <tr key={item.messageId}>
                         <th scope="row">{item.title}</th>
-                        <td>{t(`enum.NotificationCategory.${item.category}`)}</td>
+                        <td><CategoryTag category={item.category} /></td>
                         <td>
                           <PriorityBadge priority={item.priority} showNormal />
                         </td>
@@ -324,7 +325,7 @@ function ViewDialog({
         <div className="bm-row">
           <StatusBadge status={item.status} label={t(`enum.NotificationStatus.${item.status}`)} />
           <PriorityBadge priority={item.priority} />
-          <span className="bm-chip">{t(`enum.NotificationCategory.${item.category}`)}</span>
+          <CategoryTag category={item.category} />
         </div>
         <p className="bm-pre">{item.content}</p>
         <dl className="bm-dl">

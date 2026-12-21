@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { periodState } from '../lib/dates'
 
-export type BadgeTone = 'success' | 'neutral' | 'info'
+export type BadgeTone = 'success' | 'neutral' | 'info' | 'warning' | 'danger'
 
 /** Badge trạng thái: chấm đặc = đang hiệu lực, chấm rỗng = nháp/đóng/lên lịch (DESIGN.md 7.6). */
 export function Badge({ tone, label, hollow }: { tone: BadgeTone; label: string; hollow?: boolean }) {

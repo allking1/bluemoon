@@ -14,6 +14,7 @@ import { formatDateTime } from '../../lib/format'
 import { compareDate, comparePriority, type SortState } from '../../lib/tableSort'
 import { usePageTitle } from '../../lib/usePageTitle'
 import { useHybridPagedTable } from '../../lib/useTableData'
+import { CategoryTag } from './CategoryTag'
 import { PriorityBadge } from './PriorityBadge'
 
 type Filter = 'all' | 'unread'
@@ -127,11 +128,12 @@ function InboxItem({ item, disabled, onRead }: { item: MyNotification; disabled:
               {item.title}
             </h2>
             <PriorityBadge priority={item.priority} />
+            <CategoryTag category={item.category} />
             {!item.read && <span className="sr-only">{t('inbox.unreadMarker')}</span>}
           </div>
           <p className="bm-inbox__content">{item.content}</p>
           <p className="bm-hint">
-            {t(`enum.NotificationCategory.${item.category}`)} · {formatDateTime(item.deliveredAt)}
+            {formatDateTime(item.deliveredAt)}
             {item.sourceType === 'SYSTEM' && <> · {t('inbox.system')}</>}
           </p>
         </div>

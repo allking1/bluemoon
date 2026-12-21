@@ -10,6 +10,7 @@ import { formatDate, formatDateTime } from '../../lib/format'
 import { formatVnd, sumWholeVnd } from '../../lib/money'
 import { compareDate, comparePriority } from '../../lib/tableSort'
 import { useQuery } from '../../lib/useQuery'
+import { CategoryTag } from '../notifications/CategoryTag'
 import { PriorityBadge } from '../notifications/PriorityBadge'
 
 const LATEST_NOTIFICATIONS = 3
@@ -101,10 +102,11 @@ export function ResidentOverview({ linked }: { linked: boolean }) {
                 <div className="bm-row" style={{ gap: 8 }}>
                   <span className="bm-inbox__title">{item.title}</span>
                   <PriorityBadge priority={item.priority} />
+                  <CategoryTag category={item.category} />
                   {!item.read && <span className="sr-only">{t('inbox.unreadMarker')}</span>}
                 </div>
                 <span className="bm-hint">
-                  {t(`enum.NotificationCategory.${item.category}`)} · {formatDateTime(item.deliveredAt)}
+                  {formatDateTime(item.deliveredAt)}
                 </span>
               </li>
             ))}

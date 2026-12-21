@@ -27,6 +27,18 @@
   --bm-danger-fg: #b42318;
   --bm-danger-bg: #fef0ee;
 
+  /* Màu loại thông báo: chỉ để phân biệt loại, không mang nghĩa cảnh báo. Tương phản chữ/nền >= 4.5:1. */
+  --bm-cat-maintenance-fg: #0b5f66;
+  --bm-cat-maintenance-bg: #dff1f2;
+  --bm-cat-verification-fg: #3b5168;
+  --bm-cat-verification-bg: #e7edf3;
+  --bm-cat-billing-fg: #24448f;
+  --bm-cat-billing-bg: #e6ecf8;
+  --bm-cat-payment-fg: #1d6b3c;
+  --bm-cat-payment-bg: #e3f1e7;
+  --bm-cat-contribution-fg: #5b3a9c;
+  --bm-cat-contribution-bg: #eee8f8;
+
   --bm-font: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --bm-radius-input: 8px;
   --bm-radius-button: 10px;
