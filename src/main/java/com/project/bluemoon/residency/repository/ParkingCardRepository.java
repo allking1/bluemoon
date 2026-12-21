@@ -77,7 +77,8 @@ public interface ParkingCardRepository extends JpaRepository<ParkingCard, Long> 
     @Query("""
             select p from ParkingCard p
             where (:householdId is null or p.householdId = :householdId)
-              and p.status in :statuses
+              and ((p.suspended = false and p.status in :statuses)
+                or (:includeSuspended = true and p.suspended = true))
               and p.vehicleType in :vehicleTypes
               and (:validFromFrom is null or p.validFrom >= :validFromFrom)
               and (:validFromTo is null or p.validFrom <= :validFromTo)
@@ -89,6 +90,7 @@ public interface ParkingCardRepository extends JpaRepository<ParkingCard, Long> 
                   and o.validFrom <= :today and (o.validTo is null or o.validTo > :today)))
             """)
     Page<ParkingCard> search(@Param("householdId") Long householdId, @Param("statuses") List<ParkingCardStatus> statuses,
+                             @Param("includeSuspended") boolean includeSuspended,
                              @Param("vehicleTypes") List<ParkingVehicleType> vehicleTypes, @Param("plate") String plate,
                              @Param("number") String number, @Param("unitId") Long unitId,
                              @Param("today") LocalDate today, @Param("validFromFrom") LocalDate validFromFrom,

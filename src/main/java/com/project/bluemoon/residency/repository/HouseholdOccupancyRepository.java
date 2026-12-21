@@ -17,6 +17,8 @@ public interface HouseholdOccupancyRepository extends JpaRepository<HouseholdOcc
     Optional<HouseholdOccupancy> findByIdAndHousehold_Id(Long id, Long householdId);
     List<HouseholdOccupancy> findByHousehold_IdIn(Collection<Long> householdIds);
 
+    List<HouseholdOccupancy> findByHousehold_Id(long householdId);
+
     @Query("""
             select o from HouseholdOccupancy o
             where o.household.id = :householdId

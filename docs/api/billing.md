@@ -38,6 +38,12 @@
 
 ## 4. Phí gửi xe tự động (BM-024)
 
+**Kiểm tra công nợ khi tạm khóa hoặc mở lại thẻ**
+
+- Chỉ xét dòng phí gửi xe tự động của đúng loại xe trên hóa đơn đã phát hành. Dòng phí chỉ là nợ quá hạn khi **còn tiền chưa trả và hôm nay đã qua hạn thanh toán**.
+- Đối chiếu theo ngày 01 của kỳ. Thẻ phải còn trong kỳ hiệu lực vào ngày đó, tại căn mà hộ cư trú chính. Thẻ đang tạm khóa vẫn được đếm để lập phí tháng.
+- Sau khi ghi thu, kế toán chọn **Mở lại** trên màn hình thẻ. BlueMoon kiểm tra lại dư nợ trước khi mở. Áp dụng cùng cách khi thu qua VietQR. [Hợp đồng thao tác thẻ](residency.md#bm-024--thẻ-gửi-xe-theo-hộ)
+
 Tạo, sửa và đọc loại phí hỗ trợ `quantitySource` (`MANUAL`, `HOUSEHOLD_MOTORBIKE`, `HOUSEHOLD_CAR`). Tạo mới mặc định `MANUAL`. Cập nhật bỏ qua trường này sẽ giữ nguồn hiện tại và giữ tương thích với client cũ. Nguồn tự động chỉ dùng với `QUANTITY_RATE` (422 `INVALID_QUANTITY_SOURCE`). Mỗi nguồn tự động có tối đa một loại phí đang bật (409 `QUANTITY_SOURCE_ALREADY_EXISTS`). Khi đã phát sinh dòng hóa đơn, nguồn số lượng bị khóa (409 `FEE_TYPE_IN_USE`).
 
 `generate-monthly` lấy số thẻ theo căn vào ngày 01. Bỏ dòng gửi xe có số lượng 0, kể cả khi thiếu đơn giá tương ứng. Khi số lượng dương mà thiếu đơn giá, trả căn trong `skippedUnits` với `SKIPPED_MISSING_FEE_RATE`. Nếu căn không có dòng phí nào áp dụng trong kỳ, trả căn trong `skippedUnits` với `SKIPPED_NO_APPLICABLE_FEE_LINES`. Tổng `createdCount` và `skippedCount` bằng `totalActiveUnits`. Dòng phí đã lên hóa đơn DRAFT vẫn dùng API chỉnh tay số lượng hiện có.

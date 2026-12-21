@@ -116,13 +116,39 @@ Chốt và cập nhật đáp án tại đây/ADR khi giao story; chỉ dừng p
 
 Khi duyệt QR, kế toán đối chiếu mã giao dịch từ sao kê. Với QR đã hết hạn mà cư dân chưa báo chuyển, kế toán phải nhập thời điểm thực nhận từ sao kê và chỉ duyệt nếu tiền về trước hoặc đúng hạn QR. Yêu cầu đã báo chuyển tiếp tục chờ đối soát sau hạn QR.
 
-**BM-024 (CONFIRMED) — Thẻ và phí gửi xe:** Người dùng đang là thành viên hiệu lực của hộ `ACTIVE` có cư trú chính tại `APARTMENT` hoặc `PENTHOUSE` có thể xin cấp thẻ. Quản lý duyệt, từ chối, cấp tại quầy hoặc vô hiệu hóa. Thẻ được giữ để đối chiếu lịch sử. Đơn chờ và thẻ đang hoạt động giữ chỗ biển số. Số thẻ đang hoạt động là duy nhất. Các thẻ cùng biển số không được có khoảng hiệu lực chồng lấn, kể cả thẻ đã vô hiệu hóa. Phải xử lý hết đơn chờ và thẻ hoạt động trước khi đóng hộ. Hệ thống thông báo trong ứng dụng khi gửi đơn và khi quản lý ra quyết định.
+### BM-024 — Thẻ và phí gửi xe
 
-Phí xe được lập theo số thẻ đã duyệt và nơi cư trú chính của hộ tại ngày 01 của kỳ. Hiệu lực dùng `[validFrom, validTo)` và tính trọn tháng theo L-04. Đơn giá cấu hình trong `fee_type`/`fee_rate` (bảng giá mẫu 70.000 đ/xe máy và 1.200.000 đ/ô tô mỗi tháng tại căn hộ/penthouse). Căn có số lượng 0 không sinh dòng phí cho loại xe đó. Có xe mà chưa có đơn giá hiệu lực thì áp dụng L-09. Giữ người chịu phí, quyền xem và khả năng sửa nháp theo L-03/L-07/L-08.
+**Đã chốt.** Thẻ xe máy hoặc ô tô gắn với hộ. Phí gửi xe lên hóa đơn của căn mà hộ cư trú chính vào ngày 01 của tháng.
 
-Biển số được so sánh sau khi bỏ dấu gạch ngang, dấu chấm và khoảng trắng, rồi chuyển thành chữ hoa.
+#### Đăng ký và cấp thẻ
 
-Hủy lịch nhận căn hoặc ghi nhận rời căn phải giữ cư trú chính tại ngày bắt đầu của các thẻ đang `ACTIVE`. Mỗi biển số và mỗi số thẻ vật lý chỉ được dùng cho một thẻ hiệu lực tại cùng một ngày, kể cả khi thẻ cũ đã được hẹn ngày vô hiệu hóa.
+- Cư dân là thành viên hiện tại của hộ đang hoạt động và có cư trú chính tại căn hộ hoặc penthouse có thể gửi đơn bất cứ ngày nào. Chỉ người đứng đơn còn thuộc hộ mới được rút đơn đang chờ.
+- Quản lý duyệt, từ chối hoặc cấp thẻ tại quầy. Khi cấp thẻ, quản lý chọn ngày bắt đầu là ngày 01 sớm nhất chưa qua và thuộc kỳ mà hóa đơn căn chưa phát hành. Ví dụ, nếu duyệt ngày 02/06 thì kỳ sớm nhất có thể chọn là 01/07. Quản lý cần nhập ngày này vì khi để trống, BlueMoon dùng ngày hôm nay.
+- Kế toán lập hóa đơn sau khi chốt danh sách thẻ của kỳ. Nếu đã lập nháp, kế toán đối chiếu số xe và cập nhật trước khi phát hành. BlueMoon thông báo trong ứng dụng khi có đơn mới và khi quản lý xử lý đơn của cư dân.
+
+#### Tạm khóa và kết thúc hiệu lực
+
+| | Tạm khóa | Kết thúc hiệu lực |
+|---|---|---|
+| Khi nào dùng? | Xe vẫn đăng ký gửi nhưng còn phí gửi xe quá hạn. Quản lý thao tác trên thẻ đã bắt đầu hiệu lực. | Xe ngừng gửi. Quản lý nhập ngày ngừng thực tế, kể cả khi thẻ đang tạm khóa. |
+| Có dùng thẻ để vào bãi được không? | Dừng quyền sử dụng trong thời gian khóa. | Hết quyền sử dụng kể từ ngày kết thúc. |
+| Biển số và số thẻ | Giữ cho chính thẻ đang tạm khóa. | Có thể dùng lại cho kỳ mới kể từ ngày kết thúc, nếu không trùng với thẻ khác. |
+| Muốn gửi tiếp | Kế toán mở lại chính thẻ cũ sau khi ghi thu và BlueMoon xác nhận đã hết nợ phí gửi xe quá hạn liên quan. Hộ phải còn đủ điều kiện cư trú. | Quản lý cấp một kỳ hiệu lực mới. Thẻ cũ được giữ để đối soát. |
+
+Phí được coi là quá hạn từ ngày sau hạn thanh toán. BlueMoon xét phần còn nợ của đúng loại xe trên hóa đơn đã phát hành, ở các kỳ mà thẻ có hiệu lực và hộ cư trú chính tại căn ghi trên hóa đơn vào ngày 01. Trả một phần chưa đủ điều kiện mở lại. Mỗi lần tạm khóa hoặc mở lại đều lưu người thao tác, thời điểm và lý do.
+
+**Kiểm tra tại cổng.** Trong thời gian tạm khóa, thẻ không được chấp nhận để vào bãi. BlueMoon hiện ghi nhận và hiển thị trạng thái thẻ. Nếu kiểm tra thủ công, bảo vệ đối chiếu trạng thái với ban quản lý trước khi cho xe vào. Cách bảo vệ tra cứu trực tiếp và cơ chế barie tự chặn là phần vận hành, tích hợp chưa được triển khai trong BM-024.
+
+#### Tính phí theo tháng
+
+- Kế toán tính phí theo **số thẻ còn trong kỳ hiệu lực vào ngày 01 × đơn giá của từng loại xe**. Ngày bắt đầu được tính, ngày kết thúc không được tính. Thẻ tạm khóa vẫn nằm trong danh sách tính phí khi hộ còn đăng ký và đủ điều kiện cư trú.
+- Phí tính trọn tháng theo L-04. Ví dụ, thẻ đã có hiệu lực ngày 01/06 thì tính đủ tháng 6. Nếu tạm khóa từ 15/06 và hộ vẫn còn đăng ký vào 01/07, tháng 7 vẫn tính phí. Nếu kết thúc hiệu lực từ 15/06, tháng 7 không tính phí cho thẻ đó.
+- Loại xe có số lượng bằng 0 thì không tạo dòng phí. Có xe nhưng thiếu đơn giá hiệu lực thì bỏ qua căn khi lập hóa đơn hàng loạt và báo lý do. Mức 70.000 đ/xe máy và 1.200.000 đ/ô tô mỗi tháng là giá mẫu tại căn hộ và penthouse. Đơn giá lấy từ bảng giá đang có hiệu lực theo L-09. Người chịu phí, quyền xem và quy tắc chỉnh hóa đơn theo L-03, L-07 và L-08.
+
+#### Dùng lại biển số, số thẻ và xử lý khi rời căn
+
+- BlueMoon so biển số sau khi bỏ dấu gạch ngang, dấu chấm và khoảng trắng, rồi chuyển thành chữ hoa. Một biển số chỉ có một đơn chờ hoặc một thẻ còn mở, kể cả thẻ đã lên lịch hoặc đang tạm khóa. Hai thẻ dùng cùng biển số hoặc cùng số thẻ vật lý không được chồng lấn ngày hiệu lực.
+- Khi rời căn hoặc hủy lịch nhận căn, xử lý thẻ nếu thao tác làm hộ mất cư trú cần thiết cho thẻ. Trước khi đóng hộ, xử lý hết đơn chờ và kết thúc các kỳ hiệu lực thẻ chậm nhất vào ngày đóng hộ, kể cả thẻ tạm khóa.
 
 ## 7. Ngoài V1
 

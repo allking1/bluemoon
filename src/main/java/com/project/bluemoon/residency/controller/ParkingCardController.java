@@ -1,6 +1,7 @@
 package com.project.bluemoon.residency.controller;
 
 import com.project.bluemoon.residency.dto.request.ParkingCardRequests;
+import com.project.bluemoon.residency.dto.response.ParkingCardAccessChangeResponse;
 import com.project.bluemoon.residency.dto.response.ParkingCardResponse;
 import com.project.bluemoon.residency.entity.ParkingCardStatus;
 import com.project.bluemoon.residency.entity.ParkingVehicleType;
@@ -57,6 +58,13 @@ public class ParkingCardController {
     @GetMapping("/parking-cards/{cardId}")
     public ResponseEntity<ParkingCardResponse> get(@PathVariable long cardId) {
         return ResponseEntity.ok(cards.get(cardId));
+    }
+
+    @GetMapping("/parking-cards/{cardId}/access-history")
+    public ResponseEntity<PageResponse<ParkingCardAccessChangeResponse>> accessHistory(
+            @PathVariable long cardId, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ResponseEntity.ok(cards.accessHistory(cardId, page, size));
     }
 
     @PostMapping("/parking-cards/{cardId}/cancel")

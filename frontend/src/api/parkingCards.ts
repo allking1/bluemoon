@@ -2,7 +2,7 @@ import { apiRequest } from './client'
 import { queryString, type Paged } from './page'
 
 export const VEHICLE_TYPES = ['MOTORBIKE', 'CAR'] as const
-export const PARKING_STATUSES = ['PENDING', 'ACTIVE', 'REJECTED', 'REVOKED', 'CANCELLED'] as const
+export const PARKING_STATUSES = ['PENDING', 'ACTIVE', 'SUSPENDED', 'REJECTED', 'REVOKED', 'CANCELLED'] as const
 export type VehicleType = typeof VEHICLE_TYPES[number]
 export type ParkingStatus = typeof PARKING_STATUSES[number]
 
@@ -23,6 +23,14 @@ export type ParkingCard = {
 
 type VehicleInput = { vehicleType: VehicleType; licensePlate: string; vehicleDescription: string | null }
 type CardInput = { cardNumber: string; validFrom: string | null }
+type AccessChange = {
+  changeId: number
+  suspended: boolean
+  actorAccountId: number
+  recordedAt: string
+  reason: string
+}
+
 const base = '/parking-cards'
 
 export function listParkingCards(filters: {
@@ -66,3 +74,9 @@ export const rejectParkingCard = (id: number, reason: string) =>
 
 export const revokeParkingCard = (id: number, reason: string, validTo: string | null) =>
   apiRequest<ParkingCard>(`${base}/${id}/revoke`, { method: 'POST', json: { reason, validTo } })
+
+export const changeParkingCardAccess = (id: number, action: 'suspend' | 'resume', reason: string) =>
+  apiRequest<void>(`${base}/${id}/${action}`, { method: 'POST', json: { reason } })
+
+export const listParkingCardAccessHistory = (id: number, page: number, size: number) =>
+  apiRequest<Paged<AccessChange>>(`${base}/${id}/access-history${queryString({ page, size })}`)

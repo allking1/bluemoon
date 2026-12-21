@@ -1,6 +1,7 @@
 package com.project.bluemoon.billing.repository;
 
 import com.project.bluemoon.billing.entity.InvoiceLineEntity;
+import com.project.bluemoon.billing.entity.QuantitySource;
 import jakarta.persistence.LockModeType;
 import java.util.Collection;
 import java.util.List;
@@ -12,6 +13,14 @@ import org.springframework.data.repository.query.Param;
 public interface InvoiceLineRepository extends JpaRepository<InvoiceLineEntity, Long> {
 
     boolean existsByFeeTypeId(Long feeTypeId);
+
+    @Query("""
+            select (count(l) > 0) from InvoiceLineEntity l, FeeTypeEntity f
+            where l.invoice.id in :invoiceIds and l.feeTypeId = f.id
+              and f.quantitySource = :quantitySource and l.paidAmount < l.amount
+            """)
+    boolean hasOutstandingParkingFees(@Param("invoiceIds") Collection<Long> invoiceIds,
+                                      @Param("quantitySource") QuantitySource quantitySource);
 
     @Query("""
             select l from InvoiceLineEntity l
