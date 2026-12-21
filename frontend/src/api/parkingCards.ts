@@ -27,6 +27,7 @@ type AccessChange = {
   changeId: number
   suspended: boolean
   actorAccountId: number
+  actorFullName?: string | null
   recordedAt: string
   reason: string
 }

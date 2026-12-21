@@ -21,7 +21,6 @@ const en: Translation = {
     revokeReason: "Reason for ending validity",
     accessHistory: "Suspension and resumption history",
     noAccessChanges: "There have been no suspensions or resumptions.",
-    actorAccount: "Account #{{id}}",
     suspendHint: "The card and plate stay reserved, and monthly parking charges continue.",
     resumeHint: "Resume the card after all overdue parking fees are paid.",
     cancelRequest: "Withdraw",

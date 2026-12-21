@@ -21,7 +21,6 @@ const vi = {
     revokeReason: "Lý do kết thúc hiệu lực",
     accessHistory: "Lịch sử khóa và mở lại",
     noAccessChanges: "Chưa có lần tạm khóa hoặc mở lại nào.",
-    actorAccount: "Tài khoản #{{id}}",
     suspendHint: "Thẻ tạm khóa vẫn giữ số thẻ, biển số và tiếp tục tính phí theo kỳ.",
     resumeHint: "Chỉ mở lại khi phí gửi xe quá hạn đã được thanh toán đủ.",
     cancelRequest: "Rút đơn",

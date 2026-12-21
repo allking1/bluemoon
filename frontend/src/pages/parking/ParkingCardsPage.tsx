@@ -349,7 +349,10 @@ function ParkingCardAccessHistory({ cardId }: { cardId: number }) {
               {result.items.map((change) => (
                 <li key={change.changeId}>
                   <strong>{t(change.suspended ? 'parking.states.SUSPENDED' : 'parking.resumed')}</strong>
-                  <div>{formatDateTime(change.recordedAt)} · {t('parking.actorAccount', { id: change.actorAccountId })}</div>
+                  <div>
+                    {formatDateTime(change.recordedAt)} · {change.actorFullName?.trim()
+                      || t(change.suspended ? 'enum.RoleCode.MANAGER' : 'enum.RoleCode.ACCOUNTANT')}
+                  </div>
                   <div>{change.reason}</div>
                 </li>
               ))}
