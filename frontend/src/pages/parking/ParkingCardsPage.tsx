@@ -37,7 +37,7 @@ import { useQuery } from '../../lib/useQuery'
 import { useHybridPagedTable } from '../../lib/useTableData'
 
 type Action = 'request' | 'issue' | 'approve' | 'reject' | 'revoke' | 'cancelRequest' | 'suspend' | 'resume'
-type RowAction = Exclude<Action, 'request' | 'issue'>
+type CardAction = Exclude<Action, 'request' | 'issue'>
 type Filters = { licensePlate: string; cardNumber: string }
 const initialFilters: Filters = { licensePlate: '', cardNumber: '' }
 const stripPlateSeparators = (plate: string) => plate.replace(/[\s.-]+/g, '')
@@ -167,12 +167,12 @@ export function ParkingCardsPanel({
     </button>
   )
 
-  function rowActions(card: ParkingCard, accId: number | null): RowAction[] {
+  function availableActions(card: ParkingCard): CardAction[] {
     if (resident) {
-      return card.status === 'PENDING' && card.requestedByAccountId === accId ? ['cancelRequest'] : []
+      return card.status === 'PENDING' && card.requestedByAccountId === accountId ? ['cancelRequest'] : []
     }
     if (card.status === 'SUSPENDED') {
-      const actions: RowAction[] = []
+      const actions: CardAction[] = []
       if (accountant) actions.push('resume')
       if (manager) actions.push('revoke')
       return actions
@@ -246,30 +246,17 @@ export function ParkingCardsPanel({
                       onSort={(next) => { setPage(0); setSort(next) }}
                       filter={{ kind: 'dateRange', from: validRange.from, to: validRange.to, onChange: (from, to) => { setPage(0); setValidRange({ from, to }) } }}
                     />
-                    {!resident && <th scope="col">{t('common.actions')}</th>}
+                    <th scope="col">{t('common.actions')}</th>
                   </tr></thead>
                   <tbody>
                     {result.items.length === 0 && !cards.hasMorePagesWhenEmpty && (
                       <tr>
-                        <td colSpan={resident ? 5 : showHousehold ? 7 : 6} className="bm-empty">
+                        <td colSpan={showHousehold ? 7 : 6} className="bm-empty">
                           {t('table.noResults')}
                         </td>
                       </tr>
                     )}
                     {result.items.map((card) => {
-                      const actions = rowActions(card, accountId).map((action) => (
-                        <button key={action} type="button" className="bm-btn bm-btn--link"
-                          onClick={() => setDialog({ action, card })}>
-                          {action === 'revoke' && card.validFrom && card.validFrom > today
-                            ? t('parking.cancelUpcoming')
-                            : t(`parking.${action}`)}
-                        </button>
-                      ))
-                      const view = (
-                        <button type="button" className="bm-btn bm-btn--link" onClick={() => setDetails(card)}>
-                          {t('common.view')}
-                        </button>
-                      )
                       const statusCell = (
                         <td>
                           <ParkingCardStatusBadge card={card} today={today} />
@@ -279,7 +266,6 @@ export function ParkingCardsPanel({
                         <tr key={card.cardId}>
                           <th scope="row">{card.licensePlate}
                             {card.vehicleDescription && <div className="bm-muted">{card.vehicleDescription}</div>}
-                            {resident && <div className="bm-row">{view}{actions}</div>}
                           </th>
                           {resident && statusCell}
                           {showHousehold && <td><HouseholdRef id={card.householdId} fallback={`#${card.householdId}`} /></td>}
@@ -287,7 +273,11 @@ export function ParkingCardsPanel({
                           <td>{card.cardNumber ?? '—'}</td>
                           {!resident && statusCell}
                           <td>{card.validFrom ? `${formatDate(card.validFrom)} – ${card.validTo ? formatDate(card.validTo) : t('period.present')}` : '—'}</td>
-                          {!resident && <td><div className="bm-row">{view}{actions}</div></td>}
+                          <td>
+                            <button type="button" className="bm-btn bm-btn--link" onClick={() => setDetails(card)}>
+                              {t('common.view')}
+                            </button>
+                          </td>
                         </tr>
                       )
                     })}
@@ -299,9 +289,26 @@ export function ParkingCardsPanel({
           )}
         </QueryContent>
       </section>
-      {dialog && <ParkingCardDialog {...dialog} householdId={householdId}
-        onClose={() => setDialog(null)} onDone={cards.reload} />}
-      {details && <ParkingCardDetails card={details} staff={!resident} onClose={() => setDetails(null)} />}
+      {details && (
+        <ParkingCardDetails
+          card={details}
+          staff={!resident}
+          actions={availableActions(details)}
+          onAction={(action) => setDialog({ action, card: details })}
+          onClose={() => setDetails(null)}
+        />
+      )}
+      {dialog && (
+        <ParkingCardDialog
+          {...dialog}
+          householdId={householdId}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            setDetails(null)
+            cards.reload()
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -317,8 +324,15 @@ function ParkingCardStatusBadge({ card, today }: { card: ParkingCard; today: str
   return <StatusBadge status={card.status} label={t(`parking.states.${card.status}`)} />
 }
 
-function ParkingCardDetails({ card, staff, onClose }: { card: ParkingCard; staff: boolean; onClose: () => void }) {
+function ParkingCardDetails({ card, staff, actions, onAction, onClose }: {
+  card: ParkingCard
+  staff: boolean
+  actions: CardAction[]
+  onAction: (action: CardAction) => void
+  onClose: () => void
+}) {
   const { t } = useTranslation()
+  const today = todayIso()
   return (
     <Dialog title={t('parking.details')} onClose={onClose}>
       <div className="bm-dialog__body bm-stack">
@@ -329,6 +343,17 @@ function ParkingCardDetails({ card, staff, onClose }: { card: ParkingCard; staff
           {card.revokeReason && <div><dt>{t('parking.revokeReason')}</dt><dd>{card.revokeReason}</dd></div>}
         </dl>
         {staff && <ParkingCardAccessHistory cardId={card.cardId} />}
+        {actions.length > 0 && (
+          <div className="bm-dialog__actions">
+            {actions.map((action) => (
+              <button key={action} type="button" className="bm-btn bm-btn--secondary" onClick={() => onAction(action)}>
+                {action === 'revoke' && card.validFrom && card.validFrom > today
+                  ? t('parking.cancelUpcoming')
+                  : t(`parking.${action}`)}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </Dialog>
   )
