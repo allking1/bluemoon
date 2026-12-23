@@ -1,5 +1,6 @@
 package com.project.bluemoon.identity.service;
 
+import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.identity.dto.request.ChangePasswordRequest;
 import com.project.bluemoon.identity.dto.request.LoginRequest;
 import com.project.bluemoon.identity.dto.response.AuthCapabilitiesResponse;
@@ -69,6 +70,7 @@ class AuthServiceTest {
                 passwordEncoder,
                 tokenProvider,
                 currentAccount,
+                new LoginAttemptGuard(Clock.fixed(FIXED_NOW, ZoneOffset.UTC)),
                 Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
         );
     }
@@ -123,11 +125,11 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("Đăng nhập thất bại 5 lần liên tiếp - tài khoản bị khóa tạm 15 phút")
+    @DisplayName("Đăng nhập sai 50 lần từ nhiều nơi - khóa tạm toàn tài khoản 15 phút")
     void testLogin_LockoutAfterMaxFailures() {
         UserAccount account = new UserAccount("admin", "encoded-pass", AccountStatus.ACTIVE);
         account.setId(1L);
-        account.setFailedLoginCount(4);
+        account.setFailedLoginCount(49);
 
         when(accountRepository.findByUsernameWithLock("admin")).thenReturn(Optional.of(account));
         when(passwordEncoder.matches("wrong", "encoded-pass")).thenReturn(false);
@@ -135,7 +137,7 @@ class AuthServiceTest {
         assertThrows(BadCredentialsException.class, () ->
                 authService.login(new LoginRequest("admin", "wrong")));
 
-        assertEquals(5, account.getFailedLoginCount());
+        assertEquals(50, account.getFailedLoginCount());
         assertEquals(FIXED_NOW.plus(15, ChronoUnit.MINUTES), account.getLockedUntil());
         verify(accountRepository).save(account);
     }
@@ -179,9 +181,65 @@ class AuthServiceTest {
         account.setId(1L);
 
         when(accountRepository.findByUsernameWithLock("disabled_user")).thenReturn(Optional.of(account));
+        when(passwordEncoder.matches("secret", "encoded-pass")).thenReturn(true);
 
         assertThrows(DisabledException.class, () ->
                 authService.login(new LoginRequest("disabled_user", "secret")));
+        // Sai mật khẩu thì không được biết tài khoản đang bị vô hiệu hóa.
+        assertThrows(BadCredentialsException.class, () ->
+                authService.login(new LoginRequest("disabled_user", "wrong")));
+    }
+
+    @Test
+    @DisplayName("Sai 5 lần từ một IP chỉ khóa IP đó, chủ tài khoản ở IP khác vẫn đăng nhập được")
+    void testLogin_LockoutIsScopedToClientIp() {
+        UserAccount account = new UserAccount("admin", "encoded-pass", AccountStatus.ACTIVE);
+        account.setId(1L);
+        account.setCredentialsVersion(0L);
+        when(accountRepository.findByUsernameWithLock("admin")).thenReturn(Optional.of(account));
+        when(passwordEncoder.matches("wrong", "encoded-pass")).thenReturn(false);
+        when(passwordEncoder.matches("secret", "encoded-pass")).thenReturn(true);
+
+        for (int i = 0; i < 5; i++) {
+            assertThrows(BadCredentialsException.class, () ->
+                    authService.login(new LoginRequest("admin", "wrong"), "10.0.0.1"));
+        }
+
+        assertThrows(LockedException.class, () ->
+                authService.login(new LoginRequest("admin", "secret"), "10.0.0.1"));
+        assertNotNull(authService.login(new LoginRequest("admin", "secret"), "10.0.0.2"));
+    }
+
+    @Test
+    @DisplayName("Username không tồn tại cũng bị khóa sau 5 lần sai để không lộ tài khoản nào có thật")
+    void testLogin_UnknownUsernameLocksLikeARealOne() {
+        when(accountRepository.findByUsernameWithLock("ghost")).thenReturn(Optional.empty());
+
+        for (int i = 0; i < 5; i++) {
+            assertThrows(BadCredentialsException.class, () ->
+                    authService.login(new LoginRequest("ghost", "wrong"), "10.0.0.1"));
+        }
+
+        assertThrows(LockedException.class, () ->
+                authService.login(new LoginRequest("ghost", "wrong"), "10.0.0.1"));
+    }
+
+    @Test
+    @DisplayName("Đổi mật khẩu: sai mật khẩu hiện tại 10 lần thì tạm chặn")
+    void testChangePassword_BlocksAfterTooManyWrongCurrentPasswords() {
+        UserAccount account = new UserAccount("admin", "encoded-pass", AccountStatus.ACTIVE);
+        account.setId(1L);
+        when(currentAccount.requireAuthenticatedAccountId()).thenReturn(1L);
+        when(accountRepository.findByIdWithLock(1L)).thenReturn(Optional.of(account));
+
+        for (int i = 0; i < 10; i++) {
+            assertThrows(BadCredentialsException.class, () ->
+                    authService.changePassword(new ChangePasswordRequest("wrong", "NewPass123")));
+        }
+
+        ConflictException blocked = assertThrows(ConflictException.class, () ->
+                authService.changePassword(new ChangePasswordRequest("wrong", "NewPass123")));
+        assertEquals("AUTH_RATE_LIMIT_EXCEEDED", blocked.getCode());
     }
 
     @Test

@@ -191,7 +191,7 @@ class AuthControllerIntegrationTest {
     }
 
     @Test
-    @DisplayName("Đăng nhập sai 5 lần liên tiếp - tài khoản bị khóa và lần thứ 6 bị từ chối")
+    @DisplayName("Đăng nhập sai 5 lần liên tiếp từ một IP - IP đó bị khóa, IP khác vẫn đăng nhập được")
     void testLogin_LockoutAfter5FailedAttempts() throws Exception {
         LoginRequest wrongRequest = new LoginRequest("testuser", "wrongpassword");
 
@@ -204,13 +204,12 @@ class AuthControllerIntegrationTest {
                     .andExpect(jsonPath("$.title", is("Unauthorized")));
         }
 
-        // Kiểm tra failed_login_count và locked_until được commit vào DB thật
+        // failed_login_count được commit vào DB thật, nhưng chưa khóa toàn tài khoản
         UserAccount account = accountRepository.findByUsername("testuser").orElseThrow();
         assertEquals(5, account.getFailedLoginCount());
-        assertNotNull(account.getLockedUntil());
-        assertTrue(account.getLockedUntil().isAfter(java.time.Instant.now()));
+        assertNull(account.getLockedUntil());
 
-        // Lần thứ 6 dù nhập đúng mật khẩu vẫn bị từ chối do tài khoản đang bị khóa
+        // Lần thứ 6 từ cùng IP dù nhập đúng mật khẩu vẫn bị từ chối
         LoginRequest correctRequest = new LoginRequest("testuser", "password123");
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -218,6 +217,15 @@ class AuthControllerIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.title", is("Account Locked")))
                 .andExpect(jsonPath("$.detail", is("Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần")));
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .with(request -> {
+                            request.setRemoteAddr("10.9.8.7");
+                            return request;
+                        })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(correctRequest)))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -286,7 +294,12 @@ class AuthControllerIntegrationTest {
 
         UserAccount account = accountRepository.findByUsername("testuser").orElseThrow();
         assertEquals(5, account.getFailedLoginCount());
-        assertNotNull(account.getLockedUntil());
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.title", is("Account Locked")));
     }
 
     @Test

@@ -59,7 +59,7 @@ public class AuthController {
         if (rateLimiter != null) {
             rateLimiter.checkLogin(httpRequest.getRemoteAddr(), request.getUsername());
         }
-        AuthSessionResult result = authService.login(request);
+        AuthSessionResult result = authService.login(request, httpRequest.getRemoteAddr());
         setRefreshCookie(response, result.refreshToken(), result.refreshCookieMaxAgeSeconds());
         return ResponseEntity.ok(result.response());
     }

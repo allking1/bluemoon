@@ -9,6 +9,7 @@ import com.project.bluemoon.identity.repository.RefreshTokenRepository;
 import com.project.bluemoon.identity.repository.UserAccountRepository;
 import com.project.bluemoon.security.CurrentAccount;
 import com.project.bluemoon.security.JwtTokenProvider;
+import com.project.bluemoon.shared.exception.ConflictException;
 import com.project.bluemoon.shared.exception.ResourceNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +33,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -39,7 +41,10 @@ import java.util.UUID;
 public class AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
-    private static final int MAX_FAILED_LOGINS = 5;
+    private static final int MAX_FAILED_LOGINS_PER_IP = 5;
+    // Chốt chặn dò mật khẩu từ nhiều IP; đủ cao để một người lạ khó khóa được tài khoản của người khác.
+    private static final int MAX_FAILED_LOGINS_PER_ACCOUNT = 50;
+    private static final int MAX_FAILED_PASSWORD_CHANGES = 10;
     private static final int LOCKOUT_MINUTES = 15;
     private static final int REFRESH_TOKEN_DAYS = 7;
     public static final String REFRESH_COOKIE_NAME = "refresh_token";
@@ -50,6 +55,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
     private final CurrentAccount currentAccount;
+    private final LoginAttemptGuard attemptGuard;
     private final Clock clock;
     private final SecureRandom secureRandom = new SecureRandom();
     // Dùng để cân bằng thời gian xử lý BCrypt khi username không tồn tại (giảm timing side-channel).
@@ -62,6 +68,7 @@ public class AuthService {
                        PasswordEncoder passwordEncoder,
                        JwtTokenProvider tokenProvider,
                        CurrentAccount currentAccount,
+                       LoginAttemptGuard attemptGuard,
                        Clock clock) {
         this.accountRepository = accountRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -69,24 +76,34 @@ public class AuthService {
         this.passwordEncoder = passwordEncoder;
         this.tokenProvider = tokenProvider;
         this.currentAccount = currentAccount;
+        this.attemptGuard = attemptGuard;
         this.clock = clock != null ? clock : Clock.systemUTC();
         this.dummyPasswordHash = passwordEncoder.encode("bluemoon-dummy-timing-guard");
     }
 
     @Transactional(noRollbackFor = BadCredentialsException.class)
     public AuthSessionResult login(LoginRequest request) {
+        return login(request, null);
+    }
+
+    @Transactional(noRollbackFor = BadCredentialsException.class)
+    public AuthSessionResult login(LoginRequest request, String clientIp) {
         // Khóa dòng user_account để chống race condition khi đếm failed_login_count / lockout đồng thời
         UserAccount account = accountRepository.findByUsernameWithLock(request.getUsername()).orElse(null);
+        // Username không tồn tại cũng bị đếm và khóa như thật, để phản hồi không tiết lộ tài khoản nào có thật.
+        String attemptKey = (account != null
+                ? loginAttemptPrefix(account.getId())
+                : "login:name:" + request.getUsername().trim().toLowerCase(Locale.ROOT) + "|") + clientIp;
+        if (attemptGuard.isLocked(attemptKey, MAX_FAILED_LOGINS_PER_IP)) {
+            throw new LockedException("Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần");
+        }
         if (account == null) {
             passwordEncoder.matches(request.getPassword(), dummyPasswordHash);
+            attemptGuard.recordFailure(attemptKey);
             throw new BadCredentialsException("Tên đăng nhập hoặc mật khẩu không chính xác");
         }
 
         Instant now = Instant.now(clock);
-
-        if (account.getStatus() == AccountStatus.DISABLED) {
-            throw new DisabledException("Tài khoản đã bị vô hiệu hóa");
-        }
 
         if (account.getLockedUntil() != null) {
             if (account.getLockedUntil().isAfter(now)) {
@@ -98,9 +115,10 @@ public class AuthService {
         }
 
         if (!passwordEncoder.matches(request.getPassword(), account.getPassword())) {
+            attemptGuard.recordFailure(attemptKey);
             int failed = account.getFailedLoginCount() != null ? account.getFailedLoginCount() + 1 : 1;
             account.setFailedLoginCount(failed);
-            if (failed >= MAX_FAILED_LOGINS) {
+            if (failed >= MAX_FAILED_LOGINS_PER_ACCOUNT) {
                 account.setLockedUntil(now.plus(LOCKOUT_MINUTES, ChronoUnit.MINUTES));
                 log.warn("Account {} locked until {} due to {} failed attempts",
                         account.getUsername(), account.getLockedUntil(), failed);
@@ -109,6 +127,12 @@ public class AuthService {
             throw new BadCredentialsException("Tên đăng nhập hoặc mật khẩu không chính xác");
         }
 
+        // Chỉ báo tài khoản bị vô hiệu hóa cho người biết đúng mật khẩu.
+        if (account.getStatus() == AccountStatus.DISABLED) {
+            throw new DisabledException("Tài khoản đã bị vô hiệu hóa");
+        }
+
+        attemptGuard.clear(attemptKey);
         if ((account.getFailedLoginCount() != null && account.getFailedLoginCount() > 0)
                 || account.getLockedUntil() != null) {
             account.setFailedLoginCount(0);
@@ -247,10 +271,17 @@ public class AuthService {
         UserAccount account = accountRepository.findByIdWithLock(accountId)
                 .orElseThrow(() -> new ResourceNotFoundException("Tài khoản", "id", accountId));
 
+        String attemptKey = "change-password:" + accountId;
+        if (attemptGuard.isLocked(attemptKey, MAX_FAILED_PASSWORD_CHANGES)) {
+            throw new ConflictException("AUTH_RATE_LIMIT_EXCEEDED",
+                    "Too many wrong current passwords. Please try again later.");
+        }
         if (!passwordEncoder.matches(request.getCurrentPassword(), account.getPassword())) {
+            attemptGuard.recordFailure(attemptKey);
             throw new BadCredentialsException("Mật khẩu hiện tại không chính xác");
         }
 
+        attemptGuard.clear(attemptKey);
         Instant now = Instant.now(clock);
         account.setPassword(passwordEncoder.encode(request.getNewPassword()));
         account.setCredentialsVersion(account.getCredentialsVersion() + 1);
@@ -375,6 +406,10 @@ public class AuthService {
                 personSummary,
                 account.getCreatedAt()
         );
+    }
+
+    static String loginAttemptPrefix(Long accountId) {
+        return "login:id:" + accountId + "|";
     }
 
     private String generateSecureToken() {

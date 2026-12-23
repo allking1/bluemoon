@@ -54,7 +54,8 @@ public class AuthRateLimiter {
             return;
         }
         String ipKey = "login:ip:" + normalizeKey(clientIp);
-        String userKey = "login:user:" + normalizeKey(username).toLowerCase();
+        // Kèm IP để một người lạ không làm hết lượt đăng nhập của chủ tài khoản ở nơi khác.
+        String userKey = "login:user:" + normalizeKey(username).toLowerCase() + "|" + normalizeKey(clientIp);
         Instant now = Instant.now(clock);
         synchronized (buckets) {
             evictIfNeeded(now);

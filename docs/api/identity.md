@@ -4,7 +4,7 @@
 
 **Phạm vi chức năng:**
 - **BM-001 (Enabler):** Nền tảng thực thi, Flyway migration (`V1__create_identity.sql`, `V3__create_refresh_token_and_audit_log.sql`), bảng biểu `person`, `app_role`, `user_account`, `user_role`, `account_verification_request`, `refresh_token`, `audit_log`.
-- **BM-002 (Story):** Đăng nhập xác thực bằng credential (`POST /api/v1/auth/login`), mật khẩu mã hóa BCrypt, khóa tài khoản tự động (Lockout policy: 5 lần sai liên tiếp khóa 15 phút), cấp phát Access JWT (HMAC-SHA256, hạn 15 phút).
+- **BM-002 (Story):** Đăng nhập xác thực bằng credential (`POST /api/v1/auth/login`), mật khẩu mã hóa BCrypt, khóa đăng nhập tự động (5 lần sai liên tiếp từ một IP khóa 15 phút với IP đó; 50 lần sai liên tiếp khóa cả tài khoản), cấp phát Access JWT (HMAC-SHA256, hạn 15 phút).
 - **BM-003 (Story):** Quản lý phiên làm việc, Refresh Token Rotation (`POST /api/v1/auth/refresh`), phân nhóm phiên theo `family_id` với hạn tuyệt đối 7 ngày, phát hiện tái sử dụng Refresh Token (Reuse Detection) và thu hồi phiên tức thì, đăng xuất phiên hiện tại (`POST /api/v1/auth/logout`) và đăng xuất tất cả thiết bị (`POST /api/v1/auth/logout-all`).
 - **BM-004 (Story):** Xem hồ sơ danh tính cá nhân (`GET /api/v1/auth/me`), đổi mật khẩu (`POST /api/v1/auth/change-password`), tăng `credentials_version` và thu hồi refresh token để hủy phiên trên các thiết bị khác.
 - **BM-005 (Story):** Cư dân tự đăng ký tài khoản (`POST /api/v1/auth/register`), quy trình gửi và xét duyệt xác minh cư dân (`/api/v1/verification-requests`), quản lý hồ sơ người chuẩn (`/api/v1/persons` — tạo, sửa với Optimistic Locking `version`, xem chi tiết, tìm kiếm phân trang), quản trị tài khoản và vai trò (`/api/v1/admin/accounts` — gán/thu hồi role, vô hiệu hóa/kích hoạt tài khoản).
@@ -127,9 +127,13 @@ Xác thực tài khoản bằng tên đăng nhập và mật khẩu. Nếu đăn
 - **Set-Cookie Header:** `refresh_token=<token>; HttpOnly; SameSite=Lax; Path=/api/v1/auth; Max-Age=604800` (kèm `Secure` khi bật `AUTH_REFRESH_COOKIE_SECURE=true`)
 - **Quy tắc nghiệp vụ & Lỗi:**
   - `400 Bad Request`: Thiếu `username` hoặc `password`.
-  - `401 Unauthorized`: Sai username hoặc mật khẩu (`BadCredentialsException`). Mỗi lần nhập sai tăng `failed_login_count` thêm 1. Khi đạt 5 lần sai liên tiếp, tài khoản bị tạm khóa 15 phút (`locked_until = now + 15m`).
+  - `401 Unauthorized`: Sai username hoặc mật khẩu (`BadCredentialsException`). Mỗi lần nhập sai tăng `failed_login_count` thêm 1.
+    - Sai 5 lần từ cùng một IP: khóa cặp (username, IP) đó 15 phút; chủ tài khoản ở IP khác vẫn đăng nhập được. Bộ đếm nằm trong bộ nhớ, mất khi backend khởi động lại.
+    - `failed_login_count` đạt 50 (cộng dồn mọi IP): khóa cả tài khoản 15 phút (`locked_until = now + 15m`).
+    - Username không tồn tại cũng bị đếm và khóa theo IP như tài khoản thật để không lộ username nào có thật.
   - `401 Unauthorized`: Tài khoản đang trong thời gian bị tạm khóa (`LockedException`, title `Account Locked`).
-  - `403 Forbidden`: Tài khoản có trạng thái `DISABLED` (`DisabledException`, title `Account Disabled`).
+  - `403 Forbidden`: Tài khoản có trạng thái `DISABLED` (`DisabledException`, title `Account Disabled`); chỉ trả khi mật khẩu đúng, sai mật khẩu vẫn là `401`.
+  - `409 Conflict`: `AUTH_RATE_LIMIT_EXCEEDED` — Vượt giới hạn số lần đăng nhập mỗi phút.
 
 ---
 
@@ -283,6 +287,7 @@ Thay đổi mật khẩu cho tài khoản hiện đang đăng nhập.
 - **Lỗi:**
   - `400 Bad Request`: `VALIDATION_FAILED` — Mật khẩu mới không đủ từ 6 đến 20 ký tự.
   - `401 Unauthorized`: Mật khẩu hiện tại không chính xác.
+  - `409 Conflict`: `AUTH_RATE_LIMIT_EXCEEDED` — Sai mật khẩu hiện tại 10 lần liên tiếp, tạm chặn 15 phút.
 
 ---
 
@@ -719,7 +724,7 @@ Khôi phục tài khoản bị vô hiệu hóa hoặc bị khóa do nhập sai m
 - **Response (`200 OK` - `UserProfileResponse`):**
   - Nếu tài khoản đã được liên kết với `Person`: Trạng thái chuyển thành `ACTIVE`.
   - Nếu tài khoản chưa liên kết `Person`: Trạng thái chuyển về `PENDING_VERIFICATION`.
-  - Reset `failed_login_count = 0` và `locked_until = null`.
+  - Reset `failed_login_count = 0` và `locked_until = null`, đồng thời xóa mọi khóa đăng nhập theo IP của tài khoản.
   - Tăng `credentials_version` để đảm bảo an toàn.
 
 ---
