@@ -69,6 +69,26 @@ Báo cáo (BM-017) chưa có API, nên màn Báo cáo tự cộng từ danh sác
 | `npm run preview` | Chạy thử bản trong `dist/` ở cổng 4173 (cần `npm run build` trước; vẫn chuyển `/api` sang backend) |
 | `npm run test:e2e` | Chạy kiểm thử E2E bằng Playwright (`e2e/`) |
 
+### Kiểm thử E2E
+
+Chạy trên dev stack đang bật (backend + `npm run dev`), sau khi đã tạo tài khoản dev bằng `dev/seed-dev-accounts.sh`. Test tự tạo dữ liệu riêng qua API (căn hộ, loại phí, hóa đơn có hậu tố thời gian), nên chạy được cả trên DB mới.
+
+```bash
+npx playwright install chromium          # lần đầu
+export DEV_SEED_PASSWORD=...             # mật khẩu tài khoản dev, lấy trong dev/.env
+npm run test:e2e
+```
+
+| File | Kiểm tra |
+|---|---|
+| `session.spec.ts` | Đổi tài khoản trên một máy: đăng xuất tải lại trang, đăng nhập vào trang tổng quan, tab khác theo phiên mới, quay lại tab thì tải lại dữ liệu |
+| `qr-payment.spec.ts` | Cư dân báo chuyển khoản VietQR, kế toán duyệt, cả hai phía thấy hóa đơn đã thu đủ |
+| `role-pages.spec.ts` | Mở mọi mục menu (và trang chi tiết đầu tiên) của 4 vai trò, không lỗi JavaScript hay API |
+| `labels.spec.ts` | Khoản thu bị hủy hiện "Đã hủy"; thông báo khẩn có tag đỏ, tag loại có màu riêng |
+| `noel-theme.spec.ts` | Giao diện Noel |
+
+Test chạy lần lượt (`workers: 1`) vì cùng dùng các tài khoản dev. Mỗi lần chạy đăng nhập khoảng 25 lần, mà backend giới hạn 60 lần/phút mỗi IP, nên chạy lại cách nhau hơn một phút.
+
 ## Cấu trúc
 
 ```text
@@ -92,7 +112,7 @@ src/
                 validation, errors (ánh xạ lỗi API), useQuery, lookups (có clearAllLookups), events,
                 theme, ThemeProvider, useDownload, useTableData, tableSort, pageSize, usePageTitle
   styles/       tokens.css (token màu/kích thước) và base.css
-e2e/            kiểm thử Playwright E2E (noel-theme.spec.ts)
+e2e/            kiểm thử Playwright E2E; support/ chứa đăng nhập, gọi API và dựng dữ liệu cho test
 dev/            docker compose cho MySQL + backend + frontend dev, script tạo tài khoản dev
 ```
 
