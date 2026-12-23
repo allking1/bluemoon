@@ -493,6 +493,7 @@ Tuân thủ ranh giới module tại `AGENTS.md` mục 7 và `docs/architecture.
 | `PARKING_CARD_INVALID_STATUS` | `INVALID_STATE` | `409` | Thao tác không hợp lệ với trạng thái hiện tại của thẻ gửi xe (BM-024) |
 | `PARKING_CARD_INVALID_END` | `INVALID_STATE` | `409` | Ngày kết thúc/thu hồi thẻ gửi xe không hợp lệ (BM-024) |
 | `PARKING_CARD_NUMBER_EXISTS` | `DUPLICATE_RESOURCE` | `409` | Trùng số thẻ gửi xe đang hiệu lực (BM-024) |
+| `PARKING_CARD_PENDING_LIMIT` | `INVALID_STATE` | `409` | Hộ đã có 5 đơn thẻ gửi xe đang chờ duyệt (BM-024) |
 | `PARKING_CARD_PERIOD_OVERLAP` | `DUPLICATE_RESOURCE` | `409` | Khoảng hiệu lực thẻ gửi xe bị chồng lấn (BM-024) |
 | `PARKING_CARD_PLATE_EXISTS` | `DUPLICATE_RESOURCE` | `409` | Biển số xe đang có đơn chờ hoặc thẻ hoạt động (BM-024) |
 | `PARKING_CARD_RESIDENCE_REQUIRED` | `INVALID_STATE` | `409` | Hộ chưa có cư trú hợp lệ tại căn dân cư đang `ACTIVE` (BM-024) |
@@ -576,6 +577,8 @@ Response gồm `cardId`, `householdId`, `requestedByPersonId`, `requestedByAccou
 Biển số bỏ mọi khoảng trắng, dấu gạch ngang và dấu chấm, rồi chuyển thành chữ hoa trước khi kiểm tra độ dài và lưu. Bộ lọc `licensePlate` khớp một phần biển số sau khi chuẩn hóa cả từ khóa và giá trị lưu, kể cả dữ liệu cũ còn dấu phân cách. Ví dụ `51K-746.25`, `51K 746.25` và `51K74625` cùng thành `51K74625`. Số thẻ chỉ cắt khoảng trắng hai đầu và chuyển thành chữ hoa, giữ dấu phân cách. Khi nâng cấp DB có biển số đã lưu theo định dạng cũ, rà soát các nhóm trùng theo dạng chuẩn và đối chiếu lịch sử thẻ, hóa đơn trước khi chuẩn hóa dữ liệu cũ.
 
 Khi gửi đơn, hộ phải có cư trú chính hiệu lực tại `APARTMENT` hoặc `PENTHOUSE` vào hôm nay. Khi duyệt hoặc cấp tại quầy, điều kiện này áp dụng tại `validFrom` (mặc định hôm nay). Nếu thiếu cư trú phù hợp, trả 409 `PARKING_CARD_RESIDENCE_REQUIRED`. Trả 400 cho định dạng sai, 401/403 cho xác thực/quyền, 404 nếu không có hộ hoặc thẻ trong phạm vi truy cập và 409 cho sai trạng thái, mã trùng hoặc ngày vô hiệu hóa không hợp lệ (`PARKING_CARD_INVALID_END`): thẻ đã bắt đầu (`validFrom <= hôm nay`) chỉ được vô hiệu hóa với `validFrom <= validTo <= hôm nay` (mặc định hôm nay); thẻ chưa tới ngày hiệu lực (`validFrom > hôm nay`) được hủy ngay bằng `validTo = validFrom` (khoảng rỗng, mặc định khi bỏ trống `validTo`).
+
+Mỗi hộ có tối đa 5 đơn `PENDING`; gửi thêm trả 409 `PARKING_CARD_PENDING_LIMIT`. Cấp tại quầy không bị giới hạn này.
 
 Khi gửi đơn hoặc cấp tại quầy, nếu biển số đã có thẻ `ACTIVE`, thẻ `SUSPENDED` hoặc đơn `PENDING`, trả 409 `PARKING_CARD_PLATE_EXISTS`. Khi duyệt hoặc cấp tại quầy, khoảng `[validFrom, +∞)` của thẻ mới không được giao với khoảng hiệu lực của thẻ khác cùng biển số. Vi phạm kiểm tra khoảng hiệu lực trả 409 `PARKING_CARD_PERIOD_OVERLAP`. Thẻ mới có thể bắt đầu đúng ngày `validTo` của thẻ cũ. Thẻ từng bị vô hiệu hóa ngay tại ngày bắt đầu (`validFrom = validTo`) có khoảng rỗng và không cản cấp lại.
 

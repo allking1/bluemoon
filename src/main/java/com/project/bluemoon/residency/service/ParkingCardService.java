@@ -51,6 +51,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class ParkingCardService {
     static final List<ParkingCardStatus> OPEN_STATUSES = List.of(ParkingCardStatus.PENDING, ParkingCardStatus.ACTIVE);
     private static final List<ParkingCardStatus> ISSUED_STATUSES = List.of(ParkingCardStatus.ACTIVE, ParkingCardStatus.REVOKED);
+    private static final int MAX_PENDING_REQUESTS_PER_HOUSEHOLD = 5;
     private static final UnitVehicleCounts ZERO_COUNTS = new UnitVehicleCounts(0, 0);
 
     private final ParkingCardRepository cards;
@@ -89,6 +90,12 @@ public class ParkingCardService {
             lockActiveHousehold(householdId);
             assertCurrentMembership(actor, householdId, on);
             requireEligibleResidence(householdId, on);
+            // Hộ đang bị khóa nên các đơn gửi đồng thời không vượt được giới hạn.
+            if (cards.countByHouseholdIdAndStatus(householdId, ParkingCardStatus.PENDING)
+                    >= MAX_PENDING_REQUESTS_PER_HOUSEHOLD) {
+                throw new ConflictException("PARKING_CARD_PENDING_LIMIT",
+                        "Household has too many pending parking card requests");
+            }
             ParkingCard card = newRequest(householdId, actor.personId(), actor.accountId(),
                     request.vehicleType(), request.licensePlate(), request.vehicleDescription());
             save(card);
@@ -403,7 +410,7 @@ public class ParkingCardService {
     }
 
     private static PageRequest pageRequest(int page, int size) {
-        if (page < 0 || size < 1 || size > 100) {
+        if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new BusinessException("INVALID_PAGE", "Page or size is invalid");
         }
         return PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"));
