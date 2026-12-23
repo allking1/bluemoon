@@ -19,6 +19,8 @@ spring:
     baseline-version: 0
 
 bluemoon:
+  async:
+    enabled: false
   auth:
     rate-limit:
       enabled: false

@@ -177,6 +177,9 @@ property/
 - Hủy/thay thế invoice và VOID payment tuân theo L-08/L-11 trong `domain.md`. Không mở API sửa tiền invoice đã phát hành, hard-delete tiền đã ghi nhận, refund/prepayment ngoài phạm vi.
 - MySQL version, collation, identifier case và dialect cần được ghi lại khi thiết lập môi trường. Chưa chọn một version MySQL giả định trong tài liệu này.
 
+- **Khóa rồi mới đọc:** không nạp entity trước khi khóa chính nó bằng `FOR UPDATE`. Hibernate giữ bản đã nạp trong persistence context, nên phần kiểm tra số dư/trạng thái sau khi khóa vẫn dùng dữ liệu cũ. Cần ID để sắp thứ tự khóa thì dùng projection.
+- **Listener `AFTER_COMMIT` cần transaction riêng** phải có `@Async("afterCommitExecutor")` (khai báo tại `config.AsyncConfig`). Ở pha này request còn giữ kết nối cũ, mở `REQUIRES_NEW` trên cùng luồng sẽ xin kết nối thứ hai và có thể làm cạn pool. Hàng đợi nằm trong bộ nhớ (1000 việc); đầy hoặc backend tắt đột ngột thì mất thông báo, không mất dữ liệu nghiệp vụ. Ngoại lệ: `InvoicePaymentRequestEventListener.onInvoiceCancelled` vẫn đồng bộ để QR đóng ngay khi hủy hóa đơn.
+
 ## 5. Hợp đồng HTTP và Identity
 
 - Prefix dự án: `/api/v1`; JSON request/response dùng `camelCase`.
