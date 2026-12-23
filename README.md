@@ -16,7 +16,7 @@ AI dùng cùng tài liệu với thành viên nhóm; không cần đọc chat ho
 
 | Thành phần | Trạng thái |
 |---|---|
-| Stack Backend | Spring Boot 4.0.0, Java/compiler release 25, Maven Wrapper 3.9.15; theo `pom.xml` |
+| Stack Backend | Spring Boot 4.0.11, Java/compiler release 25, Maven Wrapper 3.9.15; theo `pom.xml` |
 | Dependency chính | Spring MVC, Data JPA, Security, Validation, MySQL Connector/J, Flyway, JJWT 0.12.6, Jackson JSR310, Springdoc OpenAPI 3.2.0, Apache POI 5.4.1 (Excel `.xlsx`) |
 | Modules Backend | Đã triển khai 8 module nghiệp vụ (`identity`, `property`, `residency`, `billing`, `collection`, `contribution`, `notification`, `chatbot`) cùng nền `shared`/`security`; còn `reporting` (`BM-017`/`BM-018`) dự kiến Sprint 5 |
 | Database & Migration | MySQL 8 + Flyway `ddl-auto: validate`, 16 migration (`V1`, `V3`–`V17`) tại `src/main/resources/db/migration/` |
