@@ -22,13 +22,18 @@ public interface InvoiceLineRepository extends JpaRepository<InvoiceLineEntity, 
     boolean hasOutstandingParkingFees(@Param("invoiceIds") Collection<Long> invoiceIds,
                                       @Param("quantitySource") QuantitySource quantitySource);
 
-    @Query("""
-            select l from InvoiceLineEntity l
-            join fetch l.invoice i
-            where l.id in :ids
-            order by i.id asc, l.id asc
-            """)
-    List<InvoiceLineEntity> findAllWithInvoiceByIdIn(@Param("ids") Collection<Long> ids);
+    /**
+     * Chỉ lấy ID, không nạp entity: entity nạp trước khi khóa sẽ nằm trong persistence context và
+     * Hibernate không ghi đè bằng dữ liệu mới của câu lệnh {@code FOR UPDATE} sau đó.
+     */
+    @Query("select l.id as lineId, l.invoice.id as invoiceId from InvoiceLineEntity l where l.id in :ids")
+    List<LineInvoiceId> findInvoiceIdsByLineIdIn(@Param("ids") Collection<Long> ids);
+
+    interface LineInvoiceId {
+        Long getLineId();
+
+        Long getInvoiceId();
+    }
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select l from InvoiceLineEntity l where l.id in :ids order by l.id asc")
