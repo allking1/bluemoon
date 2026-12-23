@@ -6,7 +6,7 @@
 - **Migration:** `V11__create_notification.sql` (`notification_message`, `notification_message_target`, `notification_recipient`).
 - **BM-022a (Inbox):** Hộp thư cá nhân `/api/v1/notifications/my/**` cho mọi tài khoản ở trạng thái `ACTIVE` (xem danh sách có phân trang, đếm chưa đọc, đánh dấu đã đọc từng thông báo hoặc tất cả). Tài khoản `PENDING_VERIFICATION` và `DISABLED` không dùng được Inbox (trạng thái đơn xác minh tiếp tục xem qua `/api/v1/verification-requests/my`).
 - **BM-022b (Manage & Publish):** Tạo, xem, cập nhật (`DRAFT`), phát hành và xóa (`DRAFT`) thông báo thủ công tại `/api/v1/notifications/**` dành cho tài khoản `ACTIVE` có role `ADMIN`, `MANAGER` hoặc `ACCOUNTANT`. Hỗ trợ lọc người nhận theo `ALL_ACTIVE_ACCOUNTS`, `BY_ROLE`, `BY_FLOOR`, `BY_UNIT`, `BY_HOUSEHOLD`, `SPECIFIC_ACCOUNTS`.
-- **BM-022c (System Events):** Lắng nghe sự kiện sau commit (`AFTER_COMMIT`) với `dedup_key` chống gửi trùng (tích hợp sự kiện duyệt xác minh từ `identity` và cung cấp `notification.api.NotificationPublisher`).
+- **BM-022c (System Events):** Lắng nghe sự kiện sau commit (`AFTER_COMMIT`) với `dedup_key` chống gửi trùng (tích hợp sự kiện duyệt xác minh từ `identity` và cung cấp `notification.api.NotificationPublisher`). Listener chạy bất đồng bộ trên `afterCommitExecutor`, nên thông báo tự động có thể đến sau khi request gốc đã trả về; xem [architecture.md mục 4](../architecture.md#4-persistence-và-database-migration).
 
 **Base URL:** `/api/v1`
 
