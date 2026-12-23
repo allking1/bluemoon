@@ -72,6 +72,7 @@ public class PaymentRequestService {
     private static final DateTimeFormatter REF_DATE_FORMAT = DateTimeFormatter.ofPattern("yyMM");
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final int AUTO_INVOICE_EXPIRATION_HOURS = 720;
+    private static final int MAX_OPEN_REQUESTS_PER_CAMPAIGN = 10;
     private static final List<PaymentRequestStatus> OPEN_STATUSES =
             List.of(PaymentRequestStatus.PENDING, PaymentRequestStatus.SUBMITTED);
 
@@ -242,6 +243,13 @@ public class PaymentRequestService {
                         "You must belong to an active household to contribute"));
         ContributionTarget target =
                 contributionTargetValidator.validateForCollection(campaignId, householdId, today);
+        // Giới hạn mềm chống spam: các request đồng thời có thể vượt vài đơn, không ảnh hưởng số tiền ghi nhận.
+        if (requests.countOpenForCampaign(personId, campaignId, OPEN_STATUSES, now)
+                >= MAX_OPEN_REQUESTS_PER_CAMPAIGN) {
+            throw new ConflictException(
+                    CollectionErrors.PAYMENT_REQUEST_LIMIT,
+                    "Too many open payment requests for this campaign");
+        }
         BigDecimal amount = request.amount().setScale(0, RoundingMode.UNNECESSARY);
         int expHours = Math.max(1, properties.getExpirationHours());
         Instant expiresAt = now.plus(Duration.ofHours(expHours));
@@ -605,7 +613,7 @@ public class PaymentRequestService {
     }
 
     private static void validatePage(int page, int size) {
-        if (page < 0 || size < 1 || size > 100) {
+        if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new BusinessException(CollectionErrors.INVALID_PAGE, "Page or size is invalid");
         }
     }

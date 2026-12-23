@@ -66,6 +66,9 @@ public class PaymentService {
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
     private static final Pattern IDEMPOTENCY_KEY_PATTERN = Pattern.compile("^[!-~]{1,64}$");
     private static final DateTimeFormatter DOC_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd");
+    // Khoảng giá trị của DATETIME trong MySQL.
+    private static final Instant MIN_DATETIME = Instant.parse("1000-01-01T00:00:00Z");
+    private static final Instant MAX_DATETIME = Instant.parse("9999-12-31T00:00:00Z");
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final HexFormat HEX = HexFormat.of().withUpperCase();
 
@@ -223,8 +226,13 @@ public class PaymentService {
             int size) {
         // [NEED-TEAM-AGREEMENT: M13] Quyền tra cứu thanh toán: MANAGER, ACCOUNTANT
         currentAccount.requireActiveViewer();
-        if (page < 0 || size < 1 || size > 100) {
+        if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new BusinessException(CollectionErrors.INVALID_PAGE, "Page or size is invalid");
+        }
+        if (isOutsideDatabaseRange(receivedFrom) || isOutsideDatabaseRange(receivedTo)) {
+            throw new BusinessException(
+                    CollectionErrors.INVALID_DATE_RANGE,
+                    "receivedFrom and receivedTo must be between years 1000 and 9999");
         }
         if (receivedFrom != null && receivedTo != null && !receivedTo.isAfter(receivedFrom)) {
             throw new BusinessException(
@@ -264,6 +272,10 @@ public class PaymentService {
                 pageResult.getSize(),
                 pageResult.getTotalElements(),
                 pageResult.getTotalPages());
+    }
+
+    private static boolean isOutsideDatabaseRange(Instant value) {
+        return value != null && (value.isBefore(MIN_DATETIME) || value.isAfter(MAX_DATETIME));
     }
 
     private Optional<PaymentResponse> findExistingIdempotent(

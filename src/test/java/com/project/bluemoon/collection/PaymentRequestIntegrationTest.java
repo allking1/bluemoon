@@ -3,6 +3,7 @@ package com.project.bluemoon.collection;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -29,6 +30,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +43,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -51,6 +54,7 @@ class PaymentRequestIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PasswordEncoder passwordEncoder;
     @Autowired EntityManager entityManager;
+    @Autowired TransactionTemplate transactions;
 
     private final List<Long> cleanupAccounts = new ArrayList<>();
     private final List<Long> cleanupPersons = new ArrayList<>();
@@ -913,6 +917,179 @@ class PaymentRequestIntegrationTest {
                 .andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/payment-requests/my").header("Authorization", "Bearer " + manager))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void concurrentPaymentsAndVoidsNeverExceedTheInvoiceLineBalance() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+        String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
+        String accountant = createAccountAndLogin("ACCOUNTANT", null, suffix + "A");
+        LocalDate today = LocalDate.now(TimeConstants.BUSINESS_ZONE);
+        long ownerId = createPerson(manager, "Pay race " + suffix);
+        long unitId = createActiveUnit(manager, "RACE-" + suffix, "APARTMENT", "70.00");
+        setupOwnershipAndResponsibility(manager, unitId, ownerId, today);
+        long feeTypeId = createExternalFeeType(manager, "FTRACE-" + suffix);
+        long lineId = createIssuedInvoice(accountant, unitId, feeTypeId, today, 100000)[1];
+
+        // Bốn người cùng thu đủ 100k: chỉ một phiếu được ghi nhận.
+        List<Integer> fullPayments = runConcurrently(4, i -> recordCash(accountant, lineId, 100000, suffix + "F" + i));
+        assertEquals(1, fullPayments.stream().filter(status -> status == 201).count(), fullPayments.toString());
+        assertEquals(3, fullPayments.stream().filter(status -> status == 409).count(), fullPayments.toString());
+        assertLedgerMatchesLine(lineId, 100000);
+        Long paidId = postedPaymentIds(lineId).getFirst();
+        assertEquals(200, voidPayment(accountant, paidId));
+        assertLedgerMatchesLine(lineId, 0);
+
+        // Bốn phiếu 25k song song đều hợp lệ và phải cộng dồn đủ, không ghi đè nhau.
+        List<Integer> partials = runConcurrently(4, i -> recordCash(accountant, lineId, 25000, suffix + "P" + i));
+        assertEquals(List.of(201, 201, 201, 201), partials);
+        assertLedgerMatchesLine(lineId, 100000);
+
+        List<Long> posted = postedPaymentIds(lineId);
+        assertEquals(List.of(200, 200, 200, 200), runConcurrently(4, i -> voidPayment(accountant, posted.get(i))));
+        assertLedgerMatchesLine(lineId, 0);
+    }
+
+    @Test
+    void cancelOrReplaceWaitingForAPaymentSeesTheCommittedPayment() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+        String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
+        String accountant = createAccountAndLogin("ACCOUNTANT", null, suffix + "A");
+        LocalDate today = LocalDate.now(TimeConstants.BUSINESS_ZONE);
+        long ownerId = createPerson(manager, "Cancel race " + suffix);
+        long feeTypeId = createExternalFeeType(manager, "FTCXL-" + suffix);
+        Map<String, Object> replacement = Map.of(
+                "dueDate", today.plusDays(15).toString(), "cancellationReason", "Sai so lieu",
+                "issueImmediately", true,
+                "lines", List.of(Map.of("feeTypeId", feeTypeId, "externalAmount", 90000)));
+
+        for (var action : Map.<String, Map<String, ?>>of(
+                "cancel", Map.of("reason", "Sai so lieu"), "replace", replacement).entrySet()) {
+            long unitId = createActiveUnit(manager, action.getKey() + "-" + suffix, "APARTMENT", "70.00");
+            setupOwnershipAndResponsibility(manager, unitId, ownerId, today);
+            long[] invoice = createIssuedInvoice(accountant, unitId, feeTypeId, today, 100000);
+            String body = mapper.writeValueAsString(action.getValue());
+
+            ExecutorService pool = Executors.newSingleThreadExecutor();
+            try {
+                // Giữ khóa hóa đơn như một lượt thu tiền đang chạy; request hủy phải chờ rồi thấy số đã thu.
+                Future<MvcResult> waiting = transactions.execute(status -> {
+                    jdbc.queryForList("SELECT invoice_id FROM invoice WHERE invoice_id = ? FOR UPDATE", invoice[0]);
+                    Future<MvcResult> request = pool.submit(() ->
+                            mvc.perform(post("/api/v1/invoices/{id}/" + action.getKey(), invoice[0])
+                                            .header("Authorization", "Bearer " + accountant)
+                                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                                    .andReturn());
+                    assertThrows(TimeoutException.class, () -> request.get(1500, TimeUnit.MILLISECONDS));
+                    jdbc.update("UPDATE invoice_line SET paid_amount = 40000 WHERE invoice_line_id = ?", invoice[1]);
+                    return request;
+                });
+                MvcResult result = waiting.get(10, TimeUnit.SECONDS);
+                assertEquals(409, result.getResponse().getStatus(), action.getKey());
+                assertEquals("INVOICE_HAS_PAYMENTS", mapper.readTree(result.getResponse().getContentAsString())
+                        .path("errorCode").asText());
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    void residentCannotFloodACampaignWithOpenPaymentRequests() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+        String manager = createAccountAndLogin("MANAGER", null, suffix + "M");
+        LocalDate today = LocalDate.now(TimeConstants.BUSINESS_ZONE);
+        long personId = createPerson(manager, "QR flood " + suffix);
+        String resident = createAccountAndLogin("USER", personId, suffix + "R");
+        createHousehold(manager, "H-QRF-" + suffix, personId, today.minusDays(5).toString());
+        long campaign = createOpenCampaign(manager, "QRF-" + suffix, today.minusDays(2), today.plusDays(5));
+
+        for (int i = 0; i < 10; i++) {
+            createContributionQr(resident, campaign);
+        }
+
+        mvc.perform(post("/api/v1/payment-requests/by-campaign/{id}", campaign)
+                        .header("Authorization", "Bearer " + resident)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"amount\":50000}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.errorCode").value("PAYMENT_REQUEST_LIMIT"));
+    }
+
+    @Test
+    void extremePageAndDateFiltersAreRejectedInsteadOfFailing() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+        String accountant = createAccountAndLogin("ACCOUNTANT", null, suffix);
+
+        mvc.perform(get("/api/v1/payments").param("page", "2147483647").param("size", "100")
+                        .header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_PAGE"));
+        mvc.perform(get("/api/v1/payments").param("receivedFrom", "+1000000000-01-01T00:00:00Z")
+                        .header("Authorization", "Bearer " + accountant))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.errorCode").value("INVALID_DATE_RANGE"));
+    }
+
+    private interface IndexedCall {
+        int run(int index) throws Exception;
+    }
+
+    private static List<Integer> runConcurrently(int count, IndexedCall call) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(count);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<Integer>> futures = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                int index = i;
+                futures.add(pool.submit(() -> {
+                    assertTrue(start.await(5, TimeUnit.SECONDS));
+                    return call.run(index);
+                }));
+            }
+            start.countDown();
+            List<Integer> results = new ArrayList<>();
+            for (Future<Integer> future : futures) {
+                results.add(future.get(20, TimeUnit.SECONDS));
+            }
+            return results;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private int recordCash(String accountant, long lineId, long amount, String key) throws Exception {
+        return mvc.perform(post("/api/v1/payments")
+                        .header("Authorization", "Bearer " + accountant)
+                        .header("Idempotency-Key", "RACE-" + key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(mapper.writeValueAsString(Map.of(
+                                "payerName", "Nguoi nop",
+                                "totalAmount", amount,
+                                "paymentMethod", "CASH",
+                                "receipts", List.of(Map.of(
+                                        "purposeType", "FEE", "invoiceLineId", lineId, "amount", amount))))))
+                .andReturn().getResponse().getStatus();
+    }
+
+    private int voidPayment(String accountant, long paymentId) throws Exception {
+        return mvc.perform(post("/api/v1/payments/{id}/void", paymentId)
+                        .header("Authorization", "Bearer " + accountant)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Nhap nham\"}"))
+                .andReturn().getResponse().getStatus();
+    }
+
+    private List<Long> postedPaymentIds(long lineId) {
+        return jdbc.queryForList("SELECT p.payment_id FROM payment p JOIN receipt r ON r.payment_id = p.payment_id "
+                + "WHERE r.invoice_line_id = ? AND p.status = 'POSTED'", Long.class, lineId);
+    }
+
+    private void assertLedgerMatchesLine(long lineId, long expected) {
+        assertEquals(expected, jdbc.queryForObject("SELECT COALESCE(SUM(r.amount), 0) FROM payment p "
+                + "JOIN receipt r ON r.payment_id = p.payment_id "
+                + "WHERE r.invoice_line_id = ? AND p.status = 'POSTED'", Long.class, lineId));
+        assertEquals(expected, jdbc.queryForObject(
+                "SELECT paid_amount FROM invoice_line WHERE invoice_line_id = ?", Long.class, lineId));
     }
 
     private long createContributionQr(String resident, long campaign) throws Exception {

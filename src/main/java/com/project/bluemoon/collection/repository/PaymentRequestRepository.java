@@ -3,6 +3,7 @@ package com.project.bluemoon.collection.repository;
 import com.project.bluemoon.collection.entity.PaymentRequestEntity;
 import com.project.bluemoon.collection.entity.PaymentRequestStatus;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +34,17 @@ public interface PaymentRequestRepository
             where r.id in :ids
             """)
     List<PaymentRequestEntity> findAllWithItemsByIdIn(@Param("ids") Collection<Long> ids);
+
+    @Query("""
+            select count(r) from PaymentRequestEntity r
+            where r.payerPersonId = :payerPersonId and r.status in :openStatuses and r.expiresAt > :now
+              and r.id in (select i.request.id from PaymentRequestItemEntity i where i.campaignId = :campaignId)
+            """)
+    long countOpenForCampaign(
+            @Param("payerPersonId") long payerPersonId,
+            @Param("campaignId") long campaignId,
+            @Param("openStatuses") Collection<PaymentRequestStatus> openStatuses,
+            @Param("now") Instant now);
 
     boolean existsByReferenceCode(String referenceCode);
 
