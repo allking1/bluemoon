@@ -1071,6 +1071,9 @@ const vi = {
   error: {
     HOUSEHOLD_HAS_OPEN_PARKING_CARDS: 'Hãy xử lý đơn chờ và kết thúc hiệu lực các thẻ gửi xe chậm nhất vào ngày đóng hộ.',
     PARKING_CARD_RESIDENCE_REQUIRED: "Hộ phải đang cư trú chính tại căn hộ hoặc penthouse.",
+    AUTH_RATE_LIMIT_EXCEEDED: 'Nhập sai quá nhiều lần. Vui lòng thử lại sau ít phút.',
+    PARKING_CARD_PENDING_LIMIT: 'Hộ đang có quá nhiều đơn chờ duyệt. Vui lòng chờ ban quản lý xử lý hoặc hủy bớt đơn.',
+    PAYMENT_REQUEST_LIMIT: 'Bạn đang có quá nhiều mã QR chưa thanh toán cho đợt này. Vui lòng dùng mã đã tạo.',
     PARKING_CARD_PLATE_EXISTS: "Biển số đã có thẻ đang hoạt động hoặc đơn chờ.",
     PARKING_CARD_PERIOD_OVERLAP: 'Biển số đã có thẻ trùng thời gian hiệu lực. Hãy kiểm tra ngày hiệu lực của các thẻ trước khi cấp hoặc duyệt.',
     PARKING_CARD_NUMBER_EXISTS: "Số thẻ đã được sử dụng.",
