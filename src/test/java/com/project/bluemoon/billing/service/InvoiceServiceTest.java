@@ -296,7 +296,9 @@ class InvoiceServiceTest {
         InvoiceLineEntity line = issued.getLines().getFirst();
         ReflectionTestUtils.setField(line, "id", 801L);
 
-        when(invoiceLines.findAllWithInvoiceByIdIn(Set.of(801L))).thenReturn(List.of(line));
+        InvoiceLineRepository.LineInvoiceId ids = mock(InvoiceLineRepository.LineInvoiceId.class);
+        when(ids.getInvoiceId()).thenReturn(80L);
+        when(invoiceLines.findInvoiceIdsByLineIdIn(Set.of(801L))).thenReturn(List.of(ids));
         when(invoices.lockAllByIdInOrderByIdAsc(Set.of(80L))).thenReturn(List.of(issued));
         when(invoiceLines.lockAllByIdInOrderByIdAsc(Set.of(801L))).thenReturn(List.of(line));
 

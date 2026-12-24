@@ -18,6 +18,8 @@ import org.springframework.data.repository.query.Param;
 public interface ParkingCardRepository extends JpaRepository<ParkingCard, Long> {
     boolean existsByLicensePlateAndStatusIn(String licensePlate, Collection<ParkingCardStatus> statuses);
 
+    long countByHouseholdIdAndStatus(long householdId, ParkingCardStatus status);
+
     Page<ParkingCard> findByHouseholdId(long householdId, Pageable pageable);
 
     @Query("select p.householdId from ParkingCard p where p.id = :id")

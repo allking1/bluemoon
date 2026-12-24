@@ -23,5 +23,6 @@ public final class CollectionErrors {
     public static final String PAYMENT_REQUEST_STATUS_INVALID = "PAYMENT_REQUEST_STATUS_INVALID";
     public static final String PAYMENT_REQUEST_EXPIRED = "PAYMENT_REQUEST_EXPIRED";
     public static final String CONTRIBUTION_HOUSEHOLD_FORBIDDEN = "CONTRIBUTION_HOUSEHOLD_FORBIDDEN";
+    public static final String PAYMENT_REQUEST_LIMIT = "PAYMENT_REQUEST_LIMIT";
     public static final String PAYMENT_REQUEST_CONFLICT = "PAYMENT_REQUEST_CONFLICT";
 }

@@ -48,6 +48,7 @@ JWT_AUDIENCE
 JWT_EXPIRATION_MINUTES
 AUTH_REFRESH_COOKIE_SECURE      # mặc định true (ADR-001); đặt false chỉ khi chạy HTTP local
 AUTH_RATE_LIMIT_ENABLED         # mặc định true (ADR-001)
+BLUEMOON_ASYNC_ENABLED          # mặc định true; test đặt false để listener sau commit chạy đồng bộ
 SPRINGDOC_API_DOCS_ENABLED      # mặc định false (ADR-001)
 SPRINGDOC_SWAGGER_UI_ENABLED    # mặc định false (ADR-001)
 ```

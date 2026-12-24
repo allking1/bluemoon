@@ -36,6 +36,7 @@ public class AccountAdminService {
     private final AuditLogRepository auditLogRepository;
     private final AuthService authService;
     private final CurrentAccount currentAccount;
+    private final LoginAttemptGuard attemptGuard;
     private final Clock clock;
 
     @Autowired
@@ -45,6 +46,7 @@ public class AccountAdminService {
                                AuditLogRepository auditLogRepository,
                                AuthService authService,
                                CurrentAccount currentAccount,
+                               LoginAttemptGuard attemptGuard,
                                Clock clock) {
         this.accountRepository = accountRepository;
         this.appRoleRepository = appRoleRepository;
@@ -52,6 +54,7 @@ public class AccountAdminService {
         this.auditLogRepository = auditLogRepository;
         this.authService = authService;
         this.currentAccount = currentAccount;
+        this.attemptGuard = attemptGuard;
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
@@ -257,6 +260,7 @@ public class AccountAdminService {
         targetAccount.setCredentialsVersion(targetAccount.getCredentialsVersion() + 1);
         targetAccount.setFailedLoginCount(0);
         targetAccount.setLockedUntil(null);
+        attemptGuard.clearByPrefix(AuthService.loginAttemptPrefix(targetAccountId));
         UserAccount saved = accountRepository.save(targetAccount);
 
         AuditLog audit = new AuditLog(adminAccount, "ENABLE_ACCOUNT", "USER_ACCOUNT", targetAccountId,

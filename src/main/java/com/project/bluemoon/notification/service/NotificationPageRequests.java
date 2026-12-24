@@ -12,7 +12,7 @@ final class NotificationPageRequests {
     private NotificationPageRequests() {}
 
     static Pageable of(int page, int size, Sort sort) {
-        if (page < 0) {
+        if (page < 0 || (long) page * size > Integer.MAX_VALUE) {
             throw new BusinessException(NotificationErrors.INVALID_PAGE, "Page index must not be negative");
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {

@@ -9,6 +9,7 @@ import com.project.bluemoon.notification.api.SystemNotificationCommand;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,6 +39,7 @@ public class NotificationEventListener {
         this.accountDirectory = accountDirectory;
     }
 
+    @Async("afterCommitExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onVerificationApproved(VerificationApprovedEvent event) {
@@ -59,6 +61,7 @@ public class NotificationEventListener {
         }
     }
 
+    @Async("afterCommitExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onVerificationSubmitted(VerificationSubmittedEvent event) {
@@ -84,6 +87,7 @@ public class NotificationEventListener {
         }
     }
 
+    @Async("afterCommitExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onParkingCardRequested(ParkingCardRequestedEvent event) {
@@ -102,6 +106,7 @@ public class NotificationEventListener {
         }
     }
 
+    @Async("afterCommitExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onParkingCardDecision(ParkingCardDecisionEvent event) {

@@ -104,7 +104,7 @@ HTTP sẽ chuyển hướng sang HTTPS. File `deploy/docker-compose.tls.yml` đ�
 ## Cấu hình
 
 Mọi biến có giải thích trong `.env.example`. Ngoài các biến bắt buộc, có:
-- `HTTP_BIND`: đặt `127.0.0.1` để chỉ nghe trên máy chủ, ví dụ khi đặt sau một proxy khác.
+- `HTTP_BIND`: đặt `127.0.0.1` để chỉ nghe trên máy chủ, ví dụ khi đặt sau một proxy khác. Khi đó phải thêm `set_real_ip_from <IP proxy ngoài>;` và `real_ip_header X-Forwarded-For;` vào template nginx: nginx ghi đè `X-Forwarded-For` bằng IP kết nối tới, nếu thiếu thì mọi người dùng bị tính chung một IP khi giới hạn đăng nhập.
 - `HTTP_PORT`, `HTTPS_PORT`: đổi cổng công khai.
 - `AUTH_REFRESH_COOKIE_SECURE`: cờ `Secure` của cookie refresh; `false` khi chạy HTTP, bị ghi đè thành `true` khi chạy kèm `docker-compose.tls.yml`.
 - `SWAGGER_ENABLED=true`: bật Swagger tại `http://api.bluemoon.local/swagger-ui.html`; nên để `false` khi chạy thật.

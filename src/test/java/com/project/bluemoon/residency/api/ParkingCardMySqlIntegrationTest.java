@@ -437,6 +437,26 @@ class ParkingCardMySqlIntegrationTest {
         }
     }
 
+    @Test
+    void householdCannotReserveUnlimitedPlatesWithPendingRequests() throws Exception {
+        var resident = fixtures.createActiveAccount("USER", "parking-limit");
+        LocalDate from = fixtures.today().minusDays(3);
+        long household = createHousehold(resident.personId(), "LIM", from);
+        moveIn(household, newUnit("LIM"), from);
+        long first = 0;
+        for (int i = 0; i < 5; i++) {
+            long id = send("/api/v1/parking-cards/requests", resident.token(),
+                    Map.of("vehicleType", "CAR", "licensePlate", "LIM" + i + suffix), 201).path("cardId").asLong();
+            first = first == 0 ? id : first;
+        }
+        var sixth = Map.of("vehicleType", "CAR", "licensePlate", "LIM5" + suffix);
+
+        assertEquals("PARKING_CARD_PENDING_LIMIT",
+                send("/api/v1/parking-cards/requests", resident.token(), sixth, 409).path("errorCode").asText());
+        send("/api/v1/parking-cards/" + first + "/cancel", resident.token(), Map.of(), 200);
+        send("/api/v1/parking-cards/requests", resident.token(), sixth, 201);
+    }
+
     private long createHousehold(long personId, String key, LocalDate from) throws Exception {
         long id = send("/api/v1/households", manager,
                 Map.of("headPersonId", personId, "householdCode", "PK-" + key + "-" + suffix, "validFrom", from),

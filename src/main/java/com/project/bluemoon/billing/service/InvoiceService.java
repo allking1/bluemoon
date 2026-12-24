@@ -693,7 +693,7 @@ public class InvoiceService {
             int page,
             int size) {
         BillingActorAccess.BillingActor actor = billingActorAccess.requireInvoiceViewer();
-        if (page < 0 || size < 1 || size > 100) {
+        if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new BusinessException(BillingErrors.INVALID_PAGE, "Page or size is invalid");
         }
 
@@ -802,16 +802,16 @@ public class InvoiceService {
         }
         Map<Long, BigDecimal> requestedByLineId = validateAndMapCommands(commands);
 
-        List<InvoiceLineEntity> preloaded =
-                invoiceLines.findAllWithInvoiceByIdIn(requestedByLineId.keySet());
-        if (preloaded.size() != requestedByLineId.size()) {
+        List<InvoiceLineRepository.LineInvoiceId> lineInvoiceIds =
+                invoiceLines.findInvoiceIdsByLineIdIn(requestedByLineId.keySet());
+        if (lineInvoiceIds.size() != requestedByLineId.size()) {
             throw new ResourceNotFoundException("InvoiceLine", "ids", requestedByLineId.keySet());
         }
 
         // Khóa FOR UPDATE trên invoice trước, sau đó trên invoice_line (cùng tăng dần theo ID)
         Set<Long> sortedInvoiceIds = new TreeSet<>();
-        for (InvoiceLineEntity line : preloaded) {
-            sortedInvoiceIds.add(line.getInvoice().getId());
+        for (InvoiceLineRepository.LineInvoiceId ids : lineInvoiceIds) {
+            sortedInvoiceIds.add(ids.getInvoiceId());
         }
         Map<Long, InvoiceEntity> lockedInvoices =
                 invoices.lockAllByIdInOrderByIdAsc(sortedInvoiceIds).stream()
@@ -867,15 +867,15 @@ public class InvoiceService {
         }
         Map<Long, BigDecimal> reversalByLineId = validateAndMapCommands(commands);
 
-        List<InvoiceLineEntity> preloaded =
-                invoiceLines.findAllWithInvoiceByIdIn(reversalByLineId.keySet());
-        if (preloaded.size() != reversalByLineId.size()) {
+        List<InvoiceLineRepository.LineInvoiceId> lineInvoiceIds =
+                invoiceLines.findInvoiceIdsByLineIdIn(reversalByLineId.keySet());
+        if (lineInvoiceIds.size() != reversalByLineId.size()) {
             throw new ResourceNotFoundException("InvoiceLine", "ids", reversalByLineId.keySet());
         }
 
         Set<Long> sortedInvoiceIds = new TreeSet<>();
-        for (InvoiceLineEntity line : preloaded) {
-            sortedInvoiceIds.add(line.getInvoice().getId());
+        for (InvoiceLineRepository.LineInvoiceId ids : lineInvoiceIds) {
+            sortedInvoiceIds.add(ids.getInvoiceId());
         }
         invoices.lockAllByIdInOrderByIdAsc(sortedInvoiceIds);
 

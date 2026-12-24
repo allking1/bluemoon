@@ -27,7 +27,7 @@ final class IdentityPageRequests {
     }
 
     private static void validate(int page, int size) {
-        if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
+        if (page < 0 || size < 1 || size > MAX_PAGE_SIZE || (long) page * size > Integer.MAX_VALUE) {
             throw new BusinessException("INVALID_PAGE", "Tham số phân trang không hợp lệ");
         }
     }

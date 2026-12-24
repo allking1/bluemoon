@@ -73,6 +73,7 @@ class AccountAdminServiceTest {
                 auditLogRepository,
                 authService,
                 currentAccount,
+                new LoginAttemptGuard(Clock.fixed(FIXED_NOW, ZoneOffset.UTC)),
                 Clock.fixed(FIXED_NOW, ZoneOffset.UTC)
         );
     }

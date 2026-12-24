@@ -41,7 +41,7 @@ Product Goal và điểm mở: [domain.md](domain.md). DoD: [testing.md](testing
   - Flyway migration `V1__create_identity.sql`, `V3__create_refresh_token_and_audit_log.sql` và toàn bộ chuỗi `V1`, `V3`–`V13` trên MySQL 8 với `ddl-auto: validate` (đã gỡ H2 từ Sprint 2).
   - Hạ tầng dùng chung `shared/` (`GlobalExceptionHandler`, `PageResponse`, `TimeConstants`/`Clock`), `security/` (`CurrentAccount`, `JwtTokenProvider`, `JwtAuthenticationFilter`, `SecurityConfig`), Swagger OpenAPI.
 - **BM-002 — Đăng nhập (Done):**
-  - Xác thực BCrypt `PasswordEncoder`, khóa bi quan `findByUsernameWithLock` chống race condition đếm `failed_login_count`, khóa tạm 15 phút sau 5 lần sai liên tiếp và reset bộ đếm khi hết hạn khóa.
+  - Xác thực BCrypt `PasswordEncoder`, khóa bi quan `findByUsernameWithLock` chống race condition đếm `failed_login_count`, khóa tạm 15 phút sau 5 lần sai liên tiếp từ một IP (hoặc 50 lần cộng dồn trên cả tài khoản) và reset bộ đếm khi hết hạn khóa.
   - Access JWT `HS256` (15 phút, không có default secret trong code, kiểm tra tối thiểu 32 bytes), claim `sub`, `iss`, `aud`, `cv`, `fid`, `jti`, `iat`, `exp`.
 - **BM-003 — Refresh và logout (Done):**
   - Refresh Token rotation (32-byte CSPRNG, lưu hash SHA-256 `BINARY(32)`, hạn tuyệt đối 7 ngày theo `family_id`), phát hiện reuse thu hồi toàn bộ family (`REUSE_DETECTED`).
